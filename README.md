@@ -20,10 +20,13 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 ## What works today
 
 - The game's videos (logos, intro, the heroes' videos), the title screen and the choice of Carnby or Aline.
+- The title's menus as in the original: Options (effects, music and dialogue volumes, mono or stereo, Configure Controls), Credits, Load Saved Game and Quit.
 - The levels: the prerendered backgrounds with their foreground, the cameras changing as in the game, the walls and floors, the game's scripts.
 - Carnby and Aline with the game's controls: walk, run, turn, walk back, half turn, aim and shoot.
 - The flashlight lighting the scene, its flare, the hand light and the characters' shadow.
-- The radio talks with their voices, the inventory, the monsters, the music and the sounds, the rain and the lightning.
+- The radio talks with their voices, the monsters, the music and the sounds, the rain and the lightning.
+- The game's inventory: weapons, objects, documents and the notebook, with Equip, Examine (the item in 3D), Reload, Use, Combine, Split and Consult (the books, page by page).
+- The weapons' muzzle flash and smoke.
 - Quick save and load.
 
 Much is still missing before the game can be played from start to end. If something behaves differently from the original, please [report it](#reporting-a-problem).
@@ -39,24 +42,27 @@ Much is still missing before the game can be played from start to end. If someth
 NewNightmare.exe --data "<folder of the game>" [--renderer d3d11|d3d12|vulkan] [--level N --camera N]
 ```
 
-`--level N` starts directly in that level, without the videos and the title.
+Development builds (the default, see Building) also have viewer keys to test the game: Page Up/Down cameras, Home/End levels, F2 renderer, F3 light, F4 foreground, C character, G/H hands, N/B/K animations, J actors, P sounds, the middle mouse button places the hero; and `--level N` starts directly in that level, without the videos and the title.
+
+The engine finds the game by itself: the folder given with `--data`, the one it found before, its own folder or the one where GOG installed the game; if none, it asks once for the folder and remembers it (in `UserData\settings.ini`).
 
 ## Controls
 
-The game's own keys (`keys.bin`, the ones chosen in the original):
+Modern keys by default; they can be changed in Options → Controller Configuration (start with `--original-keys` to use the ones chosen in the original game, its `keys.bin`). The options are kept in `UserData\settings.ini`.
 
-| Action | Default key |
+| Action | Keys |
 |---|---|
-| Walk, turn | Arrows (Down twice quickly: half turn) |
-| Run | A |
-| Use, shoot, answer | Space (Enter also confirms) |
-| Flashlight on and off | S |
-| Aim (with a weapon in hand) | Left Ctrl |
-| Inventory | I |
-| Move the flashlight while standing still | Left Shift + arrows, or the left mouse button |
+| Walk, walk back, turn | W S A D or the arrows (back twice quickly: half turn) |
+| Run | Left Shift (hold) |
+| Use, shoot, answer | E or Space (Enter also confirms) |
+| Aim (with a weapon in hand) | Right mouse button or Left Ctrl (hold) |
+| Flashlight on and off | F |
+| Inventory | Tab or I |
+| Map | M |
+| Radio | R |
+| Move the flashlight while standing still | Q (hold) + W S A D, or the left mouse button |
 | Skip a video, back to the title | Esc |
 | Quick save, quick load | F5, F8 |
-| Direct3D 11 → Direct3D 12 → Vulkan | F2 |
 
 ## Folders
 
@@ -87,6 +93,8 @@ You need Visual Studio 2022 or 2026 (Desktop development with C++), CMake 3.21 o
    ```
    With Visual Studio 2022: `-G "Visual Studio 17 2022"` and `-B build\vs2022`.
 3. Open `build\vs2026\NewNightmare.slnx`, choose **RelWithDebInfo x64** and start `NewNightmare` (F5).
+
+For a build to share with players, without the viewer keys and options, add `-DNEWNIGHTMARE_DEV_TOOLS=OFF`.
 
 The program is built into `build\vs2026\bin\RelWithDebInfo\`, with the FFmpeg DLLs next to it. The C++ runtime is inside the executable: it needs nothing else installed.
 

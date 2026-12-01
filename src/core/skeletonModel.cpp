@@ -625,6 +625,22 @@ bool loadWeaponSounds(const std::string& dataFolder, const std::string& relative
     return true;
 }
 
+bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativePath, int& flashModel,
+                       std::vector<int>& systems)
+{
+    flashModel = -1;
+    systems.clear();
+    std::vector<uint8_t> data;
+    if (!readDataFile((std::filesystem::path(dataFolder) / relativePath).string(), data) || data.size() < 12 + 0x24
+        || std::memcmp(data.data(), "WEAP", 4) != 0)
+        return false;
+    flashModel = int16_t(uint16_t(data[12 + 4] | data[12 + 5] << 8));
+    for (size_t k = 0; k < 8; k++)
+        if (data[12 + 0x14 + 2 * k] == 1)
+            systems.push_back(int(int8_t(data[12 + 0x15 + 2 * k])));
+    return true;
+}
+
 bool loadWeaponActions(const std::string& dataFolder, const std::string& relativePath,
                        std::vector<std::array<int16_t, 10>>& out)
 {

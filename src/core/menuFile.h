@@ -13,7 +13,8 @@
 //   its letters are, its picture's name. The letters ("SPC\0", a count, 0,
 //   then 8 bytes a letter: top, right end of its ink, height, where the next
 //   one starts) go in the order of the Latin-1 codes they draw; and at +0x50
-//   the menu's texts (pointers to English texts: "New Game"...).
+//   the menu's texts (pointers to English texts: "New Game"...); at +0x58
+//   a list of tables, texts of numbers (the inventory's, INT\inventN).
 
 #include <cstdint>
 #include <string>
@@ -45,6 +46,7 @@ struct MenuFile {
     std::vector<MenuPicture> pictures;
     std::vector<MenuFont> fonts;
     std::vector<std::string> texts;
+    std::vector<std::string> tables;  // texts of lists of numbers (+0x58 of the DRAM)
 };
 
 // Reads a menu file (relative to the data folder: "menu\\menu2"). False if

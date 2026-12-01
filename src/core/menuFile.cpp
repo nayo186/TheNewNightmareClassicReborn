@@ -140,7 +140,17 @@ void readFontsAndTexts(const std::vector<uint8_t>& d, size_t block, size_t size,
         const uint32_t count = u32(d, block + texts + 4), list = u32(d, block + texts + 8);
         for (uint32_t k = 0; k < count && list + 4 * k + 4 <= size; k++) {
             const uint32_t at = u32(d, block + list + 4 * k);
-            out.texts.push_back(at != 0 && at < size ? textAt(d, block + at, 256) : std::string());
+            out.texts.push_back(at != 0 && at < size ? textAt(d, block + at, size - at) : std::string());
+        }
+    }
+    // The tables (+0x58): a list of places of texts, up to the first of them
+    // (the inventory's: the kinds of the items, the combinations...)
+    const uint32_t tables = u32(d, block + 0x58);
+    if (tables != 0 && tables + 4 <= size) {
+        const uint32_t first = u32(d, block + tables);
+        for (uint32_t k = 0; tables + 4 * k + 4 <= std::min<size_t>(first, size); k++) {
+            const uint32_t at = u32(d, block + tables + 4 * k);
+            out.tables.push_back(at != 0 && at < size ? textAt(d, block + at, size - at) : std::string());
         }
     }
 }

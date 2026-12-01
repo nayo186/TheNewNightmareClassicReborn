@@ -224,6 +224,13 @@ bool loadWeaponSounds(const std::string& dataFolder, const std::string& relative
 bool loadWeaponActions(const std::string& dataFolder, const std::string& relativePath,
                        std::vector<std::array<int16_t, 10>>& out);
 
+// What a weapon shows as it fires (FUN_004696f5 with its WEAP chunk): +0x04
+// the model of its bank that is the flash at its muzzle (-1: none; shown on
+// a shot, FUN_0046a0e2), and from +0x14 eight pairs of a kind and a number:
+// kind 1, a particle system of its bank let out on a shot (its smoke)
+bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativePath, int& flashModel,
+                       std::vector<int>& systems);
+
 // Reads the models with a skeleton of any file with a G3DB bank after other
 // chunks (lefthand\carnby\hand1: HAND; weapon\carnby\weapon0: WEAP...),
 // relative to the data folder. The bank is the first G3DB chunk

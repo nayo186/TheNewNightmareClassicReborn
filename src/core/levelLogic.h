@@ -32,6 +32,10 @@ struct ZoneTrigger {
     uint32_t actionScript = 0; // the action button pressed inside
     int faceAngle = 0;         // degrees, with flag 0x02 (not checked yet)
     int faceMargin = 0;
+    // Using an item of the inventory inside (FUN_00449e10): its script, and
+    // the items it takes (-1: none; flag 0x04: any, FUN_0044ca60)
+    uint32_t useScript = 0;
+    int items[4] = { -1, -1, -1, -1 };
 };
 
 // A way into the level (+0x3B4, 0x24 bytes each; FUN_0044b91b)
@@ -120,6 +124,17 @@ struct LevelActor {
     CharacterMover body;    // its animation and where it is (core/actorBrain)
 };
 
+// A light of the level (+0x3CC of the DRAM, 0x18 bytes each, +0x3A0 how
+// many; setupLevelFromDram makes each with FUN_0044fba2: the game's type 0).
+// It lights the sides of the models facing it: fully up to the first reach,
+// then less and less up to the second (lightModelVertices, 0x41AA80)
+struct LevelLight {
+    float place[3] = {};                 // world
+    uint8_t colourLit[3] = {};           // while the level is lit (+0x0C)
+    uint8_t colourDark[3] = {};          // in the dark (+0x10)
+    float fullReach = 0, reach = 0;      // cm (+0x14, +0x16)
+};
+
 struct LevelLogic {
     std::vector<uint8_t> block;  // the DRAM block: the scripts are places in it
     bool hasCollision = false;
@@ -134,6 +149,7 @@ struct LevelLogic {
     std::vector<LevelObject> objects;
     std::vector<LevelActor> actors;
     std::vector<LevelThing> things;
+    std::vector<LevelLight> lights;
     // The level's flags (+0x10): 0x02 it rains (its system at +0x3F1),
     // 0x04 it rains from the start (function 105 changes it), 0x08 splashes
     // under the feet (the system at +0x3F3); FUN_0044a39d, FUN_0044b088

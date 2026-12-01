@@ -45,18 +45,24 @@ struct MeshVertex {
     float u, v;
 };
 
-// A point of a model in camera space, its normal (also in camera space) and
-// where it is on its texture (0..1)
+// A point of a model in camera space, its normal (also in camera space),
+// where it is on its texture (0..1) and the light the lights near it give it
+// (red, green, blue, 0..: the game's lights of the level's set, worked out by
+// bone, added to the ambient)
 struct ModelPoint {
     float x, y, z;
     float nx, ny, nz;
     float u, v;
+    float lightRed = 0, lightGreen = 0, lightBlue = 0;
 };
 
-// Triangles of a model drawn with one of its textures (-1: none, plain grey)
+// Triangles of a model drawn with one of its textures (-1: none, plain grey);
+// a glow (a weapon's flash: its material's flag 0x04) is added as light,
+// unlit, without hiding what is behind it
 struct ModelPart {
     int texture;
     std::vector<uint32_t> triangles;  // three point numbers each
+    bool glow = false;
 };
 
 // A square texture of a model: size x size colours 0xAABBGGRR; alpha 0 is a hole
@@ -102,18 +108,20 @@ struct OverlayRect {
     float u0, v0, u1, v1;
     uint32_t colour;
     bool textured;
-    // Turned (radians, clockwise on the screen) about the middle of its left
-    // side: a ray from there
-    float angle = 0;
+    // Drawn under the glows (the title's backdrop: the shafts of light of its
+    // logo over it)
+    bool underGlows = false;
+    // A shade from left to right: the right side in this colour (the left in
+    // "colour"); 0: the same colour everywhere
+    uint32_t colourRight = 0;
 };
 
 // What the layer shows this frame, drawn in this order (none: nothing)
 void setOverlay(const std::vector<OverlayRect>& rects);
 
-// The light of the models (FUN_00426070): the level's ambient colour (0..1
-// each; +0x24 or +0x28 of its DRAM) and the scene's light (its place in camera
-// space and its strength 0..1), on the sides facing it
-void setModelLight(const float ambient[3], const float lightPlace[3], float lightStrength);
+// The ambient light of the models (FUN_00426070): the level's colour (0..1
+// each; +0x24 or +0x28 of its DRAM). Each point adds its own (ModelPoint)
+void setModelLight(const float ambient[3]);
 
 // The shadows on the floor: triangles in pixels of the 640 x 480 picture (x,
 // y, three points each), darkened that much (0..1) once wherever they lie,
@@ -137,6 +145,9 @@ struct GlowQuad {
     float x[4], y[4];
     float u[4], v[4];
     uint32_t colour;
+    // Its depth in camera space: hidden behind the models and the foreground
+    // nearer than it (FUN_0041e6df draws with the depth test); 0, over all
+    float depth = 0;
 };
 void setGlowQuads(const std::vector<GlowQuad>& quads);
 

@@ -32,12 +32,25 @@ int loadSound(const std::string& path);
 // -1 if it cannot
 int loadSoundSamples(const int16_t* samples, int count, int rate);
 
+// What a sound is, for the player's volumes (the game's options: effects,
+// music, dialogue)
+enum class SoundGroup { Effects, Music, Dialogue };
+
 // Plays a sample: volume 0..1, pan 0 (left) .. 1 (right), pitch 1 its own
 // (2 an octave higher); looping ones go on until stopped. The number of the
 // voice, or -1 if it cannot
-int playSound(int sound, float volume, float pan, float pitch, bool loop = false);
+int playSound(int sound, float volume, float pan, float pitch, bool loop = false,
+              SoundGroup group = SoundGroup::Effects);
 // Whether a voice still plays
 bool voicePlaying(int voice);
 void setVoiceVolume(int voice, float volume, float pan);
 void stopVoice(int voice);
 void stopAllVoices();
+
+// The player's volume of a group of sounds (0..1, the game's options; the
+// output stays at full volume)
+void setGroupVolume(SoundGroup group, float volume);
+
+// How the two sides come out (the game's option): 0 mono (both sides
+// mixed), 1 stereo, 2 stereo with the sides swapped
+void setStereoMode(int mode);

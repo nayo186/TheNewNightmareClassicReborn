@@ -76,8 +76,10 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
             return false;
+#if NEWNIGHTMARE_DEV_TOOLS
         if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
             keys.push_back(KeyPress::PlaceCharacter);
+#endif
         if (event.type != SDL_EVENT_KEY_DOWN)
             continue;
         if (!event.key.repeat) {
@@ -88,13 +90,14 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
                 keys.push_back(KeyPress::Confirm);
         }
         switch (event.key.key) {
+#if NEWNIGHTMARE_DEV_TOOLS
         case SDLK_PAGEUP: keys.push_back(KeyPress::PreviousCamera); break;
         case SDLK_PAGEDOWN: keys.push_back(KeyPress::NextCamera); break;
         case SDLK_HOME: keys.push_back(KeyPress::PreviousLevel); break;
         case SDLK_END: keys.push_back(KeyPress::NextLevel); break;
         case SDLK_F3: keys.push_back(KeyPress::NextLight); break;
         case SDLK_C: keys.push_back(KeyPress::NextCharacter); break;
-        case SDLK_F: keys.push_back(KeyPress::ToggleForeground); break;
+        case SDLK_F4: keys.push_back(KeyPress::ToggleForeground); break;
         case SDLK_J: keys.push_back(KeyPress::ToggleActors); break;
         case SDLK_P: keys.push_back(KeyPress::NextSound); break;
         case SDLK_N: keys.push_back(KeyPress::NextAnimation); break;
@@ -103,6 +106,7 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
         case SDLK_G: keys.push_back(KeyPress::NextRightHand); break;
         case SDLK_K: keys.push_back(KeyPress::NextAction); break;
         case SDLK_F2: keys.push_back(KeyPress::NextRenderer); break;
+#endif
         case SDLK_F5: keys.push_back(KeyPress::QuickSave); break;
         case SDLK_F8: keys.push_back(KeyPress::QuickLoad); break;
         case SDLK_ESCAPE: keys.push_back(KeyPress::Quit); break;
@@ -114,6 +118,8 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
 
 bool keyHeld(int code)
 {
+    if (code == kMouseRightCode)
+        return mouseButtonHeld(true);
     const bool* state = SDL_GetKeyboardState(nullptr);
     for (const KeyCode& key : kKeyCodes)
         if (key.directInput == code)

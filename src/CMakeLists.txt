@@ -51,6 +51,16 @@ if(NEWNIGHTMARE_VIDEO)
     add_custom_command(TARGET NewNightmare POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLLS} "$<TARGET_FILE_DIR:NewNightmare>")
 endif()
+# Tools for development (viewer keys: cameras, levels, light, characters,
+# hands, animations, actors, sounds, renderer; --level and --camera; the
+# window title with what is shown). Off for players' builds:
+#   cmake ... -DNEWNIGHTMARE_DEV_TOOLS=OFF
+option(NEWNIGHTMARE_DEV_TOOLS "Viewer keys and options for development" ON)
+if(NEWNIGHTMARE_DEV_TOOLS)
+    target_compile_definitions(NewNightmare PRIVATE NEWNIGHTMARE_DEV_TOOLS=1)
+else()
+    target_compile_definitions(NewNightmare PRIVATE NEWNIGHTMARE_DEV_TOOLS=0)
+endif()
 if(MSVC)
     target_compile_options(NewNightmare PRIVATE /W4 /Zc:__cplusplus /Zc:preprocessor /utf-8)
     target_compile_definitions(NewNightmare PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -102,8 +102,11 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
         if (zones != 0 && zones + kZoneTriggerSize * zoneCount <= size)
             for (size_t k = 0; k < zoneCount; k++) {
                 const uint8_t* p = block + zones + kZoneTriggerSize * k;
-                out.zoneTriggers.push_back(
-                    { readU32(p), readU32(p + 4), readU32(p + 8), readU32(p + 12), readI16(p + 0x14), readI16(p + 0x16) });
+                ZoneTrigger zone{ readU32(p), readU32(p + 4), readU32(p + 8), readU32(p + 12), readI16(p + 0x14), readI16(p + 0x16) };
+                zone.useScript = readU32(p + 0x10);
+                for (int i = 0; i < 4; i++)
+                    zone.items[i] = readI16(p + 0x18 + 2 * size_t(i));
+                out.zoneTriggers.push_back(zone);
             }
     }
 
@@ -184,6 +187,23 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
             }
             out.things.push_back(thing);
         }
+    // The level's lights (FUN_0044fba2)
+    const uint32_t lights = readU32(block + 0x3CC);
+    const size_t lightCount = headerCount(block, 0x3A0, 256);
+    if (lights != 0 && lights + 0x18 * lightCount <= size)
+        for (size_t k = 0; k < lightCount; k++) {
+            const uint8_t* p = block + lights + 0x18 * k;
+            LevelLight light;
+            for (int i = 0; i < 3; i++) {
+                light.place[i] = readFloat(p + 4 * size_t(i));
+                light.colourLit[i] = p[0x0C + i];
+                light.colourDark[i] = p[0x10 + i];
+            }
+            light.fullReach = float(readI16(p + 0x14));
+            light.reach = float(readI16(p + 0x16));
+            out.lights.push_back(light);
+        }
+
     out.flags = readU32(block + 0x10);
     for (int i = 0; i < 3; i++) {
         out.ambientLit[i] = block[0x24 + i];

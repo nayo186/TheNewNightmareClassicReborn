@@ -8,9 +8,11 @@
 namespace {
 
 constexpr int kMostVoices = 12;  // FUN_0049b5b6 looks among 12 samples
-// A note let go fades out (FUN_0049b7ea starts a timer that lowers it; its
-// rate is not studied: ours, about a tenth of a second)
-constexpr float kReleaseMilliseconds = 100;
+// A note let go fades out: FUN_0049b7ea starts a timer of 60 a second
+// (FUN_0049b19d) that takes 16 from its volume (0..127) each time, and ends
+// it below 1 (FUN_0049b0db): from the loudest, 8 steps, 133 ms
+constexpr float kReleaseStepsPerSecond = 60;
+constexpr float kReleaseStep = 16;
 
 // The frequency of a MIDI note (the game's table at 0x4E7F68: 8.18 Hz for
 // note 0, doubling every 12)
@@ -163,7 +165,7 @@ void MusicPlayer::apply(int slot, const MusicEvent& e)
         // FUN_0049b5b6: 44100 x the note's frequency x 100 / the root's
         const float pitch = noteFrequency(e.note) * 100.0f / instrument.rootFrequency;
         const float volume = voiceVolume(slot, e.channel);
-        const int voice = playSound(sample, volume, voicePan(slot, e.channel), pitch, instrument.loops);
+        const int voice = playSound(sample, volume, voicePan(slot, e.channel), pitch, instrument.loops, SoundGroup::Music);
         if (voice >= 0)
             voices_.push_back({ voice, slot, e.channel, volume, -1 });
         break;
@@ -218,11 +220,12 @@ void MusicPlayer::update(float milliseconds)
             v.voice = -1;
         if (v.voice >= 0 && v.release >= 0) {
             v.release += milliseconds;
-            if (v.release >= kReleaseMilliseconds)
+            const float steps = std::floor(v.release * kReleaseStepsPerSecond / 1000.0f);
+            const float left = v.volume * 127.0f - kReleaseStep * steps;
+            if (left < 1.0f)
                 endVoice(v, false);
             else
-                setVoiceVolume(v.voice, v.volume * (1.0f - v.release / kReleaseMilliseconds),
-                               v.slot >= 0 ? voicePan(v.slot, v.channel) : 0.5f);
+                setVoiceVolume(v.voice, left / 127.0f, v.slot >= 0 ? voicePan(v.slot, v.channel) : 0.5f);
         }
     }
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& v) { return v.voice < 0; }),

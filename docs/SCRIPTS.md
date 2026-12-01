@@ -82,7 +82,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 57 | `463E82` | 21 | 44 | 0 | — |  | Música: elegir (estado +0x114) |
 | 58 | `463ED2` | 20 | 38 | 0 | — |  | Música: otro valor (+0x110) |
 | 59 | `463F22` | 0 | 0 | 0,4 | — |  | Música: dos valores (+0x116) |
-| 60 | `463F89` | 22 | 29 | 0 | 4 |  | Nivel: +0xF0 (resultado) |
+| 60 | `463F89` | 22 | 29 | 0 | 4 | ✔ | El objeto usado desde el inventario (`+0xF0` del nivel, lo pone `0x449E10`) |
 | 61 | `463FB3` | 9 | 21 | 4 | — |  | Pantalla de textos: activar algo (FUN_0043c89f) |
 | 62 | `463FE8` | 0 | 0 | — | 256 |  | Pregunta con textos de la pila (FUN_0043ce5f), resultado |
 | 63 | `464069` | 15 | 136 | 0,4 | — | hecha | Igual hasta una tecla, y el personaje reacciona (FUN_0043540e, sin hacer) |

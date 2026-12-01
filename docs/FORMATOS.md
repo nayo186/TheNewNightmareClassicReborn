@@ -166,7 +166,7 @@ Los scripts la cogen con la función 37 y la cambian con la 38 (mostrar u oculta
 El juego le pone un cilindro de choque (radio 20, alto 100). **Presencia** (`+0x2B2`): 0 ausente, 1 presente, 2 muerto o acabado (lo ponen las clases al terminar la animación 5 del modelo), 3, 4 y 5 de paso. Los scripts no cambian al actor al momento: le dejan **órdenes en una cola** (`+0x2B6`, número en `+0x2B4`) que él atiende en su turno (`FUN_0045126c`): 1 aparecer (si ausente; función 192 con 0), 2 aparecer y actuar (192 con otro valor; pasa a 3), 3 desaparecer (si presente; 193 con 0), 4 (193 con otro valor; pasa a 4 y luego a 0), 5 (195; pasa a 5, ¿morir?), 6 volver a empezar si está en 2 (194, con un comportamiento). Las funciones 196, 197 y 198 preguntan si la presencia es 1, 0 o 2, y la 66 pone el comportamiento (`+0x268`/`+0x26C`, `FUN_00452586`).
 
 
-| 0x3CC | luces (0x18 bytes: posición (3 float), colores...; 5 en el nivel 1; sin estudiar) |
+| 0x3CC | luces del nivel (número en `0x3A0`; 0x18 bytes: posición (3 float), color con la luz del nivel encendida (3 bytes y uno sin usar, `+0x0C`), color a oscuras (`+0x10`), radio de luz plena y radio total en cm (2 i16, `+0x14`, `+0x16`). Alumbran los modelos: ver `ALONE4_EXE.md`, "La luz de los modelos") |
 | 0x3D0 | un **mapa de caminos** (0x20 bytes por punto: x, y, ..., y en +0x1C la lista de sus vecinos); número en `0x3A2`. 17 puntos en el nivel 1. ¿Para los monstruos? |
 | 0x3D4 | ajustes de niebla o luz (0x20 bytes cada uno; función 44 de los scripts, `FUN_0044a113`; sin estudiar) |
 | 0x3D8 | **puntos marcados** del nivel (0x1C bytes: posición (3 float), ángulos (3 float) y 4 bytes más): la función 72 de los scripts pone al personaje en uno (`FUN_00434a0e`). 8 en el nivel 1 |
@@ -292,7 +292,7 @@ Las manos de los personajes no están en su modelo: los huesos de las muñecas (
 | `hand1`, `hand3`, `hand4` | `HAND` | mano izquierda con la linterna; el trozo `HAND` cambia (¿colores de la luz?) |
 | `hand2` | `HAND` | mano izquierda con un aparato |
 | `weapon\carnby\righthand`, `righthd` | `WEAP` | mano derecha vacía: `righthd` es la que usa el juego; `righthand` sobra |
-| `weapon\carnby\weapon0` … `weapon9` | `WEAP` | mano derecha con cada arma; algunos traen un segundo modelo (¿el fogonazo?) |
+| `weapon\carnby\weapon0` … `weapon9` | `WEAP` | mano derecha con cada arma; el `+0x04` del `WEAP` dice qué modelo del banco es el fogonazo (−1 ninguno) y sus parejas de `+0x14` qué sistemas de partículas (tipo 1) salen al disparar (el humo) |
 | `weapon\carnby\lists` | | 132 bytes, sin estudiar |
 
 - **La tabla de acciones del arma**: el bloque de `WEAP` lleva 0x28 bytes de cabecera y luego **una fila de 10 identificadores de animación por acción** del cerebro del personaje (16 o 17 acciones; columna = variación). Así cada arma tiene sus animaciones de apuntar, disparar, andar apuntando... (la mano vacía `righthand` no tiene tabla; `righthd` sí).
@@ -329,9 +329,24 @@ Siete archivos comprimidos (gzip) con el mismo contenedor de trozos que los nive
 - `+0x12` cuántas **fuentes** y `+0x48` dónde (0x28 bytes cada una): u32 dónde están sus letras, nombre de su imagen (32 bytes). Letras: "SPC\0", u16 cuántas, u16 0, y 8 bytes por letra: arriba, fin derecho de su tinta, abajo, y dónde empieza la siguiente (0: la siguiente empieza fila). **Las letras van en el orden de los códigos Latin-1** que dibujan: de `!` a `~`, `ˆ Š ‹ ˜ š › Ÿ « » ¿`, las mayúsculas y minúsculas con acento (sin `Æ`, `×`, `Þ`, `æ`, `ð`, `÷`, `þ`) y `ÿ`; luego `BMP_COURIER7` (170 letras) añade `¡ © ®`, una flecha, cuatro botones y `°`, y `BMP_OLDBOOK` (166) tres parecidas a `¡`, `© ®` y `ÿ`. **Tienen `ñ`, acentos, `¿` y `¡`**: sirven para el español (la fuente `font8.pvr` no los tiene).
 - `+0x50` los **textos**: 0, cuántos, dónde está la lista de punteros. En inglés ("Press START Button", "New Game", "Load Saved Game", "Options", "Credits", los créditos...). La versión española los cambia por los de `Provider\locale` (la tabla del ejecutable tiene la entrada `\menu\menu2`).
 
+**El logo en 3D de `menu2`** (su `G3DB`, un modelo de 530 vértices y 8 huesos con una textura de 128 × 128 en degradado, negra a un lado y azulada al otro): las letras del logo dos veces, delante (`y` = 0, 138 × 139 unidades, centradas) y una copia igual 202 unidades más atrás (`y` = −202) y 42 más abajo, unidas por caras: los haces de luz que salen de las letras. Lo claro de la textura está en las letras y se apaga hacia la copia.
+
 **Quién los carga:** `FUN_0047acab` (`\MENU\MENU2`), `FUN_0047f633` (`\MENU\SELECT2`: dos botones con las órdenes 0x2001 Carnby y 0x2002 Aline; `FUN_0047f8b9` los mueve con izquierda y derecha y, al confirmar, marca el bit 4 de las opciones de la partida si es Carnby), `FUN_0047eeea` (`\MENU\MIRE`), `FUN_0044fd55` (`\MENU\INGAME2`). Las pantallas de `int\` (`MGnnn_NN`, cada una con un `.def` de nombres en francés: `BACKGROUND_GAUCHE`, `FLECHE`, `LETTRAGE_0`..., `SND_SELECT`, `FNT_COURIER`) son interfaces de puzles con el mismo esquema.
 
 **Dónde empieza cada uno** (buscado en los datos, no en el ejecutable): Carnby en el nivel 1 (el patio, primera entrada); Aline en el **nivel 132**, la entrada "desde ningún nivel" (cámara 5: el tejado con las cuerdas del paracaídas).
+
+## La pantalla del inventario: `INT\invent1`, `INT\invent2`
+
+Uno por personaje (lo elige `0x4438E5` por el personaje de la partida; `invent1` trae el retrato y la barra de vida de Aline), con el contenedor de los menús: un `DRAM` y un `DR2D` (176 imágenes) y un `DSND`.
+
+- **Imágenes:** `BMP_LIFEBAR` (el marco de la vida con el nombre), `BMP_LIFE_STATE_1`…`4` ("STATUS:OK"...), `BMP_LINE_SELECTION` y `BMP_LINE_NOSELECTION` (la raya bajo una línea), `BMP_OLDBOOK` (la fuente), `BMP_COIN`, `BMP_COIN2`, `BMP_H`, `BMP_V`, `BMP_V2` (marcos), `BMP_ARROW_UP`, `BMP_ARROW_DOWN`, el retrato (`BMP_ALINE`) y **un dibujo de cada objeto**, `ITEM_0`…`ITEM_157` (64×64 o 128×64), y `DEFAULT` (una interrogación).
+- **Textos** (`+0x50`): 0 Objects, 1 Inventory, 2 Weapons, 3 Notebook, 4 Documents, 5 y 6 los nombres de los personajes, 7 Equip, 8 Examine, 9 Reload, 10 Combine, 11 Use, 12 Split, 13 Level, 14 Cheat Mode, 19 Consult, 20 "This object cannot be used here.", los lugares desde el 69 y **el nombre de cada objeto desde el 215** (texto n + 0x44 + ...; `0x441D09` da el n + 0x44).
+- **Dónde va cada cosa** (registros de su `DRAM` desde `+0x60`): `BMP_COIN` (32, 270), `BMP_COIN2` (364, 270), `BMP_H` (86, 304) y (220, 304), `BMP_V` (32, 0), `BMP_V2` (396, 0), `BMP_LIFEBAR` (440, 32), los estados de la vida en (420, 20), el retrato en (516, 2), la línea del nombre en (40, 340) gris `0xB4B4B4`; degradados: el panel de 40 a 400 y de 0 a 320 de `0x0B0C0D` arriba a `0x151519` abajo.
+- **Cuatro tablas de texto** (las lee `0x4438E5` con `strtok`; en `+0x58` del `DRAM`, una lista de punteros hasta el primero de ellos): 0, el tipo de cada objeto, uno por línea (1..4: 1 y 2 van a Weapons, 3 a Documents, 4 a Objects); 1, las **combinaciones** "A,B,resultado,-1"; 2, los **documentos** "objeto,imagen,marca" (`LECT060`, `MGDICTA`...: la imagen que se abre al consultarlo); 3, "objeto,n,nombre" (sin estudiar).
+
+## Libros y cuaderno: `book\LECTnnn`, `INT\ntbk1`, `INT\ntbk2`
+
+Con el contenedor de los menús: imágenes `BMP_LEFT` (512×480) y `BMP_RIGHT` (128×480), que juntas son el papel de 640×480, `BMP_PREV` y `BMP_NEXT` (flechas) y la fuente `BMP_OLDBOOK`. Su texto 0 (los libros) o cada texto (el cuaderno: una nota cada uno) va marcado como una página web: `<bitmap file="L060_CV">` una página que es la imagen `book\L060_CV.VRM` (la portada), `<window x= y= w= h=>` o `<window left= right= top= bottom=>` dónde va el texto (en píxeles de 320×240), `<font hspacing= vspacing= color=r.g.b blitmode=sub>` (las letras restadas del papel: oscuras), `<br>` una línea nueva, `<eop>` una página nueva; los saltos de línea del texto son espacios. Un libro tiene tantas páginas como hagan falta ("2/20" abajo).
 
 ## Objetos del inventario: `item\IT3D_N`
 
@@ -358,7 +373,7 @@ Las teclas que el jugador elige en el menú "CONFIGURAR CONTROLES" del juego (96
 | Vista libre | Mayús izquierda | 0x2A |
 | Apuntar | Ctrl izquierdo | 0x1D |
 
-Los nombres salen del menú del ejecutable (`.rdata`, tras "CONFIGURAR CONTROLES" en el español). En el motor: `src/core/gameControls.cpp` (si falta el archivo, las teclas de la tabla); la ventana da las teclas en códigos DirectInput (`keyHeld`).
+Los nombres salen del menú del ejecutable (`.rdata`, tras "CONFIGURAR CONTROLES" en el español). En el motor: `src/core/gameControls.cpp`. Por defecto usa teclas propias, actuales (W A S D o flechas, Mayús correr, E o Espacio usar, clic derecho o Ctrl apuntar, F linterna, Tab o I inventario, M mapa, R radio, Q vista libre); `keys.bin` solo con `--original-keys` (si falta, las teclas de la tabla). La ventana da las teclas en códigos DirectInput (`keyHeld`; el botón derecho del ratón es el código 0x101).
 
 ## Textos e idiomas
 

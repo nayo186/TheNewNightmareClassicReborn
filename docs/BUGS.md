@@ -123,3 +123,39 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Qué pasaba:** al disparar se oía un clic débil en vez del estallido.
 **Por qué:** se tomó `FUN_00469cd4` (hueco `+0xF` del arma) por el sonido del disparo; es el del gatillo en vacío. El disparo de verdad lo toca la función de disparo de cada clase de arma (`FUN_0046a0e2`) con el hueco `+0xC` (en la pistola, `0160_a`: un estallido de 0,7 s; `0165_a` es un clic de 0,1 s).
 **Arreglo:** el disparo toca `+0xC`. Comprobado decodificando las muestras (IMA ADPCM) y midiendo su fuerza en el tiempo.
+
+## El título sin música y sin los haces de su logo (2026-11-24)
+
+**Qué pasaba:** en el título del original, tras el sonido del principio, sigue una música en bucle y del logo salen haces de luz azulados que se balancean; el nuestro se quedaba en silencio y tenía siete rayos planos inventados.
+**Por qué:** no se había buscado qué hace el título al abrirse: `0x47AB30` pone la música `intro_b1` de `midi\carnby\intro_b1`, y `0x47B69B` mueve un modelo 3D del logo que está en el `G3DB` de `menu2`.
+**Arreglo:** el título toca `intro_b1` en bucle (no en la pausa del juego) y la para al salir; los haces son ese modelo, proyectado y sumado como luz entre el fondo negro y el logo. Comprobado grabando la salida de sonido del programa y comparándola con el vídeo del original (es la misma música, empezando a la vez). Las notas soltadas bajan ahora como en el juego (16 de 127, 60 veces por segundo).
+
+## La rueda del título, sus sonidos, la elección de personaje y el relámpago delante del héroe (2026-12-01)
+
+**Qué pasaba:** comparado con un vídeo del original: la rueda del título saltaba de golpe y sonaba distinto al moverla; se saltaba Options y Credits; en elegir personaje las flechas y el ratón elegían al contrario y la mitad del no elegido apenas se oscurecía; el logo del título seguía encima del vídeo de la intro; y el relámpago lejano salía por delante del personaje.
+**Por qué:** se hicieron a ojo en vez de leerlos en el ejecutable: los huecos de sonido se asignaron por orden (el 1 al mover y el 2 al volver: están al revés), el lado de cada flecha por el orden de los héroes y no por dónde está su imagen, el valor 200 del oscurecido se tomó como lo que queda de brillo cuando es lo que se quita (modo de mezcla 4). Los brillos (partículas, logo) se dibujaban sin profundidad y no se borraban al empezar un vídeo.
+**Arreglo:** la rueda como `0x47A48D` (8 filas, deslizamiento a la mitad por fotograma, brillo por distancia, resplandor por letra que crece), los sonidos de `0x47B7D1` y `0x47F8B9`, izquierda = Aline, el oscurecido a 55/255. Las partículas llevan su profundidad y se dibujan con la prueba de profundidad (el primer plano la escribe ahora también): las tapan el héroe y el primer plano que tengan delante. Al empezar un vídeo se borran los brillos.
+
+## Las opciones del título no hacían nada (2026-12-01)
+
+**Qué pasaba:** en el título solo funcionaba New Game; Quit salía sin preguntar, Load cargaba la partida rápida sin lista y Options y Credits no hacían nada.
+**Por qué:** solo se había hecho la rueda; lo que abre cada fila no se había leído en el ejecutable.
+**Arreglo:** leído `0x47B7D1` (qué hace cada fila) y sus pantallas: la pregunta de Quit (`0x47D2C9`), Options como otra rueda con los tres volúmenes (barra `0x47A909`), mono/estéreo y Configure Controls (`0x47D64B`), los créditos (`0x47FE80`, con `Dialog\Copeland.wav`), la lista de partidas (`0x47C875`) y el tráiler tras 2 minutos sin tocar nada (`0x4798C9`). Las opciones se guardan en `UserData\settings.ini`.
+
+## El inventario era inventado y los créditos se cortaban (2026-12-01)
+
+**Qué pasaba:** el inventario era una lista de texto propia sobre el juego oscurecido; el del juego es una pantalla con dibujos, menú y acciones. Al probarlo, la sombra del héroe salía encima del inventario. Los créditos (y cualquier texto largo de un menú) se cortaban a las 256 letras.
+**Por qué:** el inventario se hizo provisional sin leer el ejecutable. La sombra: el inventario se abre a mitad de un fotograma del juego, que vuelve a poner la sombra después. Los textos: el lector de menús leía como mucho 256 letras de cada texto.
+**Arreglo:** el inventario como `0x4438E5` y siguientes, con su archivo (`INT\invent1`/`invent2`), sus tablas, sus sonidos y sus acciones; los libros y el cuaderno con su marcado; la sombra se borra en cada fotograma del inventario; los textos se leen enteros.
+
+## El programa no arrancaba solo y las letras de los libros salían toscas (2026-12-01)
+
+**Qué pasaba:** abriendo el ejecutable directamente había que darle `--data` con la carpeta del juego. Las letras del cuaderno y de los libros se veían gruesas y dentadas. El fogonazo del disparo no se veía.
+**Por qué:** sin `--data` se buscaba el juego en la carpeta actual. Las fuentes del juego guardan el suavizado de sus bordes en el gris de cada píxel (todos opacos) y el juego las resta del papel (`blitmode=sub`); dibujándolas en negro opaco, cada píxel gris del borde salía negro. El fogonazo es un modelo de brillo (material `0x04`) y se sombreaba como uno normal.
+**Arreglo:** la carpeta del juego se busca sola (la guardada en `UserData\settings.ini`, la del programa, la de GOG en el registro) y si no, se pide una vez con la ventana de Windows; se guarda. Las letras de los libros, con su gris como transparencia. Las partes con material `0x04` se dibujan sumadas como luz, sin luz de la escena.
+
+## El héroe demasiado claro a oscuras y sin luz en la cara con la linterna (2026-12-01)
+
+**Qué pasaba:** comparado con un vídeo del original en el bosque (nivel 30): sin linterna, el original apenas se ve y el nuestro salía bastante claro; con la linterna, al original se le iluminan la cara y el pecho y al nuestro no.
+**Por qué:** los modelos se alumbraban con la luz de la escena de la cámara (la luna) a toda su fuerza, pero esa luz es solo la de las sombras. Faltaban las luces que de verdad alumbran los modelos: las del propio nivel (una lista del DRAM sin leer) y una luz pequeña que el héroe lleva sobre el pecho mientras la linterna está encendida.
+**Arreglo:** leída la luz de los modelos (`0x41AA80`): la luz ambiente del nivel más sus luces (`+0x3CC` del DRAM, con dos radios y color según el nivel tenga la luz o no) y la del héroe (gris, 80 cm, 20 cm sobre el pecho), calculadas por hueso como el juego; la luna ya no alumbra los modelos.

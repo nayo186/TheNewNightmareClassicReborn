@@ -101,6 +101,9 @@ const ParticleKey* keyIn(const std::vector<ParticleKey>& keys, int age, int mill
     return nullptr;
 }
 
+// The systems of a G3DB bank's block
+bool readSystems(const std::vector<uint8_t>& d, size_t block, std::vector<ParticleSystem>& out);
+
 } // namespace
 
 bool loadParticleSystems(const std::string& dataFolder, int level, const std::string& fileName,
@@ -116,7 +119,35 @@ bool loadParticleSystems(const std::string& dataFolder, int level, const std::st
     const size_t chunk = 12 + size_t(read32(d, 4)) + 4 * size_t(read32(d, 8));
     if (chunk + 16 > d.size() || std::memcmp(&d[chunk], "G3DB", 4) != 0)
         return false;
-    const size_t block = chunk + 16;
+    return readSystems(d, chunk + 16, out);
+}
+
+bool loadParticleSystemsOf(const std::string& dataFolder, const std::string& relativePath,
+                           std::vector<ParticleSystem>& out)
+{
+    out.clear();
+    std::vector<uint8_t> d;
+    if (!readDataFile((std::filesystem::path(dataFolder) / relativePath).string(), d))
+        return false;
+    // Over the blocks with pointers (size, number of pointers, block,
+    // pointers) to the G3DB chunk
+    size_t at = 0;
+    while (at + 16 <= d.size()) {
+        if (std::memcmp(&d[at], "G3DB", 4) == 0)
+            return readSystems(d, at + 16, out);
+        if (std::memcmp(&d[at], "DRAM", 4) != 0 && std::memcmp(&d[at], "WEAP", 4) != 0
+            && std::memcmp(&d[at], "HAND", 4) != 0)
+            return false;
+        at += 12 + size_t(read32(d, at + 4)) + 4 * size_t(read32(d, at + 8));
+    }
+    return false;
+}
+
+namespace {
+
+// The systems of a G3DB bank's block (its +0x14 how many, +0x18 where)
+bool readSystems(const std::vector<uint8_t>& d, size_t block, std::vector<ParticleSystem>& out)
+{
     const uint32_t count = read32(d, block + 0x14), table = read32(d, block + 0x18);
     for (uint32_t k = 0; k < count && k < 256; k++) {
         const size_t r = block + table + 0x60 * size_t(k);
@@ -147,6 +178,8 @@ bool loadParticleSystems(const std::string& dataFolder, int level, const std::st
     }
     return true;
 }
+
+} // namespace
 
 ParticleEmitter::ParticleEmitter(const ParticleSystem* system) : system_(system)
 {

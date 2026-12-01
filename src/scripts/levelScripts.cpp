@@ -93,6 +93,13 @@ NativeResult levelObject(ScriptMachine& m, void*)
     return NativeResult::Continue;
 }
 
+// 60: the item used from the inventory (+0xF0 of the level, FUN_00449e10)
+NativeResult itemUsed(ScriptMachine& m, void* c)
+{
+    m.setArgument(4, scriptsOf(c).usedItem());
+    return NativeResult::Continue;
+}
+
 NativeResult heroObject(ScriptMachine& m, void*)
 {
     m.setArgument(0, handle(kHeroHandle));
@@ -780,6 +787,7 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[39] = objectShown;
     f[40] = animateObject;
     f[43] = waitMilliseconds;
+    f[60] = itemUsed;
     f[65] = listThing<kListActors>;
     f[66] = setActorBehaviour;
     f[67] = isLevelLit;

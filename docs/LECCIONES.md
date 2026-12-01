@@ -62,7 +62,9 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 
 ## Controles
 
-- **Usa los controles del juego desde el principio, no unos propios.** El juego tiene su menú de controles y guarda la elección del jugador (`keys.bin`); leerlo da las teclas que el jugador ya conoce. Las teclas de depuración del motor, en las que el juego no use (F3, Re Pág...).
+- **Lee los controles del juego desde el principio**: el juego tiene su menú de controles y guarda la elección del jugador (`keys.bin`). Pero si sus teclas son las de su época, repartidas por el teclado (aquí S linterna, A correr), conviene dar por defecto unas actuales (W A S D, Mayús correr, E usar, clic derecho apuntar) y dejar las del juego como opción.
+- **Dos teclas por acción** (W o ↑, E o Espacio, Tab o I): quien viene del juego original y quien viene de juegos actuales encuentran la suya sin configurar nada. Los botones del ratón, como un código más por encima de los del teclado.
+- **Las herramientas de prueba solo en la compilación de desarrollo** (opción de CMake, aquí `NEWNIGHTMARE_DEV_TOOLS`, como `CLASSIC_REBORN_DEV_TOOLS` en Alone): cambiar de cámara, de nivel, de arma o de mano no debe estar al alcance del jugador. Las teclas de depuración, en las que el juego no use (F2, F3, F4, Re Pág...).
 - **Guarda las teclas como las guarda el juego** (aquí códigos DirectInput) y traduce en la capa de la ventana: así el archivo del jugador vale tal cual.
 
 ## Textos e idiomas
@@ -122,6 +124,8 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 
 - **Pintar en colores lo que calcula un shader** (rojo la fuerza de la luz, verde y azul la profundidad delante o detrás del foco) encuentra en una captura lo que no se ve mirando la imagen final: aquí, que el haz estaba bien calculado pero apuntaba mal.
 - **Al restaurar un shader copiándolo, la copia conserva su fecha** y la compilación no lo vuelve a generar: hay que tocar la fecha del archivo o el programa sigue con el shader de prueba.
+- **Antes de ajustar a ojo lo claro u oscuro de un personaje, buscar todas las luces que lo alumbran:** seguir quién llama a la función que crea luces (con el tipo de luz como argumento) dio aquí las luces propias de cada nivel y una luz pequeña que el héroe lleva encima con la linterna. Una luz que parecía la principal (la de la escena de la cámara) era solo para las sombras: quitándola sin poner las otras, el personaje salía negro.
+- **Los juegos de la época alumbran por hueso, no por vértice:** la distancia y la dirección a una luz se toman desde el hueso y valen para todo lo que mueve. Hacerlo por vértice da manchas de luz distintas a las del original.
 - **Las luces de un juego antiguo suelen ir atadas a un hueso:** antes de inventar hacia dónde apunta una linterna, buscar quién coloca la luz cada fotograma; aquí copia la posición y el giro de la mano.
 
 - **Comprobar un formato por su tamaño exacto:** al leer `DR2D` con alineado a 32, el final de la última imagen cae justo en el tamaño del trozo. Si hubiera un byte de más o de menos, el alineado estaría mal.
@@ -190,6 +194,31 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - **Varias texturas en una imagen se pisan al suavizar**: el borde de una toma una fila de la vecina (salía una raya finísima bajo el resplandor). Dejar un margen negro entre ellas.
 - **Luz que se corta en bordes duros sobre una escena de planos**: calcularla en una imagen aparte y difuminarla antes de usarla da una caída suave parecida a la luz por vértices de los juegos de la época, sin tocar la geometría.
 - **Al probar con un punto colocado a mano, comprobar dónde ha caído el personaje**: elegir el suelo bajo un punto de la imagen puede dejarlo detrás del primer plano y parecer un fallo de dibujo.
+
+## Menús
+
+- **Comparar con un vídeo del original a 10 fotogramas por segundo** recortando solo la zona del menú: así se ve cómo se mueve (aquí, filas que se deslizan en unas décimas de segundo) lo que a ojo parece un simple cambio.
+- **Los números de un rectángulo no dicen cómo se mezcla**: buscar su modo de mezcla en el ejecutable (aquí, OpenGL `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`: el valor es lo que se quita, no lo que queda). Medir el brillo de la misma zona en el vídeo con y sin el efecto lo confirma.
+- **Los huecos de sonido, los lados de las flechas y del ratón se leen en el ejecutable**, nunca se ponen por orden o por intuición: aquí estaban cruzados.
+
+- **Un mismo dibujo de menú sirve para varias pantallas**: en el ejecutable, las filas de la rueda del título, de Options y de la lista de partidas usan la misma función de dibujo (`0x47A48D`) con otros valores (dónde va la elegida, el paso entre filas, sobre cuántas filas se apaga). Copiarlo una vez con esos valores como parámetros ahorra rehacer cada pantalla.
+- **Las tablas de funciones (vtables) dicen dónde está el dibujo de cada objeto**: si el constructor guarda un puntero a una tabla, leer sus entradas en el `.exe` (sin Ghidra, con un pequeño lector de PE) da las funciones de dibujar, avanzar, etc. Para los `switch` que Ghidra no entiende, desensamblar a mano (capstone) y leer su tabla de saltos.
+- **Probar menús con teclas simuladas**: las letras (W, S, E) sí llegan a una ventana SDL con `SendKeys`, las flechas no. Cuidado con el propio script: en PowerShell `-like` no distingue mayúsculas, así que una tecla "w" se tomaba como la orden "W1000" (esperar); usar `-clike`. Y el ratón, al moverse hasta el punto de la captura, pasa por encima de los menús y elige lo que toca.
+- **Lo que guarda una prueba es del jugador**: probar las opciones escribe `UserData\settings.ini`; borrarlo al acabar para no dejarle cambiado el sonido (aquí quedó el estéreo al revés).
+
+- **Los menús de un juego suelen guardar sus posiciones en sus propios archivos**: los registros del `DRAM` del inventario (imagen, x, y, color) dieron el sitio exacto del marco, el retrato y la vida, sin medir capturas. Un vídeo del original sirve luego para confirmar el orden y el aspecto.
+- **Probar con una partida guardada propia, y devolver la del jugador**: para ver el inventario lleno hizo falta una partida con objetos; se copia la del jugador antes y se devuelve igual al acabar.
+- **Un menú que se abre a mitad del fotograma del juego**: lo que el juego pone después (la sombra, la luz) aparece encima. Borrarlo en cada fotograma del menú, no solo al abrirlo.
+- **Una imagen que junta dibujos debe caberlos todos**: al empaquetar se saltaba en silencio la fuente del libro por falta de sitio y las letras no salían. Comprobar el tamaño o avisar cuando algo no cabe.
+
+- **Fuentes con el suavizado en el gris**: si los píxeles de una letra son todos opacos y el borde es gris, el juego la suma o la resta (no la mezcla). Para dibujarla oscura sobre papel, usar ese gris como transparencia; si no, los bordes salen negros y la letra tosca.
+- **Probar en el mismo sitio que el vídeo del original**: comparar una captura propia en otro lugar (una partida guardada más adelante) no dice nada de la luz; hay que ir al mismo nivel y cámara y poner las dos imágenes juntas.
+
+## Comprobar el sonido
+
+- **Grabar lo que suena** sin micrófono: la captura en bucle de WASAPI (`AUDCLNT_STREAMFLAGS_LOOPBACK` sobre la salida predeterminada) graba lo que el programa toca de verdad, unas 70 líneas de C++. Con eso se ve si un sonido llega a sonar, cuándo y cuánto dura, sin depender de lo que se oye.
+- **Reconocer un sonido en un vídeo del original**: extraer su audio (FFmpeg) y buscar cada muestra del juego por correlación cruzada normalizada (con FFT). Con la grabación del vídeo, comprimida y mezclada, una coincidencia de 0,4 ya es clara (el ruido da 0,05); hay que ignorar los tramos de silencio, que hacen dividir entre casi cero. Si varios trozos coinciden con desfases que cuadran entre sí, es el mismo sonido.
+- Si un sonido del vídeo no aparece entre las muestras, buscar en el ejecutable qué se pone al abrir esa pantalla (aquí: una música MIDI, no una muestra).
 
 ## Partículas
 

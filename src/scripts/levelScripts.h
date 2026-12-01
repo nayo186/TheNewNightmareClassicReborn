@@ -204,6 +204,10 @@ public:
     LevelLogic* level() { return level_; }
     int levelNumber() const { return levelNumber_; }
     int shownCamera() const { return shownCamera_; }
+    // The item the hero uses from the inventory, for the zone's script
+    // (FUN_00449e10 keeps it at +0xF0; function 60 reads it)
+    void setUsedItem(int item) { usedItem_ = item; }
+    int usedItem() const { return usedItem_; }
 
 private:
     static void noteMissing(int number, void* context);
@@ -217,6 +221,7 @@ private:
     std::vector<ScriptNative> functions_;
     std::vector<int> missing_;
     int cameraRequest_ = -1, levelRequest_ = -1, markerRequest_ = -1;
+    int usedItem_ = -1;
     std::vector<SoundRequest> sounds_;
     int soundChannel_ = 0;
     const std::vector<WeaponCharacteristics>* weapons_ = nullptr;

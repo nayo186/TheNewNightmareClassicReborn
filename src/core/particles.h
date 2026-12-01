@@ -54,6 +54,11 @@ struct ParticleSystem {
 bool loadParticleSystems(const std::string& dataFolder, int level, const std::string& fileName,
                          std::vector<ParticleSystem>& out);
 
+// The same of any file with its bank after blocks with pointers (DRAM,
+// WEAP, HAND: a weapon's smoke), relative to the data folder
+bool loadParticleSystemsOf(const std::string& dataFolder, const std::string& relativePath,
+                           std::vector<ParticleSystem>& out);
+
 // A particle (0xC4 bytes in the game)
 struct Particle {
     float velocity[3] = {};  // units a millisecond

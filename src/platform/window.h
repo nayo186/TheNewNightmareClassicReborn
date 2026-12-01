@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 
+// The keys of the program, not the game's: in players' builds only Confirm,
+// QuickSave, QuickLoad and Quit come (the others are tools for development,
+// CMake option NEWNIGHTMARE_DEV_TOOLS)
 enum class KeyPress {
     PreviousCamera, // Page Up
     NextCamera,     // Page Down
@@ -22,7 +25,7 @@ enum class KeyPress {
     NextLeftHand,   // H
     NextRightHand,  // G
     NextAction,     // K
-    ToggleForeground, // F: highlight the foreground
+    ToggleForeground, // F4: highlight the foreground
     NextSound,        // P: play the next sound of the level's bank
     ToggleActors,     // J: every actor of the level appears (again: they go away)
     QuickSave,        // F5: save the game (as the game's quick save)
@@ -42,6 +45,9 @@ void closeWindow();
 // DirectInput codes of all the keys pressed (not repeats) to codes. False
 // once the window has been closed
 bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes);
+
+// The code keyHeld knows as the mouse's right button (above the keyboard's)
+constexpr int kMouseRightCode = 0x101;
 
 // Whether the key with that DirectInput code is held now (false for a code
 // the window does not know)

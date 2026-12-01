@@ -139,8 +139,8 @@ std::vector<OverlayRect> s_glowRects;
 std::vector<GlowQuad> s_glowQuads;
 float s_bandHeight = 0;  // the cinema bands
 // The models' light and the shadows
-float s_ambient[4] = { 0.16f, 0.16f, 0.16f, 0 }, s_sceneLight[4] = {};
-bgfx::UniformHandle s_ambientUniform = BGFX_INVALID_HANDLE, s_sceneLightUniform = BGFX_INVALID_HANDLE;
+float s_ambient[4] = { 0.16f, 0.16f, 0.16f, 0 };
+bgfx::UniformHandle s_ambientUniform = BGFX_INVALID_HANDLE;
 std::vector<float> s_shadowTriangles;
 float s_shadowDarkness = 0;
 
@@ -299,18 +299,16 @@ void drawRects(const std::vector<OverlayRect>& rects, bool textured, bgfx::Textu
     for (const OverlayRect& r : rects) {
         if (r.textured != textured)
             continue;
-        // The corners in pixels of the picture, turned about the middle of
-        // the left side, then in the window
-        const float pivotX = r.x, pivotY = r.y + r.height * 0.5f;
-        const float cs = std::cos(r.angle), sn = std::sin(r.angle);
-        auto corner = [&](float px, float py, float u, float v) {
-            const float dx = px - pivotX, dy = py - pivotY;
-            const float x = pivotX + dx * cs - dy * sn, y = pivotY + dx * sn + dy * cs;
+        // The corners in pixels of the picture, then in the window
+        auto corner = [&](float x, float y, float u, float v) {
             return OverlayVertex{ -sx + 2.0f * sx * x / 640.0f, sy - 2.0f * sy * y / 480.0f, 0, u, v, r.colour };
         };
-        const OverlayVertex a = corner(r.x, r.y, r.u0, r.v0), b = corner(r.x + r.width, r.y, r.u1, r.v0);
+        const OverlayVertex a = corner(r.x, r.y, r.u0, r.v0);
+        OverlayVertex b = corner(r.x + r.width, r.y, r.u1, r.v0);
         const OverlayVertex c = corner(r.x, r.y + r.height, r.u0, r.v1);
-        const OverlayVertex d = corner(r.x + r.width, r.y + r.height, r.u1, r.v1);
+        OverlayVertex d = corner(r.x + r.width, r.y + r.height, r.u1, r.v1);
+        if (r.colourRight != 0)
+            b.colour = d.colour = r.colourRight;
         points.insert(points.end(), { a, b, c, c, b, d });
     }
     bgfx::TextureHandle image = textured ? texture : s_whiteTexture;
@@ -323,9 +321,15 @@ void drawRects(const std::vector<OverlayRect>& rects, bool textured, bgfx::Textu
     bgfx::submit(kModelView, s_overlayProgram);
 }
 
-void drawOverlay(bool textured, float sx, float sy)
+// The layer's rectangles under the glows, or the others
+void drawOverlay(bool textured, bool underGlows, float sx, float sy)
 {
-    drawRects(s_overlayRects, textured, s_overlayTexture, BGFX_STATE_BLEND_ALPHA, sx, sy);
+    std::vector<OverlayRect> rects;
+    for (const OverlayRect& r : s_overlayRects)
+        if (r.underGlows == underGlows)
+            rects.push_back(r);
+    if (!rects.empty())
+        drawRects(rects, textured, s_overlayTexture, BGFX_STATE_BLEND_ALPHA, sx, sy);
 }
 
 void uploadGlowImage()
@@ -396,6 +400,7 @@ bool initRenderer(RendererChoice choice, int width, int height)
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
         .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord1, 3, bgfx::AttribType::Float)
         .end();
     s_pictureProgram = loadShaderProgram("picture");
     s_foregroundProgram = loadShaderProgram("foreground");
@@ -424,7 +429,7 @@ bool initRenderer(RendererChoice choice, int width, int height)
     s_frameUniform = bgfx::createUniform("u_frame", bgfx::UniformType::Vec4);
     s_highlightUniform = bgfx::createUniform("u_highlight", bgfx::UniformType::Vec4);
     s_ambientUniform = bgfx::createUniform("u_ambient", bgfx::UniformType::Vec4);
-    s_sceneLightUniform = bgfx::createUniform("u_sceneLight", bgfx::UniformType::Vec4);
+
     s_beamProgram = loadShaderProgram("beam");
     s_blurProgram = loadShaderProgram("blur");
     s_beamSampler = bgfx::createUniform("s_beam", bgfx::UniformType::Sampler);
@@ -463,7 +468,7 @@ void shutdownRenderer()
     destroyHandle(s_frameUniform);
     destroyHandle(s_highlightUniform);
     destroyHandle(s_ambientUniform);
-    destroyHandle(s_sceneLightUniform);
+
     destroyHandle(s_beamProgram);
     destroyHandle(s_blurProgram);
     destroyHandle(s_beamSampler);
@@ -570,13 +575,10 @@ void setGlowImage(int width, int height, const uint32_t* rgba)
     s_glowChanged = true;
 }
 
-void setModelLight(const float ambient[3], const float lightPlace[3], float lightStrength)
+void setModelLight(const float ambient[3])
 {
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 3; k++)
         s_ambient[k] = ambient[k];
-        s_sceneLight[k] = lightPlace[k];
-    }
-    s_sceneLight[3] = lightStrength;
 }
 
 void setShadows(const std::vector<float>& triangles, float darkness)
@@ -758,9 +760,11 @@ void drawFrame(int windowWidth, int windowHeight)
             bgfx::setUniform(s_lightUniform, light);
             bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
             bgfx::setUniform(s_spotAimUniform, s_spotAim);
-            bgfx::setUniform(s_ambientUniform, s_ambient);
-            bgfx::setUniform(s_sceneLightUniform, s_sceneLight);
-            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+            // A glow: w of the ambient says so to the shader
+            const float ambient[4] = { s_ambient[0], s_ambient[1], s_ambient[2], part.glow ? 1.0f : 0.0f };
+            bgfx::setUniform(s_ambientUniform, ambient);
+            bgfx::setState(part.glow ? BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD | BGFX_STATE_DEPTH_TEST_LESS
+                                     : BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
             bgfx::submit(kModelView, s_modelProgram);
         }
     }
@@ -779,8 +783,15 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::setUniform(s_spotAimUniform, s_spotAim);
         bgfx::setUniform(s_frameUniform, frame);
         bgfx::setUniform(s_highlightUniform, highlight);
-        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LESS);
+        // Its depth too: the particles behind it are hidden
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
         bgfx::submit(kModelView, s_foregroundProgram);
+    }
+
+    // The part of the layer under the glows
+    if (!s_overlayRects.empty()) {
+        drawOverlay(false, true, sx, sy);
+        drawOverlay(true, true, sx, sy);
     }
 
     // The glows, added as light: the particles, then the flare
@@ -788,9 +799,13 @@ void drawFrame(int windowWidth, int windowHeight)
         std::vector<OverlayVertex> points;
         points.reserve(s_glowQuads.size() * 6);
         for (const GlowQuad& q : s_glowQuads) {
+            // The depth as cameraToClip gives it (kept short of the far plane)
+            const float z = q.depth > 0.0f
+                                ? std::clamp(kFar / (kFar - kNear) - kNear * kFar / ((kFar - kNear) * q.depth), 0.0f, 0.99999f)
+                                : 0.0f;
             OverlayVertex c[4];
             for (int k = 0; k < 4; k++)
-                c[k] = OverlayVertex{ -sx + 2.0f * sx * q.x[k] / 640.0f, sy - 2.0f * sy * q.y[k] / 480.0f, 0, q.u[k], q.v[k],
+                c[k] = OverlayVertex{ -sx + 2.0f * sx * q.x[k] / 640.0f, sy - 2.0f * sy * q.y[k] / 480.0f, z, q.u[k], q.v[k],
                                       q.colour };
             points.insert(points.end(), { c[0], c[1], c[2], c[2], c[1], c[3] });
         }
@@ -798,7 +813,7 @@ void drawFrame(int windowWidth, int windowHeight)
         if (copyPoints(points, s_overlayLayout, buffer)) {
             bgfx::setVertexBuffer(0, &buffer);
             bgfx::setTexture(0, s_overlaySampler, s_glowTexture);
-            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD | BGFX_STATE_DEPTH_TEST_LEQUAL);
             bgfx::submit(kModelView, s_overlayProgram);
         }
     }
@@ -818,8 +833,8 @@ void drawFrame(int windowWidth, int windowHeight)
     // The layer over everything: the plain rectangles (boxes), then the
     // textured ones (letters)
     if (!s_overlayRects.empty()) {
-        drawOverlay(false, sx, sy);
-        drawOverlay(true, sx, sy);
+        drawOverlay(false, false, sx, sy);
+        drawOverlay(true, false, sx, sy);
     }
     bgfx::frame();
 }

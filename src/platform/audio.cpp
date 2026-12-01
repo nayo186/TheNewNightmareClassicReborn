@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -20,6 +21,7 @@ struct Voice {
     float pitch = 1;
     float left = 0, right = 0;
     bool loop = false;
+    SoundGroup group = SoundGroup::Effects;
     int serial = 0;   // tells voices that reused a slot apart
 };
 
@@ -29,6 +31,21 @@ std::vector<Sample> s_sounds;
 Voice s_voices[kVoices];
 int s_serial = 0;
 std::vector<float> s_mix;
+float s_groupVolume[3] = { 1, 1, 1 };  // effects, music, dialogue
+int s_stereo = 1;
+
+// Mono, or the sides swapped, as the player chose (left, right in turn)
+void applyStereo(float* stereo, size_t frames)
+{
+    for (size_t k = 0; k < frames; k++) {
+        float& l = stereo[2 * k];
+        float& r = stereo[2 * k + 1];
+        if (s_stereo == 0)
+            l = r = (l + r) * 0.5f;
+        else if (s_stereo == 2)
+            std::swap(l, r);
+    }
+}
 
 void gains(float volume, float pan, float& left, float& right)
 {
@@ -56,6 +73,7 @@ void SDLCALL feed(void*, SDL_AudioStream* stream, int additional, int)
             v.sound = -1;
             continue;
         }
+        const float group = s_groupVolume[int(v.group)];
         for (int k = 0; k < frames; k++) {
             if (v.place >= double(f.size())) {
                 if (!v.loop) {
@@ -68,11 +86,12 @@ void SDLCALL feed(void*, SDL_AudioStream* stream, int additional, int)
             const float t = float(v.place - double(i));
             const float a = f[i], b = i + 1 < f.size() ? f[i + 1] : (v.loop ? f[0] : 0.0f);
             const float x = a + (b - a) * t;
-            s_mix[2 * size_t(k)] += x * v.left;
-            s_mix[2 * size_t(k) + 1] += x * v.right;
+            s_mix[2 * size_t(k)] += x * v.left * group;
+            s_mix[2 * size_t(k) + 1] += x * v.right * group;
             v.place += v.pitch;
         }
     }
+    applyStereo(s_mix.data(), size_t(frames));
     for (float& x : s_mix)
         x = std::clamp(x, -1.0f, 1.0f);
     SDL_PutAudioStreamData(stream, s_mix.data(), int(s_mix.size() * sizeof(float)));
@@ -180,7 +199,7 @@ int loadSoundSamples(const int16_t* samples, int count, int rate)
     return count > 0 && rate > 0 ? keepSound(spec, reinterpret_cast<const Uint8*>(samples), count * 2) : -1;
 }
 
-int playSound(int sound, float volume, float pan, float pitch, bool loop)
+int playSound(int sound, float volume, float pan, float pitch, bool loop, SoundGroup group)
 {
     if (!s_stream || sound < 0 || size_t(sound) >= s_sounds.size())
         return -1;
@@ -196,6 +215,7 @@ int playSound(int sound, float volume, float pan, float pitch, bool loop)
         v.place = 0;
         v.pitch = std::clamp(pitch, 0.05f, 8.0f);
         v.loop = loop;
+        v.group = group;
         v.serial = ++s_serial & 0xFFFFF;
         gains(volume, pan, v.left, v.right);
         number = voiceNumber(slot);
@@ -258,8 +278,11 @@ bool startStreamAudio()
 
 void putStreamAudio(const float* stereo, int frames)
 {
-    if (s_streamAudio && frames > 0)
-        SDL_PutAudioStreamData(s_streamAudio, stereo, frames * 2 * int(sizeof(float)));
+    if (!s_streamAudio || frames <= 0)
+        return;
+    std::vector<float> out(stereo, stereo + size_t(frames) * 2);
+    applyStereo(out.data(), size_t(frames));
+    SDL_PutAudioStreamData(s_streamAudio, out.data(), frames * 2 * int(sizeof(float)));
 }
 
 int streamAudioWaiting()
@@ -272,4 +295,22 @@ void stopStreamAudio()
     if (s_streamAudio)
         SDL_DestroyAudioStream(s_streamAudio);
     s_streamAudio = nullptr;
+}
+
+void setGroupVolume(SoundGroup group, float volume)
+{
+    if (s_stream)
+        SDL_LockAudioStream(s_stream);
+    s_groupVolume[int(group)] = std::clamp(volume, 0.0f, 1.0f);
+    if (s_stream)
+        SDL_UnlockAudioStream(s_stream);
+}
+
+void setStereoMode(int mode)
+{
+    if (s_stream)
+        SDL_LockAudioStream(s_stream);
+    s_stereo = std::clamp(mode, 0, 2);
+    if (s_stream)
+        SDL_UnlockAudioStream(s_stream);
 }

@@ -19,10 +19,6 @@ constexpr Wanted kWanted[] = {
 constexpr int kInGameFontX = 1024, kInGameFontY = 768;  // BMP_C7_ING of ingame2
 constexpr int kAtlasWidth = 2048, kAtlasHeight = 1024;
 
-// A ray of light of our own (the game's are a model, not drawn here): a soft
-// cone, white fading away from its start, in the image at kRayX, kRayY
-constexpr int kRayX = 1152, kRayY = 512, kRayLength = 256, kRayWidth = 64;
-constexpr const char* kRay = "RAY";
 // A white square, for plain rectangles drawn in turn with the pictures
 constexpr int kWhiteX = 1408, kWhiteY = 512, kWhiteSize = 4;
 constexpr const char* kWhite = "WHITE";
@@ -30,11 +26,19 @@ constexpr const char* kWhite = "WHITE";
 // Colours of the texts (the game's own grey 0xB4B4B4 for what is not chosen)
 constexpr uint32_t kChosen = 0xFFFFFFFFu, kNotChosen = 0xFFB4B4B4u, kNotWorking = 0xFF505050u;
 
-// The title's wheel (FUN_0047ae93): its entries one under the other from y
-// 336, a line of the font each; the chosen one is at 336, with the one
-// before above and the one after below, dimmer (as the game shows them)
+// The wheels (FUN_0047ae93): their rows one under the other, a line of the
+// font each; the chosen one at y 336 (DAT_0050966c)
 constexpr float kChosenTop = 336;
-constexpr uint32_t kNeighbour = 0xFF585858u, kNeighbourNotWorking = 0xFF2C2C2Cu;
+
+// The names of the actions in Configure Controls (FUN_0047d64b, the English
+// game's), in the order of GameAction
+const char* const kActionNames[] = { "FORWARDS/UP", "BACKWARDS/DOWN", "LEFT", "RIGHT", "ACTION/FIRE", "FLASHLIGHT",
+                                     "RUN", "INVENTORY", "MAP", "RADIO", "FREELOOK", "AIM" };
+// Where its texts go: the title at 160, 30 (the big font), each action's name
+// at x 100 and its keys at x 360 from y 100 (a line of the small font each),
+// Restore Defaults two lines under the last at x 160 (the big font)
+constexpr float kControlsTitleX = 160, kControlsTitleY = 30, kControlsTop = 100;
+constexpr float kControlNameX = 100, kControlKeysX = 360, kRestoreX = 160;
 
 const TitleMenu::Placed* placedPicture(const TitleMenu& menu, const std::string& name)
 {
@@ -53,7 +57,7 @@ uint32_t faded(uint32_t colour, float amount)
 
 // A picture of the image drawn at x, y (640 x 480) with that size
 void addPicture(std::vector<OverlayRect>& out, const TitleMenu& menu, const std::string& name, float x, float y,
-                float width, float height, uint32_t colour = 0xFFFFFFFFu, float angle = 0)
+                float width, float height, uint32_t colour = 0xFFFFFFFFu)
 {
     const TitleMenu::Placed* p = placedPicture(menu, name);
     if (!p)
@@ -61,7 +65,7 @@ void addPicture(std::vector<OverlayRect>& out, const TitleMenu& menu, const std:
     const float w = float(menu.atlasWidth), h = float(menu.atlasHeight);
     // Half a pixel in, so that the smooth reading does not take the neighbours
     out.push_back({ x, y, width, height, (float(p->x) + 0.5f) / w, (float(p->y) + 0.5f) / h,
-                    (float(p->x + p->width) - 0.5f) / w, (float(p->y + p->height) - 0.5f) / h, colour, true, angle });
+                    (float(p->x + p->width) - 0.5f) / w, (float(p->y + p->height) - 0.5f) / h, colour, true });
 }
 
 // How far the pen moves after a letter
@@ -141,37 +145,84 @@ std::vector<std::string> heroCard(const MenuFile& file, int hero)
     return card;
 }
 
-std::string entryName(const TitleMenu& menu, int entry)
+// The text of a row of a wheel: menu2's texts, or the game's own (in its
+// executable: "Quit", "Confirm Quit", "Continue Playing")
+std::string itemName(const TitleMenu& menu, int item)
 {
-    switch (entry) {
+    switch (item) {
     case kTitleNewGame: return menuText(menu.title, menu.playing ? "Resume Game" : "New Game");
     case kTitleLoadGame: return menuText(menu.title, "Load Saved Game");
     case kTitleOptions: return menuText(menu.title, "Options");
     case kTitleCredits: return menuText(menu.title, "Credits");
-    default: return menuText(menu.title, "Quit");
+    case kConfirmQuit: return "Confirm Quit";
+    case kContinuePlaying: return "Continue Playing";
+    case kEffectsVolume: return menuText(menu.title, "Effects Volume");
+    case kMusicVolume: return menuText(menu.title, "Music Volume");
+    case kDialogueVolume: return menuText(menu.title, "Dialogue Volume");
+    case kStereo: return menuText(menu.title, menu.stereo == 0 ? "Mono" : menu.stereo == 1 ? "Stereo L/R" : "Stereo R/L");
+    case kControllerConfiguration: return menuText(menu.title, "Controller Configuration");
+    case kTitleQuit: return menuText(menu.title, "Quit");
+    default:
+        if (item >= kSavedGame && size_t(item - kSavedGame) < menu.savedGames.size())
+            return menu.savedGames[size_t(item - kSavedGame)];
+        return "";
     }
 }
 
-// The entry of the wheel a row away from the chosen one (-1 above, 1 below)
-int wheelEntry(const TitleMenu& menu, int row)
+// How a wheel is laid out: where the chosen row goes, how far apart the rows
+// are, over how many rows they fade (DAT_00509554) and where they start (-1:
+// in the middle). The saved games' list (FUN_0047c875): the chosen one at y
+// 200, the rows 3 pixels closer than the font's line, fading over 4 rows,
+// from x 80
+struct WheelLayout {
+    float top, step, fadeRows, left;
+};
+WheelLayout wheelLayout(const TitleMenu& menu, float height)
 {
-    return ((menu.entry + row) % kTitleEntries + kTitleEntries) % kTitleEntries;
+    if (menu.screen == MenuScreen::LoadList)
+        return { 200, height - 3, 4, 80 };
+    return { kChosenTop, height, 2, -1 };
 }
 
-// The ray of our own, drawn into the image
-void makeRay(TitleMenu& out)
+// Where a row of the wheel goes: the chosen one at its top, the others a
+// step above or below
+float wheelPlace(const TitleMenu& menu, int row, float height)
 {
-    for (int y = 0; y < kRayWidth; y++)
-        for (int x = 0; x < kRayLength; x++) {
-            const float along = float(x) / float(kRayLength - 1);                         // 0 at its start
-            const float across = std::fabs(float(y) - (kRayWidth - 1) * 0.5f) / (kRayWidth * 0.5f);  // 0 in the middle
-            const float wide = 0.15f + 0.85f * along;                                       // a cone
-            const float side = std::clamp(1.0f - across / wide, 0.0f, 1.0f);
-            const float alpha = side * side * std::pow(1.0f - along, 1.5f);
-            out.atlas[size_t(kRayY + y) * kAtlasWidth + size_t(kRayX + x)] =
-                uint32_t(alpha * 255.0f) << 24 | 0xFFE6D2u;  // a cold white (0xAABBGGRR)
-        }
-    out.placed.push_back({ kRay, kRayX, kRayY, kRayLength, kRayWidth });
+    const WheelLayout layout = wheelLayout(menu, height);
+    return layout.top + float(row - menu.wheelChosen) * layout.step;
+}
+
+// The light of a label (FUN_004a6d39): the chosen one beating, the others at
+// half of it
+uint32_t labelColour(const TitleMenu& menu, bool chosen, uint32_t colour, float fade)
+{
+    const float light = chosen ? float(menu.labelLight) / 256.0f : 0.5f;
+    const uint32_t r = uint32_t(float(colour & 0xFF) * light), g = uint32_t(float(colour >> 8 & 0xFF) * light),
+                   b = uint32_t(float(colour >> 16 & 0xFF) * light);
+    return faded(0xFF000000u | b << 16 | g << 8 | r, fade);
+}
+
+// The lines of a text as the credits cut it (FUN_0047aa79): at each line
+// break (\n or \r, each one), the empty ones too
+std::vector<std::string> creditLines(const std::string& text)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    for (char c : text) {
+        if (c == '\n' || c == '\r') {
+            lines.push_back(line);
+            line.clear();
+        } else
+            line += c;
+    }
+    if (!line.empty())
+        lines.push_back(line);
+    return lines;
+}
+
+// A white square in the image, for the plain rectangles
+void makeWhite(TitleMenu& out)
+{
     for (int y = 0; y < kWhiteSize; y++)
         for (int x = 0; x < kWhiteSize; x++)
             out.atlas[size_t(kWhiteY + y) * kAtlasWidth + size_t(kWhiteX + x)] = 0xFFFFFFFFu;
@@ -208,7 +259,7 @@ bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out)
             }
         out.placed.push_back({ picture->name, wanted.x, wanted.y, picture->usedWidth, picture->usedHeight });
     }
-    makeRay(out);
+    makeWhite(out);
     if (loadMenuFile(dataFolder, "menu/ingame2", out.inGame))
         if (const MenuPicture* font = menuPicture(out.inGame, "BMP_C7_ING")) {
             for (int y = 0; y < font->height && kInGameFontY + y < kAtlasHeight; y++)
@@ -220,23 +271,102 @@ bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out)
     return true;
 }
 
-bool titleEntryWorks(const TitleMenu& menu, int entry)
+void buildWheel(TitleMenu& menu, int chosenItem)
 {
-    return entry == kTitleNewGame || entry == kTitleQuit || (entry == kTitleLoadGame && menu.canLoad);
+    using Row = TitleMenu::WheelRow;
+    switch (menu.screen) {
+    case MenuScreen::Title:
+        // Quit, New Game, Load, Options, Credits, Quit, New Game, Load
+        // (FUN_0047ae93)
+        menu.wheel = { { kTitleQuit, true },     { kTitleNewGame, false }, { kTitleLoadGame, false },
+                       { kTitleOptions, false }, { kTitleCredits, false }, { kTitleQuit, false },
+                       { kTitleNewGame, true },  { kTitleLoadGame, true } };
+        break;
+    case MenuScreen::QuitConfirm:
+        menu.wheel = { { kConfirmQuit, false }, { kContinuePlaying, false } };  // FUN_0047d2c9
+        break;
+    case MenuScreen::Options:
+        // FUN_0047cc00: the last two above, the first two below
+        menu.wheel = { { kDialogueVolume, true }, { kControllerConfiguration, true }, { kEffectsVolume, false },
+                       { kMusicVolume, false },   { kDialogueVolume, false },         { kStereo, false },
+                       { kControllerConfiguration, false }, { kEffectsVolume, true }, { kMusicVolume, true } };
+        break;
+    case MenuScreen::LoadList:
+        menu.wheel.clear();
+        for (size_t k = 0; k < menu.savedGames.size() && k < 16; k++)
+            menu.wheel.push_back({ kSavedGame + int(k), false });
+        break;
+    default:
+        menu.wheel.clear();
+        break;
+    }
+    menu.wheelChosen = 0;
+    for (size_t row = 0; row < menu.wheel.size(); row++)
+        if (!menu.wheel[row].copy && menu.wheel[row].item == chosenItem)
+            menu.wheelChosen = int(row);
+    menu.wheelY.assign(menu.wheel.size(), 0.0f);
+    menu.wheelShown = -1;  // placed at once
+}
+
+int wheelItem(const TitleMenu& menu)
+{
+    return size_t(menu.wheelChosen) < menu.wheel.size() ? menu.wheel[size_t(menu.wheelChosen)].item : -1;
+}
+
+void turnWheel(TitleMenu& menu, int step)
+{
+    const int n = int(menu.wheel.size());
+    for (int k = 1; k <= n; k++) {
+        const int row = ((menu.wheelChosen + step * k) % n + n) % n;
+        if (!menu.wheel[size_t(row)].copy) {
+            menu.wheelChosen = row;
+            return;
+        }
+    }
+}
+
+bool chooseWheelItem(TitleMenu& menu, int item)
+{
+    for (size_t row = 0; row < menu.wheel.size(); row++)
+        if (!menu.wheel[row].copy && menu.wheel[row].item == item) {
+            menu.wheelChosen = int(row);
+            return true;
+        }
+    return false;
 }
 
 int titleMenuItemAt(const TitleMenu& menu, float x, float y)
 {
     if (menu.screen == MenuScreen::ChooseHero)
-        return x < 320 ? 0 : 1;
+        return x < 320 ? 1 : 0;  // Aline on the left (FUN_0047f8b9)
     const MenuFont* big = fontNamed(menu.title, "BMP_OLDBOOK");
-    if (menu.screen != MenuScreen::Title || !big)
+    const MenuFont* small = fontNamed(menu.title, "BMP_COURIER7");
+    if (!big || !small)
         return -1;
-    for (int row = -1; row <= 1; row++) {
-        const int k = wheelEntry(menu, row);
-        const float width = textWidth(*big, entryName(menu, k)), top = kChosenTop + float(row * big->height);
-        if (x >= 320 - width / 2 - 10 && x <= 320 + width / 2 + 10 && y >= top && y < top + float(big->height))
-            return k;
+    if (menu.screen == MenuScreen::Controls) {
+        const float line = float(small->height);
+        for (int row = 0; row < kControlRows - 1; row++) {
+            const float top = kControlsTop + float(row) * line;
+            if (y >= top && y < top + line && x >= kControlNameX && x < 600)
+                return row;
+        }
+        const float top = kControlsTop + float(kControlRows) * line;
+        if (y >= top && y < top + float(big->height) && x >= kRestoreX && x < 600)
+            return kControlRows - 1;
+        return -1;
+    }
+    // A row of the wheel that can be chosen, near the middle
+    const WheelLayout layout = wheelLayout(menu, float(big->height));
+    for (size_t row = 0; row < menu.wheel.size() && row < menu.wheelY.size(); row++) {
+        if (menu.wheel[row].copy)
+            continue;
+        const float top = menu.wheelY[row];
+        if (std::fabs(top - layout.top) > layout.step * 1.5f)
+            continue;
+        const float width = textWidth(*big, itemName(menu, menu.wheel[row].item));
+        const float left = layout.left >= 0 ? layout.left : 320 - width / 2;
+        if (x >= left - 10 && x <= left + width + 10 && y >= top && y < top + layout.step)
+            return menu.wheel[row].item;
     }
     return -1;
 }
@@ -269,44 +399,6 @@ std::vector<std::string> wrapLines(const MenuFont& font, const std::string& text
     if (!line.empty())
         lines.push_back(line);
     return lines;
-}
-
-// The inventory over the game (dimmed): its items on the left, the chosen
-// one's description below
-void addInventory(std::vector<OverlayRect>& rects, const TitleMenu& menu, float fade)
-{
-    const MenuFont* big = fontNamed(menu.title, "BMP_OLDBOOK");
-    const MenuFont* small = fontNamed(menu.title, "BMP_COURIER7");
-    if (!big || !small)
-        return;
-    const std::string title = "Inventory";
-    addText(rects, menu, *big, title, 320 - textWidth(*big, title) / 2, 24, faded(kChosen, fade));
-    if (menu.items.empty()) {
-        const std::string nothing = "You carry nothing.";
-        addText(rects, menu, *small, nothing, 320 - textWidth(*small, nothing) / 2, 120, faded(kNotChosen, fade));
-        return;
-    }
-    // At most 12 lines, around the chosen one
-    constexpr int kLines = 12;
-    const int count = int(menu.items.size());
-    const int first = std::clamp(menu.item - kLines / 2, 0, std::max(count - kLines, 0));
-    float y = 80;
-    for (int k = first; k < count && k < first + kLines; k++) {
-        if (k == menu.item)
-            addPicture(rects, menu, "SPRITE_GLOW", 50, y - 4, 300, float(small->height) + 8, faded(0x80FFFFFFu, fade));
-        addText(rects, menu, *small, menu.items[size_t(k)], 70, y, faded(k == menu.item ? kChosen : kNotChosen, fade));
-        y += float(small->height) + 4;
-    }
-    if (size_t(menu.item) < menu.descriptions.size()) {
-        rects.push_back({ 40, 360, 560, 104, 0, 0, 0, 0, faded(0xA0000000u, fade), false });
-        float line = 370;
-        for (const std::string& text : wrapLines(*small, menu.descriptions[size_t(menu.item)], 540)) {
-            addText(rects, menu, *small, text, 50, line, faded(kNotChosen, fade));
-            line += float(small->height) + 2;
-            if (line > 450)
-                break;
-        }
-    }
 }
 
 } // namespace
@@ -352,6 +444,58 @@ std::vector<OverlayRect> textBoxRects(const TitleMenu& menu, const std::string& 
     return rects;
 }
 
+void stepMenuWheel(TitleMenu& menu, float milliseconds)
+{
+    const MenuFont* big = fontNamed(menu.title, "BMP_OLDBOOK");
+    const float fontHeight = float(big ? big->height : 30);
+    const int height = int(wheelLayout(menu, fontHeight).step);  // a row's step
+    const int rows = int(menu.wheel.size());
+    menu.wheelY.resize(menu.wheel.size());
+    auto place = [&](int row) { return int(wheelPlace(menu, row, fontHeight)); };
+    if (menu.wheelShown < 0) {
+        for (int row = 0; row < rows; row++)
+            menu.wheelY[size_t(row)] = float(place(row));
+        menu.wheelClock = 0;
+    } else if (menu.wheelShown != menu.wheelChosen) {
+        menu.wheelGlow = 0;
+    }
+    menu.wheelShown = menu.wheelChosen;
+    menu.wheelClock += milliseconds;
+    for (; menu.wheelClock >= 1000.0f / 30.0f; menu.wheelClock -= 1000.0f / 30.0f) {
+        for (int row = 0; row < rows; row++) {
+            const int target = place(row);
+            int y = int(menu.wheelY[size_t(row)]);
+            y = std::clamp(y, target - height, target + height);
+            if (std::abs(y - target) < 2)
+                y = target;
+            menu.wheelY[size_t(row)] = float((target + y) >> 1);
+        }
+        menu.wheelGlow = std::min(menu.wheelGlow + 8, 64);
+    }
+    // The chosen label's light (FUN_004a6d39): 8 a frame, between 0x40 and 0xFF
+    menu.labelClock += milliseconds;
+    for (; menu.labelClock >= 1000.0f / 30.0f; menu.labelClock -= 1000.0f / 30.0f) {
+        menu.labelLight += menu.labelStep;
+        if (menu.labelLight > 0xFF) {
+            menu.labelStep = -menu.labelStep;
+            menu.labelLight = 0xFF;
+        }
+        if (menu.labelLight < 0x40) {
+            menu.labelStep = -menu.labelStep;
+            menu.labelLight = 0x40;
+        }
+    }
+}
+
+bool stepCredits(TitleMenu& menu, float milliseconds)
+{
+    menu.creditsY -= milliseconds / 21.0f;  // FUN_0047fe80: (frame time << 8) / 21 in 1/256 pixels
+    const MenuFont* small = fontNamed(menu.title, "BMP_COURIER7");
+    const size_t lines = menu.title.texts.size() > 32 ? creditLines(menu.title.texts[32]).size() : 0;
+    const float last = menu.creditsY + float(lines > 0 ? lines - 1 : 0) * float(small ? small->height : 16);
+    return last > 0;  // over once no line starts below the top
+}
+
 int stepHeroCard(TitleMenu& menu, float milliseconds)
 {
     const float target = menu.hero == 0 ? 0.0f : 320.0f;
@@ -376,57 +520,128 @@ int stepHeroCard(TitleMenu& menu, float milliseconds)
 std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
 {
     std::vector<OverlayRect> rects;
-    const float fade = std::clamp(seconds / 0.8f, 0.0f, 1.0f);  // it appears in 0.8 s
-    if (menu.screen == MenuScreen::Inventory) {
-        rects.push_back({ 0, 0, 640, 480, 0, 0, 0, 0, faded(0xD0000000u, std::min(seconds / 0.25f, 1.0f)), false });
-        addInventory(rects, menu, std::min(seconds / 0.25f, 1.0f));
-        return rects;
-    }
+    // It appears in 0.8 s; the title and what it opens at once, as the game's
+    const bool atOnce = menu.screen != MenuScreen::ChooseHero && menu.screen != MenuScreen::Loading;
+    const float fade = atOnce ? 1.0f : std::clamp(seconds / 0.8f, 0.0f, 1.0f);
     rects.push_back({ 0, 0, 640, 480, 0, 0, 0, 0, 0xFF000000u, false });  // black under everything
     const MenuFont* big = fontNamed(menu.title, "BMP_OLDBOOK");
     const MenuFont* small = fontNamed(menu.title, "BMP_COURIER7");
-    if (menu.screen == MenuScreen::Title) {
-        // Seven rays of light from behind the logo, turning slowly round it
-        // and swaying, and a glow that beats
-        constexpr float kPi = 3.14159265f;
-        for (int k = 0; k < 7; k++) {
-            const float base = float(k) * 2 * kPi / 7 + seconds * 0.12f;
-            const float sway = 0.25f * std::sin(seconds * 0.45f + float(k) * 1.7f);
-            const float strength = 0.30f + 0.18f * std::sin(seconds * 0.8f + float(k) * 2.3f);
-            addPicture(rects, menu, kRay, 320, 140 - 40, 330, 80, faded(0xFFFFFFFFu, strength * fade), base + sway);
+    if (menu.screen == MenuScreen::Credits) {
+        // FUN_0047fe80: menu2's text 32 a line under the other, in the middle,
+        // brightest in the middle of the screen and dark at its top and bottom
+        if (!small || menu.title.texts.size() <= 32)
+            return rects;
+        float y = menu.creditsY;
+        for (const std::string& line : creditLines(menu.title.texts[32])) {
+            if (y > 480)
+                break;
+            const float light = 1.0f - std::fabs(y - 240.0f) / 240.0f;
+            if (light > 0 && !line.empty())
+                addText(rects, menu, *small, line, 320 - textWidth(*small, line) / 2, std::floor(y),
+                        faded(0xFFFFFFFFu, light));
+            y += float(small->height);
         }
+        return rects;
+    }
+    if (menu.screen == MenuScreen::LoadList && big) {
+        // FUN_0047c875: its line at the top (y 20, white, in the middle) and
+        // the saved games as a wheel
+        addText(rects, menu, *big, menu.loadHeader, 320 - textWidth(*big, menu.loadHeader) / 2, 20,
+                faded(0xFFFFFFFFu, fade));
+    }
+    const bool wheelScreen = menu.screen == MenuScreen::Title || menu.screen == MenuScreen::QuitConfirm
+                             || menu.screen == MenuScreen::Options || menu.screen == MenuScreen::Volume
+                             || menu.screen == MenuScreen::Controls || menu.screen == MenuScreen::LoadList;
+    if (wheelScreen) {
+        // A glow behind the logo, beating (the shafts of light of its 3D
+        // model are drawn as glows, by the viewer). Not under Configure
+        // Controls, whose texts fill the screen (ours: not seen in the game)
+        const bool logo = menu.screen != MenuScreen::Controls && menu.screen != MenuScreen::LoadList;
         const float beat = 0.30f + 0.12f * std::sin(seconds * 2.0f);
-        addPicture(rects, menu, "SPRITE_GLOW", 130, 10, 380, 250, faded(0xFFFFFFFFu, beat * fade));
-        addPicture(rects, menu, "LOGO_FRONT", 141, 30, 358, 226, faded(0xFFFFFFFFu, fade));
+        if (logo)
+            addPicture(rects, menu, "SPRITE_GLOW", 130, 10, 380, 250, faded(0xFFFFFFFFu, beat * fade));
+        for (OverlayRect& r : rects)
+            r.underGlows = true;  // the black and that glow, under the shafts of light
+        if (logo)
+            addPicture(rects, menu, "LOGO_FRONT", 141, 30, 358, 226, faded(0xFFFFFFFFu, fade));
         if (!big)
             return rects;
-        for (int row = -1; row <= 1; row++) {
-            const int k = wheelEntry(menu, row);
-            const std::string name = entryName(menu, k);
-            const float width = textWidth(*big, name), top = kChosenTop + float(row * big->height);
-            const bool works = titleEntryWorks(menu, k);
-            if (row == 0 && works) {
-                // The chosen one, with a soft glow behind
-                const float glow = 0.25f + 0.10f * std::sin(seconds * 4.0f);
-                addPicture(rects, menu, "SPRITE_GLOW", 320 - width / 2 - 30, top - 8, width + 60,
-                           float(big->height) + 16, faded(0xFFFFFFFFu, glow * fade));
+        if (menu.screen == MenuScreen::Volume) {
+            // FUN_0047a909: its name in the middle (a label, beating), and 16
+            // bars side by side from x 240, 8 wide and 10 apart, the k-th k
+            // high on a line 48 under the name's top; lit (the game's grey)
+            // up to volume x 16 / 128, the others nearly black
+            const std::string name = itemName(menu, menu.volumeItem);
+            addText(rects, menu, *big, name, 320 - textWidth(*big, name) / 2, kChosenTop,
+                    labelColour(menu, true, 0xB4B4B4, fade));
+            const int lit = menu.volume * 16 / 128;
+            for (int k = 0; k < 16; k++)
+                addPicture(rects, menu, kWhite, float(240 + 10 * k), kChosenTop + 48 - float(k), 8, float(k),
+                           faded(k > lit ? 0xFF080808u : 0xFFB4B4B4u, fade));
+            return rects;
+        }
+        if (menu.screen == MenuScreen::Controls) {
+            // FUN_0047d64b: labels (FUN_004a6888), the chosen one beating
+            const std::string title = "Configure Controls";
+            addText(rects, menu, *big, title, kControlsTitleX, kControlsTitleY, labelColour(menu, false, 0xFFFFFF, fade));
+            const float line = float(small->height);
+            for (int k = 0; k < kControlRows - 1; k++) {
+                const float y = kControlsTop + float(k) * line;
+                addText(rects, menu, *small, kActionNames[k], kControlNameX, y, labelColour(menu, false, 0xB4B4B4, fade));
+                const bool chosen = menu.controlRow == k;
+                const std::string keys = chosen && menu.waitingKey ? "???"
+                                         : size_t(k) < menu.controlKeys.size() ? menu.controlKeys[size_t(k)]
+                                                                                : "";
+                addText(rects, menu, *small, keys, kControlKeysX, y, labelColour(menu, chosen, 0xB4B4B4, fade));
             }
-            const uint32_t colour = row == 0 ? (works ? kChosen : kNotWorking) : (works ? kNeighbour : kNeighbourNotWorking);
-            addText(rects, menu, *big, name, 320 - width / 2, top, faded(colour, fade));
+            const std::string restore = "Restore Defaults";
+            addText(rects, menu, *big, restore, kRestoreX, kControlsTop + float(kControlRows) * line,
+                    labelColour(menu, menu.controlRow == kControlRows - 1, 0xB4B4B4, fade));
+            return rects;
+        }
+        // The wheel (FUN_0047a48d): each row in the game's grey, fainter the
+        // farther from the middle ((1 - distance / 2 rows) squared), the copies
+        // in half of it; behind each letter of the chosen one, the glow
+        const float height = float(big->height);
+        const WheelLayout layout = wheelLayout(menu, height);
+        const TitleMenu::Placed* glowPicture = placedPicture(menu, "SPRITE_GLOW");
+        for (size_t row = 0; row < menu.wheel.size() && row < menu.wheelY.size(); row++) {
+            const float y = menu.wheelY[row], away = std::fabs(y - layout.top);
+            const float reach = layout.fadeRows * layout.step;
+            if (away > reach)
+                continue;
+            float strength = std::max(1.0f - away / reach, 0.0f);
+            strength *= strength;
+            const std::string name = itemName(menu, menu.wheel[row].item);
+            const float width = textWidth(*big, name), left = layout.left >= 0 ? layout.left : 320 - width / 2;
+            const float grey = (menu.wheel[row].copy ? 0x5A : 0xB4) / 255.0f;
+            if (int(row) == menu.wheelChosen && glowPicture && menu.wheelGlow > 0) {
+                const float glow = grey * float(menu.wheelGlow) / 256.0f;
+                float x = left;
+                for (char letter : name) {
+                    const float w = textWidth(*big, std::string(1, letter));
+                    if (letter != ' ')
+                        addPicture(rects, menu, "SPRITE_GLOW", x + w / 2 - float(glowPicture->width) / 2,
+                                   y + 2 + height / 2 - float(glowPicture->height) / 2, float(glowPicture->width),
+                                   float(glowPicture->height), faded(0xFFFFFFFFu, glow * fade));
+                    x += w;
+                }
+            }
+            addText(rects, menu, *big, name, left, y, faded(0xFFFFFFFFu, grey * strength * fade));
         }
     } else if (menu.screen == MenuScreen::ChooseHero) {
         // Aline on the left, Carnby on the right (the pictures of select2's
         // page). The chosen one's card (FUN_0047f633: Carnby's on the left,
         // Aline's on the right, from y 100) slides over the other's half from
         // off the screen, a panel that darkens what is under it by 200 - 32 x
-        // its distance (FUN_004802c0: black while it comes, then 200 of
-        // 255); its text is typed from 10 pixels in, in the game's grey
+        // its distance (FUN_004802c0, blended as GL_ZERO, GL_ONE_MINUS_SRC_COLOR:
+        // what is under it keeps 255 - that of 255); its text is typed from 10 pixels in, in the game's grey
         addPicture(rects, menu, "BMP_ALINE", 0, 0, 320, 480, faded(0xFFFFFFFFu, fade));
         addPicture(rects, menu, "BMP_CARNBY", 320, 0, 320, 480, faded(0xFFFFFFFFu, fade));
         if (small) {
             const float target = menu.hero == 0 ? 0.0f : 320.0f;
             const float grey = std::clamp(200.0f - 32.0f * std::fabs(menu.cardX - target), 0.0f, 200.0f) / 255.0f;
-            addPicture(rects, menu, kWhite, menu.cardX, 0, 321, 480, faded(0xFF000000u, (1.0f - grey) * fade));
+            addPicture(rects, menu, kWhite, menu.cardX, 0, 321, 480, faded(0xFF000000u, grey * fade));
             int left = int(std::max(menu.cardLetters, 0.0f));
             float y = 100;
             for (const std::string& line : heroCard(menu.heroes, menu.hero)) {
