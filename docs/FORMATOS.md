@@ -389,6 +389,16 @@ Se estudió primero con la **versión española de GOG**; desde el 2026-11-23 el
 
 - **La fuente `font8.pvr`**: PVRT de 128 × 128 (cabecera: "PVRT", tamaño, formato de píxel 1 = 5-6-5, orden 1 = Z como las texturas de los modelos, ancho, alto), letras de 8 × 8 **cada una en el lugar de su código ASCII** (16 por fila: las dos primeras filas, vacías; del espacio 0x20 a 0x7F). Letras de color sobre negro. **Solo las inglesas.** El motor la usa para sus textos (`src/core/gameFont.cpp`); la caja de las preguntas y mensajes del juego (`FUN_0043ce5f`, `FUN_0043d661`) está sin estudiar, así que el visor dibuja la suya.
 
+**Cómo lo hace el motor** (`core/gameTexts`, desde el 2026-12-02; probado con el GOG español):
+
+- Usa `Provider\locale` solo si el `alone4.exe` del jugador nombra ese archivo (el inglés no; la carpeta inglesa también trae `locale`, con los textos en español).
+- La tabla se busca por su contenido: el texto `\book\docplate` (la ruta del primer archivo) y el puntero a él. 447 archivos en la española.
+- Cada texto k de un archivo cargado (`loadMenuFile`: menús, inventario, objetos, libros, puzles; `loadLevelLogic`: los del nivel) pasa a ser el texto `locale` del k-ésimo número de su lista (`FUN_004a9ff7`; el juego no comprueba el final de la lista: el motor deja el inglés pasado el final). Después se aplica `Provider\<suma>.txt`, que con los textos traducidos ya no coincide con ninguno.
+- **Los textos propios del ejecutable** (`.rdata`) van en el mismo orden en el inglés y en el español, tras `\MENU\MENU2`, cada uno rellenado con ceros hasta 4 bytes: Quit, Quit, `/`, copeland, ???, visual, name, Confirm Quit, Continue Playing, `%s,%s`, `%s`, Configure Controls, las 12 acciones (cada una seguida de `...`), Restore Defaults, `\MENU\MIRE`, `\MENU\SELECT2`, No savegames were found, Press ENTER to continue, Select a savegame, [Quicksave]. El motor los lee por su posición (comprueba que `\MENU\MIRE` esté en su sitio; si no, usa los ingleses).
+- El título busca los textos de `menu2` por su número (1 New Game, 2 Load Saved Game, 3 Options, 4 Credits, 6-8 los volúmenes, 10 Controller Configuration, 29-31 Mono / Stereo L/R / Stereo R/L) y `select2` el 2 ("Choose a character").
+- El idioma (para los textos propios del motor, como Video, en `app/ownTexts`) sale del `goggame-1207658874.info` (`es-ES`, `fr-FR`, `en-US`) o, si no, del tamaño de `alone4.exe`.
+- Ya no hace falta otra fuente: los textos se dibujan con las fuentes de los menús (con acentos); `font8.pvr` solo queda si faltan los menús.
+
 **Dificultades para otros idiomas** (a tener en cuenta al hacerlo):
 
 1. La tabla que une textos de nivel y `locale` (versión española) está **en el ejecutable**, en una dirección que puede cambiar en otra versión: el motor no debe usar `0x4F8888` a ciegas, sino buscarla por su contenido (las rutas `\LEVELS\...` y `\book\...`) o comprobar que el ejecutable es uno conocido (tamaño y CRC) y tener las direcciones de cada versión.

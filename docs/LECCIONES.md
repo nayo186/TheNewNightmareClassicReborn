@@ -367,3 +367,12 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Para varias ediciones de idioma: una tabla con los archivos comunes una vez y los distintos por edición (bits); de una edición que no se tiene, se comprueban los comunes y solo que estén los demás. GOG dice el idioma en `goggame-<id>.info` (`"languages": ["en-US"]`).
 - La portada vertical de GOG Galaxy está en su caché (`C:\ProgramData\GOG.com\Galaxy\webcache\<usuario>\gog\<id>\*_glx_vertical_cover.webp`); la API `api.gog.com/v2/games/<id>` da la imagen de fondo de Galaxy.
 - Un programa de ventana (sin consola) que abre otro con `SDL_CreateProcess` falla: SDL le pasa la entrada y salida propias, que no existen. Pedirlas a nada (`SDL_PROCESS_STDIO_NULL`) con `SDL_CreateProcessWithProperties`.
+- Las instalaciones de GOG de distintos idiomas no traen siempre los mismos archivos sueltos (la española no tiene las marcas vacías de CD `alone_cd1.dat`/`alone_cd2.dat`): en la tabla de comprobación solo los archivos que el motor lee, y probarla con cada idioma instalado.
+
+## Traducciones de la edición del jugador (2026-12-02)
+
+- Si cada edición del juego trae sus textos traducidos, usar los suyos en vez de traducir: el cambio se hace en un solo sitio (donde se leen los archivos de textos), con la misma tabla que usa el ejecutable original, buscada por su contenido para que sirva con cualquier versión.
+- Un archivo de traducción puede estar en la carpeta aunque el ejecutable de esa edición no lo use (la inglesa trae el `locale` español): decidir por el ejecutable, no por el archivo.
+- Los textos sueltos del ejecutable suelen ir en el mismo orden en todas las ediciones: leerlos por su posición tras un texto fijo, comprobando otro texto fijo más adelante. Ojo con los textos de 1 o 2 letras (`/`, `%s`), que una búsqueda de "textos de 3 letras o más" no muestra y corren las posiciones.
+- Buscar un texto del menú por su contenido en inglés deja de funcionar en cuanto el archivo está traducido: buscarlos por su número.
+- Lo que el motor añade (opciones nuevas) no está en ninguna edición: tabla propia por idioma, en la misma codificación que las fuentes del juego (aquí Latin-1), y con textos cortos que quepan en las columnas del juego.

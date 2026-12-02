@@ -6,6 +6,7 @@
 #include <filesystem>
 
 #include "dataFile.h"
+#include "gameTexts.h"
 
 namespace {
 
@@ -170,6 +171,8 @@ bool loadMenuFile(const std::string& dataFolder, const std::string& relativePath
         return false;
     readFontsAndTexts(d, 12, size, out);
     out.block.assign(d.begin() + 12, d.begin() + std::ptrdiff_t(12 + size));
+    // The edition's own texts (translated ones), then the PC version's
+    localizeTexts(dataFolder, relativePath, out.texts);
     applyProviderTexts(dataFolder, out);
     // The pictures: the DR2D chunk after the DRAM one (a G3DB may come between)
     const char tag[] = "DR2D";

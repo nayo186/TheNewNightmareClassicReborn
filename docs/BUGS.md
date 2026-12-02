@@ -372,7 +372,7 @@ Qué pasó y cómo se resolvió en cada arreglo.
 ## La comprobación del launcher se veía cada vez (2026-12-02)
 
 **Qué pasaba:** al abrir el launcher salía cada vez la barra de comprobación.
-**Arreglo:** la barra solo sale si hay que leer archivos que no se conocían (los ya leídos se toman de `UserDataileCheck.cfg` por tamaño y fecha, sin la barra); y si se cierra a medias, lo leído se guarda igual.
+**Arreglo:** la barra solo sale si hay que leer archivos que no se conocían (los ya leídos se toman de `UserData\fileCheck.cfg` por tamaño y fecha, sin la barra); y si se cierra a medias, lo leído se guarda igual.
 
 ## Esc no cerraba la pausa (2026-12-02)
 
@@ -415,3 +415,21 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Qué pasaba:** en el bosque (nivel 30), Carnby se quedaba parado con las bandas de cine y nunca sacaba la radio para hablar con Aline.
 **Por qué:** al añadir el choque del héroe con los monstruos se metieron líneas tras un `else if` sin llaves; el movimiento normal se ejecutaba todos los fotogramas y pisaba la animación que pide la escena (sacar la radio, la 401), que así nunca terminaba.
 **Arreglo:** las llaves que faltaban. Se encontró con un registro temporal de lo que espera cada orden de la escena.
+
+## El launcher daba dos archivos faltantes con el GOG español (2026-12-02)
+
+**Qué pasaba:** con la versión española recién instalada de GOG, el launcher iba a decir que faltaban `alone_cd1.dat` y `alone_cd2.dat`.
+**Por qué:** son marcas vacías de los dos CD; la instalación inglesa con la que se hizo la tabla las tenía, la española de GOG no. El motor no las usa.
+**Arreglo:** fuera de la tabla (`tools/makeKnownFiles.py` las salta). Con eso, los 8107 archivos de la española coinciden en tamaño y CRC, el launcher dice "GOG · Español · todos los archivos bien" y el juego abre con esos datos (vídeos, nivel 1; las tablas que se leen del `alone4.exe` español están).
+
+## Examinar abría un selector de carpetas incómodo (2026-12-02)
+
+**Qué pasaba:** el botón Examinar del launcher abría el selector de carpetas en árbol de Windows (el de SDL), sin barra de dirección: llegar a la carpeta de GOG costaba.
+**Por qué:** se usó `SDL_ShowOpenFolderDialog` en vez del diálogo del launcher de Alone.
+**Arreglo:** `launcher/folderDialog` abre el explorador de Windows (`IFileOpenDialog` con `FOS_PICKFOLDERS`), como en Alone: barra de dirección para pegar la ruta, acceso rápido y búsqueda; empieza en la carpeta actual del juego. Fuera de Windows sigue el de SDL.
+
+## Con el GOG español, los menús y textos salían en inglés (2026-12-02)
+
+**Qué pasaba:** con la versión española, el título, la pausa, el inventario y los mensajes salían en inglés (las voces y los vídeos sí en español).
+**Por qué:** el motor leía los textos ingleses de cada archivo; la versión española los cambia por los de `Provider\locale` con una tabla de su ejecutable. Además el título buscaba sus textos por su contenido en inglés, y los textos propios del ejecutable (Quit, Confirm Quit...) y los nuestros (Video) estaban escritos en inglés en el código.
+**Arreglo:** `core/gameTexts` aplica `locale` como el juego (solo si el ejecutable lo usa) al leer menús, objetos, libros y niveles, y lee los textos del ejecutable del jugador por su posición; el título pide los textos por número; lo nuestro (Video y sus opciones, "Resume Game") va en `app/ownTexts` en inglés, español y francés. De paso: la resolución del menú Video salía vacía porque se rellenaba antes de cargar el menú, que la borraba.

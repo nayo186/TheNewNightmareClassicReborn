@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "gameTexts.h"
 #include "menuFile.h"
 #include "renderer.h"
 
@@ -124,6 +125,10 @@ struct TitleMenu {
     PauseMenu pause;
     // Controller Setup's texts of the player's alone4.exe (readControlNames)
     std::vector<std::string> controlNames;
+    // The data folder (the executable's texts: gameTexts) and the language
+    // of the edition (our own texts: ownTexts)
+    std::string dataFolder;
+    GameLanguage language = GameLanguage::English;
 };
 
 // The pause: shows its main screen

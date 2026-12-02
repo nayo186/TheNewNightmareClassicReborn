@@ -39,6 +39,7 @@
 #include "characterBrain.h"
 #include "gameControls.h"
 #include "gameFont.h"
+#include "gameTexts.h"
 #include "levelLogic.h"
 #include "levelScripts.h"
 #include "renderer.h"
@@ -52,6 +53,7 @@
 #include "viewPicture.h"
 #include "viewScene.h"
 #include "flashlight.h"
+#include "ownTexts.h"
 #include "titleMenu.h"
 #include "inventoryScreen.h"
 #include "puzzleView.h"
@@ -5577,7 +5579,7 @@ bool saveGameTo(Viewer& v, const std::string& name)
     if (v.character >= v.characters.size() || !v.placed)
         return false;
     SaveGame g;
-    g.label = name == kQuickSave ? "[Quicksave]"
+    g.label = name == kQuickSave ? exeText(v.data, ExeText::Quicksave)
                                  : std::string(v.character == 1 ? "Aline" : "Carnby") + " " + placeName(v, currentLevel(v));
     g.hero = int(v.character);
     g.level = currentLevel(v);
@@ -5961,7 +5963,7 @@ void openSavedGames(Viewer& v)
     m.savedGameFiles.clear();
     SaveGame g;
     if (readSaveGame(kQuickSave, g)) {
-        m.savedGames.push_back("[Quicksave]");
+        m.savedGames.push_back(exeText(v.data, ExeText::Quicksave));
         m.savedGameFiles.push_back(kQuickSave);
     }
     for (int slot = 0; slot < kSaveSlots; slot++)
@@ -5969,7 +5971,7 @@ void openSavedGames(Viewer& v)
             m.savedGames.push_back(g.label.empty() ? saveSlotName(slot) : g.label);
             m.savedGameFiles.push_back(saveSlotName(slot));
         }
-    m.loadHeader = m.savedGames.empty() ? "No savegames were found" : "Select a savegame";
+    m.loadHeader = exeText(v.data, m.savedGames.empty() ? ExeText::NoSavegames : ExeText::SelectSavegame);
     openMenu(v, MenuScreen::LoadList, kSavedGame);
 }
 
@@ -6065,7 +6067,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
             p.header = m.controlNames.empty() ? std::string() : m.controlNames[0];
             p.target = PauseScreen::Controls;
         } else if (chosen == 4) {
-            p.header = "VIDEO";
+            p.header = latin1Upper(ownText(m.language, OwnText::Video));
             p.target = PauseScreen::Video;
         } else if (chosen == 5) {
             p.header = pauseText(m, 5);
@@ -6125,7 +6127,8 @@ void showVideoSettings(Viewer& v)
     if (!v.settings.fullscreen)  // the window's size
         v.menu.resolution = std::to_string(width) + " x " + std::to_string(height);
     else if (h <= 0 || height <= 0)  // the screen's
-        v.menu.resolution = "Screen (" + std::to_string(width) + " x " + std::to_string(height) + ")";
+        v.menu.resolution = ownText(v.menu.language, OwnText::Screen) + " (" + std::to_string(width) + " x "
+                            + std::to_string(height) + ")";
     else  // that height at the screen's shape
         v.menu.resolution = std::to_string(int(float(h) * float(width) / float(height) + 0.5f)) + " x "
                             + std::to_string(h);
@@ -6863,13 +6866,13 @@ int main(int argc, char* argv[])
     applySoundSettings(viewer.settings);
     applyVideoSettings(viewer.settings);
     applyDisplaySettings(viewer.settings);
-    showVideoSettings(viewer);
     viewer.music.setup(&viewer.soundBanks, [&viewer](const std::string& name) { return sampleNamed(viewer, name); });
     if (loadGameFont(viewer.data, viewer.font))
         setOverlayImage(viewer.font.width, viewer.font.height, viewer.font.rgba.data());
     // Without a level asked for, the game starts at its title
     viewer.menuLoaded = loadTitleMenu(viewer.data, viewer.menu);
     viewer.menu.controlNames = readControlNames(viewer.data);
+    showVideoSettings(viewer);  // after loading the menu, which starts it anew
     viewer.amuletMessages = readAmuletMessages(viewer.data);
     loadBulletPictures(viewer);
     {

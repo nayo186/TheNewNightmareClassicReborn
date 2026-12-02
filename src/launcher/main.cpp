@@ -7,6 +7,7 @@
 // UserData\launcher.ini. It never writes in the game's folder.
 
 #include "fileCheck.h"
+#include "folderDialog.h"
 #include "gameFolder.h"
 #include "launcherAssets.h"
 #include "launcherText.h"
@@ -380,7 +381,16 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         if (aboutPressed)
             l.panel = Panel::About;
         if (browsePressed) {
-            SDL_ShowOpenFolderDialog(folderChosen, nullptr, window, l.folder.empty() ? nullptr : l.folder.c_str(), false);
+            // Explorer's dialog on Windows (a full path can be pasted), SDL's elsewhere
+            std::string chosen;
+            if (chooseFolderNative(window, l.folder, text(l, LauncherText::GameData), chosen)) {
+                const char* list[] = { chosen.c_str(), nullptr };
+                folderChosen(nullptr, list, 0);
+            }
+#ifndef _WIN32
+            else
+                SDL_ShowOpenFolderDialog(folderChosen, nullptr, window, l.folder.empty() ? nullptr : l.folder.c_str(), false);
+#endif
         }
     }
     ImU32 dot = kRed;

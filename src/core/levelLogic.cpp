@@ -5,6 +5,7 @@
 #include <filesystem>
 
 #include "dataFile.h"
+#include "gameTexts.h"
 
 namespace {
 
@@ -335,6 +336,8 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
             out.texts.push_back(end ? std::string(reinterpret_cast<const char*>(block + at), size_t(end - (block + at)))
                                     : std::string());
         }
+    // The edition's own texts (translated ones: Provider\locale)
+    localizeTexts(dataFolder, "levels/" + std::to_string(level) + "/" + fileName, out.texts);
     return true;
 }
 

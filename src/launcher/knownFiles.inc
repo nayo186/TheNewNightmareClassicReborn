@@ -2,8 +2,6 @@
 // (name, size, CRC-32, editions). Do not edit by hand
 { "alone4.exe", 1007616, 0xCB5795C8, kEnglish },
 { "alone4.exe", 1036288, 0x5F42BD8F, kSpanish },
-{ "alone_cd1.dat", 0, 0x00000000, kEnglish | kSpanish },
-{ "alone_cd2.dat", 0, 0x00000000, kEnglish | kSpanish },
 { "aweap.csv", 535, 0xBA2E6A5C, kEnglish | kSpanish },
 { "binkw32.dll", 290816, 0xAA485AC4, kEnglish | kSpanish },
 { "book/docplate", 221184, 0x0EBA0FD2, kEnglish | kSpanish },

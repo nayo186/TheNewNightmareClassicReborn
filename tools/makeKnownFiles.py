@@ -17,6 +17,8 @@ import zlib
 SKIPPED_NAMES = {
     'aitd4.cfg', 'settings.bin', 'keys.bin', 'quick.sav', 'goglog.ini', 'gog.ico', 'support.ico',
     'launch.exe', 'manual.pdf', 'readme.txt', 'launch alone in the dark - the new nightmare.lnk',
+    # The CD markers: empty, not in every GOG installation (not in the Spanish one)
+    'alone_cd1.dat', 'alone_cd2.dat',
 }
 SKIPPED_STARTS = ('goggame-', 'unins', '_alone4_')
 

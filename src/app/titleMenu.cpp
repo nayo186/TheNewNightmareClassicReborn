@@ -1,5 +1,7 @@
 #include "titleMenu.h"
 
+#include "ownTexts.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -33,8 +35,6 @@ constexpr float kChosenTop = 336;
 
 // The names of the actions in Configure Controls (FUN_0047d64b, the English
 // game's), in the order of GameAction
-const char* const kActionNames[] = { "FORWARDS/UP", "BACKWARDS/DOWN", "LEFT", "RIGHT", "ACTION/FIRE", "FLASHLIGHT",
-                                     "RUN", "INVENTORY", "MAP", "RADIO", "FREELOOK", "AIM" };
 // Where its texts go: the title at 160, 30 (the big font), each action's name
 // at x 100 and its keys at x 360 from y 100 (a line of the small font each),
 // Restore Defaults two lines under the last at x 160 (the big font)
@@ -113,13 +113,17 @@ const MenuFont* fontNamed(const MenuFile& file, const std::string& picture)
     return nullptr;
 }
 
-// A text of the menu file, or the English one if the file has no such text
-std::string menuText(const MenuFile& file, const std::string& english)
+// A text of the menu file by its number (the edition's language), or the
+// English one if the file has no such text
+std::string menuText(const MenuFile& file, size_t number, const std::string& english)
 {
-    for (const std::string& t : file.texts)
-        if (t == english)
-            return t;
-    return english;
+    return number < file.texts.size() && !file.texts[number].empty() ? file.texts[number] : english;
+}
+
+// One of our own texts in the edition's language
+std::string own(const TitleMenu& menu, OwnText text)
+{
+    return ownText(menu.language, text);
 }
 
 // The card of a hero (0 Carnby, 1 Aline) in the texts of select2: one text
@@ -146,31 +150,39 @@ std::vector<std::string> heroCard(const MenuFile& file, int hero)
     return card;
 }
 
-// The text of a row of a wheel: menu2's texts, or the game's own (in its
-// executable: "Quit", "Confirm Quit", "Continue Playing")
+// The text of a row of a wheel: menu2's texts (by number), the game's own
+// (in its executable: "Quit", "Confirm Quit", "Continue Playing") or ours
 std::string itemName(const TitleMenu& menu, int item)
 {
+    const std::string colon = ": ";
     switch (item) {
-    case kTitleNewGame: return menuText(menu.title, menu.playing ? "Resume Game" : "New Game");
-    case kTitleLoadGame: return menuText(menu.title, "Load Saved Game");
-    case kTitleOptions: return menuText(menu.title, "Options");
-    case kTitleCredits: return menuText(menu.title, "Credits");
-    case kConfirmQuit: return "Confirm Quit";
-    case kContinuePlaying: return "Continue Playing";
-    case kEffectsVolume: return menuText(menu.title, "Effects Volume");
-    case kMusicVolume: return menuText(menu.title, "Music Volume");
-    case kDialogueVolume: return menuText(menu.title, "Dialogue Volume");
-    case kStereo: return menuText(menu.title, menu.stereo == 0 ? "Mono" : menu.stereo == 1 ? "Stereo L/R" : "Stereo R/L");
-    case kControllerConfiguration: return menuText(menu.title, "Controller Configuration");
-    case kVideo: return "Video";
+    case kTitleNewGame: return menu.playing ? own(menu, OwnText::ResumeGame) : menuText(menu.title, 1, "New Game");
+    case kTitleLoadGame: return menuText(menu.title, 2, "Load Saved Game");
+    case kTitleOptions: return menuText(menu.title, 3, "Options");
+    case kTitleCredits: return menuText(menu.title, 4, "Credits");
+    case kConfirmQuit: return exeText(menu.dataFolder, ExeText::ConfirmQuit);
+    case kContinuePlaying: return exeText(menu.dataFolder, ExeText::ContinuePlaying);
+    case kEffectsVolume: return menuText(menu.title, 6, "Effects Volume");
+    case kMusicVolume: return menuText(menu.title, 7, "Music Volume");
+    case kDialogueVolume: return menuText(menu.title, 8, "Dialogue Volume");
+    case kStereo:
+        return menu.stereo == 0 ? menuText(menu.title, 29, "Mono")
+               : menu.stereo == 1 ? menuText(menu.title, 30, "Stereo L/R")
+                                  : menuText(menu.title, 31, "Stereo R/L");
+    case kControllerConfiguration: return menuText(menu.title, 10, "Controller Configuration");
+    case kVideo: return own(menu, OwnText::Video);
     case kFrameRate:
-        return menu.frameRate > 0 ? "Frame Rate: " + std::to_string(menu.frameRate) + " FPS" : "Frame Rate: Unlimited";
-    case kVerticalSync: return menu.verticalSync ? "Vertical Sync: On" : "Vertical Sync: Off";
-    case kDisplayMode: return menu.fullscreen ? "Display: Fullscreen" : "Display: Window";
-    case kResolution: return "Resolution: " + menu.resolution;
+        return own(menu, OwnText::FrameRate) + colon
+               + (menu.frameRate > 0 ? std::to_string(menu.frameRate) + " FPS" : own(menu, OwnText::Unlimited));
+    case kVerticalSync:
+        return own(menu, OwnText::VerticalSync) + colon + own(menu, menu.verticalSync ? OwnText::On : OwnText::Off);
+    case kDisplayMode:
+        return own(menu, OwnText::Display) + colon + own(menu, menu.fullscreen ? OwnText::Fullscreen : OwnText::Window);
+    case kResolution: return own(menu, OwnText::Resolution) + colon + menu.resolution;
     case kAntialiasing:
-        return menu.antialiasing > 0 ? "Antialiasing: " + std::to_string(menu.antialiasing) + "x" : "Antialiasing: Off";
-    case kTitleQuit: return menuText(menu.title, "Quit");
+        return own(menu, OwnText::Antialiasing) + colon
+               + (menu.antialiasing > 0 ? std::to_string(menu.antialiasing) + "x" : own(menu, OwnText::Off));
+    case kTitleQuit: return exeText(menu.dataFolder, ExeText::Quit);
     default:
         if (item >= kSavedGame && size_t(item - kSavedGame) < menu.savedGames.size())
             return menu.savedGames[size_t(item - kSavedGame)];
@@ -243,6 +255,8 @@ void makeWhite(TitleMenu& out)
 bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out)
 {
     out = TitleMenu();
+    out.dataFolder = dataFolder;
+    out.language = gameLanguage(dataFolder);
     if (!loadMenuFile(dataFolder, "menu/menu2", out.title) || !loadMenuFile(dataFolder, "menu/select2", out.heroes))
         return false;
     out.atlasWidth = kAtlasWidth;
@@ -565,19 +579,20 @@ std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
         }
         if (menu.screen == MenuScreen::Controls) {
             // FUN_0047d64b: labels (FUN_004a6888), the chosen one beating
-            const std::string title = "Configure Controls";
+            const std::string title = exeText(menu.dataFolder, ExeText::ConfigureControls);
             addText(rects, menu, *big, title, kControlsTitleX, kControlsTitleY, labelColour(menu, false, 0xFFFFFF, fade));
             const float line = float(small->height);
             for (int k = 0; k < kControlRows - 1; k++) {
                 const float y = kControlsTop + float(k) * line;
-                addText(rects, menu, *small, kActionNames[k], kControlNameX, y, labelColour(menu, false, 0xB4B4B4, fade));
+                const std::string name = exeText(menu.dataFolder, ExeText(int(ExeText::FirstAction) + 2 * k));
+                addText(rects, menu, *small, name, kControlNameX, y, labelColour(menu, false, 0xB4B4B4, fade));
                 const bool chosen = menu.controlRow == k;
                 const std::string keys = chosen && menu.waitingKey ? "???"
                                          : size_t(k) < menu.controlKeys.size() ? menu.controlKeys[size_t(k)]
                                                                                 : "";
                 addText(rects, menu, *small, keys, kControlKeysX, y, labelColour(menu, chosen, 0xB4B4B4, fade));
             }
-            const std::string restore = "Restore Defaults";
+            const std::string restore = exeText(menu.dataFolder, ExeText::RestoreDefaults);
             addText(rects, menu, *big, restore, kRestoreX, kControlsTop + float(kControlRows) * line,
                     labelColour(menu, menu.controlRow == kControlRows - 1, 0xB4B4B4, fade));
             return rects;
@@ -649,7 +664,7 @@ std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
                     break;
             }
             // Under the pictures, in the middle (select2's page: y 400)
-            const std::string choose = menuText(menu.heroes, "Choose a character");
+            const std::string choose = menuText(menu.heroes, 2, "Choose a character");
             addText(rects, menu, *small, choose, 320 - textWidth(*small, choose) / 2, 400, faded(kNotChosen, fade));
         }
     }
@@ -795,9 +810,11 @@ std::vector<std::string> pauseItems(const TitleMenu& menu)
     case PauseScreen::Options:  // list 4: three volumes, Controller Setup, Back
         return { pauseText(menu, 0x17), pauseText(menu, 0x18), pauseText(menu, 0x19),
                  menu.controlNames.empty() ? std::string("CONTROLLER SETUP") : menu.controlNames[0],
-                 "VIDEO", pauseText(menu, 0x1C) };
+                 latin1Upper(own(menu, OwnText::Video)), pauseText(menu, 0x1C) };
     case PauseScreen::Video:  // ours: display, window size, frame rate, vertical sync, Back
-        return { "DISPLAY", "RESOLUTION", "ANTIALIASING", "FRAME RATE", "VERTICAL SYNC", pauseText(menu, 0x1C) };
+        return { latin1Upper(own(menu, OwnText::Display)), latin1Upper(own(menu, OwnText::Resolution)),
+                 latin1Upper(own(menu, OwnText::Antialiasing)), latin1Upper(own(menu, OwnText::FrameRate)),
+                 latin1Upper(own(menu, OwnText::VerticalSync)), pauseText(menu, 0x1C) };
     case PauseScreen::Quit:  // No, Yes (FUN_0045bd1f case 8)
         return { pauseText(menu, 0x1F), pauseText(menu, 0x1E) };
     case PauseScreen::Controls: {  // list 9: the actions, Restore Defaults, Back
@@ -926,13 +943,12 @@ std::vector<OverlayRect> pauseRects(const TitleMenu& menu, const int volumes[3],
         // Ours, as Controller Setup: the rows at the left, their values in
         // green, Back in the middle
         float y = std::floor((kScreenHeight - line * float(items.size())) / 2);
-        std::string resolution = menu.resolution;
-        for (char& c : resolution)
-            c = char(std::toupper(static_cast<unsigned char>(c)));
-        const std::string values[5] = { menu.fullscreen ? "FULLSCREEN" : "WINDOW", resolution,
-                                        menu.antialiasing > 0 ? std::to_string(menu.antialiasing) + "X" : "OFF",
-                                        menu.frameRate > 0 ? std::to_string(menu.frameRate) + " FPS" : "UNLIMITED",
-                                        menu.verticalSync ? "ON" : "OFF" };
+        const std::string values[5] = {
+            latin1Upper(own(menu, menu.fullscreen ? OwnText::Fullscreen : OwnText::Window)),
+            latin1Upper(menu.resolution),
+            menu.antialiasing > 0 ? std::to_string(menu.antialiasing) + "X" : latin1Upper(own(menu, OwnText::Off)),
+            menu.frameRate > 0 ? std::to_string(menu.frameRate) + " FPS" : latin1Upper(own(menu, OwnText::Unlimited)),
+            latin1Upper(own(menu, menu.verticalSync ? OwnText::On : OwnText::Off)) };
         for (size_t k = 0; k < items.size(); k++) {
             const uint32_t colour = doubledGrey(pauseGrey(menu, int(k)));
             if (k + 1 == items.size())
