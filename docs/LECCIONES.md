@@ -376,3 +376,9 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Los textos sueltos del ejecutable suelen ir en el mismo orden en todas las ediciones: leerlos por su posición tras un texto fijo, comprobando otro texto fijo más adelante. Ojo con los textos de 1 o 2 letras (`/`, `%s`), que una búsqueda de "textos de 3 letras o más" no muestra y corren las posiciones.
 - Buscar un texto del menú por su contenido en inglés deja de funcionar en cuanto el archivo está traducido: buscarlos por su número.
 - Lo que el motor añade (opciones nuevas) no está en ninguna edición: tabla propia por idioma, en la misma codificación que las fuentes del juego (aquí Latin-1), y con textos cortos que quepan en las columnas del juego.
+
+## Mirar con la linterna: mover el brazo, no la luz (2026-12-02)
+
+- Si en el juego la luz sale de un hueso de la mano, la manera fiel de "mirar" es mover el esqueleto (aquí, las mezclas de 4 poses de la animación con dos ejes de 0 a 1) y dejar que la luz siga a la mano; girar solo la luz deja el brazo quieto y se nota enseguida.
+- Antes de inventar, buscar quién usa los mismos campos que una función ya conocida: los ejes de apuntar al blanco (`+0x98`, `+0x9C`) eran también los de la vista libre.
+

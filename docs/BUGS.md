@@ -433,3 +433,10 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Qué pasaba:** con la versión española, el título, la pausa, el inventario y los mensajes salían en inglés (las voces y los vídeos sí en español).
 **Por qué:** el motor leía los textos ingleses de cada archivo; la versión española los cambia por los de `Provider\locale` con una tabla de su ejecutable. Además el título buscaba sus textos por su contenido en inglés, y los textos propios del ejecutable (Quit, Confirm Quit...) y los nuestros (Video) estaban escritos en inglés en el código.
 **Arreglo:** `core/gameTexts` aplica `locale` como el juego (solo si el ejecutable lo usa) al leer menús, objetos, libros y niveles, y lee los textos del ejecutable del jugador por su posición; el título pide los textos por número; lo nuestro (Video y sus opciones, "Resume Game") va en `app/ownTexts` en inglés, español y francés. De paso: la resolución del menú Video salía vacía porque se rellenaba antes de cargar el menú, que la borraba.
+
+## La vista libre movía la luz pero no la linterna (2026-12-02)
+
+**Qué pasaba:** con el stick derecho (o Q + W A S D, o el ratón) la luz se movía, pero el brazo y la linterna de la mano se quedaban quietos.
+**Por qué:** el motor giraba solo el haz, sumándole el ángulo de la vista libre; el juego no gira el haz: mueve el cuerpo y el brazo con las mezclas de 4 poses de la animación (las mismas de apuntar), con los ejes de la vista libre en `+0x98`, `+0x9C` (`0x438920` → `0x434B62`), y el foco sale de la mano.
+**Arreglo:** sin blanco al que apuntar, los pesos de las mezclas salen de la vista libre (0,5 y 0,5 al centro) y el haz ya no se gira aparte: sigue a la muñeca.
+

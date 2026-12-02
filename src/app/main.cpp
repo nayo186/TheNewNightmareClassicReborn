@@ -3163,11 +3163,15 @@ void setLookWeights(CharacterMover& mover, float x, float y)
 // While aiming with a weapon that locks onto targets, the hero turns towards
 // the nearest actor ahead (FUN_00438920 looks for one), and its aim follows it
 // up and down: from 145 cm over its feet to the target's aim height (+0x262),
-// each of its side and up axes gives (1 + its share of the way) / 2. With no
-// target, straight ahead
+// each of its side and up axes gives (1 + its share of the way) / 2. Without
+// a target, where the free look points (FUN_00438920 puts the look's axes in
+// +0x98, +0x9C when not aiming): the hero's body and arm turn there with the
+// flashlight, which follows the hand; straight ahead it is 0.5, 0.5
 void lockOn(Viewer& v, const WeaponCharacteristics* weapon, float frameMilliseconds)
 {
-    setLookWeights(v.mover, 0.5f, 0.5f);
+    const float lookX = 0.5f - 0.5f * v.lookYaw / kLookSideways;  // more is to the right
+    const float lookY = 0.5f + 0.5f * (v.lookPitch >= 0 ? v.lookPitch / kLookUp : v.lookPitch / kLookDown);
+    setLookWeights(v.mover, std::clamp(lookX, 0.0f, 1.0f), std::clamp(lookY, 0.0f, 1.0f));
     if (!weapon || !weapon->autolock || !aimingState(v.mover.state) || !v.logicLoaded)
         return;
     const int target = aimedActor(v.logic.actors, v.mover, v.logic.hasCollision ? &v.logic.collision : nullptr);
@@ -4059,7 +4063,7 @@ void addFlareRects(Viewer& v, const HandLight& light, const float world[3], cons
 // on. As the game (FUN_00449662 places the hand's spot light, FUN_00418461,
 // where the hand is and turned as it is): from the left wrist, along the
 // hand's own +y (the depth of the spot's view, FUN_0041a2c0), so it follows
-// the arm in every animation; the free look turns it more
+// the arm in every animation (also the free look's, which turns the arm)
 void aimFlashlight(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones)
 {
     v.beamOn = false;
@@ -4081,9 +4085,8 @@ void aimFlashlight(Viewer& v, const Character& c, const std::vector<BoneMatrix>&
     const float length = std::sqrt(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
     if (length < 1e-4f)
         return;
-    // The free look: about z (to the left) and up
-    const float heading = std::atan2(-aim[0], aim[1]) + v.lookYaw;
-    const float pitch = std::clamp(std::asin(std::clamp(aim[2] / length, -1.0f, 1.0f)) + v.lookPitch, -1.5f, 1.5f);
+    const float heading = std::atan2(-aim[0], aim[1]);
+    const float pitch = std::asin(std::clamp(aim[2] / length, -1.0f, 1.0f));
     v.beamAim[0] = -std::sin(heading) * std::cos(pitch);
     v.beamAim[1] = std::cos(heading) * std::cos(pitch);
     v.beamAim[2] = std::sin(pitch);
