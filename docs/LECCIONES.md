@@ -382,3 +382,12 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Si en el juego la luz sale de un hueso de la mano, la manera fiel de "mirar" es mover el esqueleto (aquí, las mezclas de 4 poses de la animación con dos ejes de 0 a 1) y dejar que la luz siga a la mano; girar solo la luz deja el brazo quieto y se nota enseguida.
 - Antes de inventar, buscar quién usa los mismos campos que una función ya conocida: los ejes de apuntar al blanco (`+0x98`, `+0x9C`) eran también los de la vista libre.
 
+## Actualizar el launcher desde GitHub (2026-12-02)
+
+- `releases/latest` de la API de GitHub **no devuelve las pre-releases** (las alfas y betas): da 404 si solo hay esas. Para que las alfas se actualicen, pedir `releases?per_page=1` (la más nueva, sea o no pre-release).
+- Comprobar también que el paquete ya está subido en la release (su nombre en la respuesta): una release puede publicarse unos minutos antes que su zip.
+- El ejecutable que está abierto no se puede sobrescribir, pero sí **mover**: se mueven los viejos a `Update\old`, se ponen los nuevos y la carpeta se borra al abrir la próxima vez. Si algo falla, todo vuelve atrás.
+- `curl` y `tar` de `System32` (el `tar` de Windows también abre `.zip`) bastan para descargar y descomprimir sin librerías; siempre con la ruta de `System32` para no ejecutar uno puesto junto al programa.
+- Probarlo de verdad: un paquete con una versión inventada más vieja (`makeRelease.py 0.0.9`) en una carpeta aparte, que se actualiza a la release publicada.
+- En PowerShell, `-DVAR=0.1.0-alpha.1` sin comillas se parte en el punto (CMake recibe "0" y un argumento suelto): poner el argumento entero entre comillas.
+

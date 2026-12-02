@@ -10,6 +10,8 @@ enum class LauncherText {
     NotFound, NotTheGame, ChooseFolder, Checking, FilesOf, AllFilesOk, FilesMissing, FilesDifferent,
     Gog, Copy, LanguageEnglish, LanguageSpanish, LanguageFrench, LanguageUnknown,
     WarningTitle, WarningText, PlayAnyway, Cancel, AboutText, Close, NotStarted,
+    Update, UpdateTitle, UpdateChecking, UpdateLatest, UpdateCheckFailed, UpdateAvailable, UpdateInstall,
+    UpdateLater, UpdateInstalling, UpdateDone, UpdateFailed,
 };
 
 // The text in that language (UTF-8); some have a %d to fill

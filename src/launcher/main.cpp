@@ -11,6 +11,7 @@
 #include "gameFolder.h"
 #include "launcherAssets.h"
 #include "launcherText.h"
+#include "updater.h"
 #include "userData.h"
 
 #include <SDL3/SDL.h>
@@ -70,7 +71,7 @@ struct Fonts {
 };
 
 // What a panel over the screen shows
-enum class Panel { None, Warning, About };
+enum class Panel { None, Warning, About, Update };
 
 struct Launcher {
     LauncherLanguage language = LauncherLanguage::English;
@@ -310,6 +311,53 @@ void play(Launcher& l)
     l.quit = true;
 }
 
+// The updates' panel: what the updater is doing, and Install / Not now when
+// a newer version was found; once installed, Close closes the launcher
+void drawUpdatePanel(Launcher& l, const Fonts& f)
+{
+    const UpdateState update = updaterState();
+    const std::string latest = updaterLatestVersion();
+    char line[512] = "";
+    switch (update) {
+    case UpdateState::Idle:
+    case UpdateState::Checking: std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::UpdateChecking)); break;
+    case UpdateState::UpToDate:
+        std::snprintf(line, sizeof(line), text(l, LauncherText::UpdateLatest), launcherVersion());
+        break;
+    case UpdateState::CheckFailed:
+        std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::UpdateCheckFailed));
+        break;
+    case UpdateState::Available:
+        std::snprintf(line, sizeof(line), text(l, LauncherText::UpdateAvailable), latest.c_str(), launcherVersion());
+        break;
+    case UpdateState::Installing:
+        std::snprintf(line, sizeof(line), text(l, LauncherText::UpdateInstalling), latest.c_str());
+        break;
+    case UpdateState::Installed:
+        std::snprintf(line, sizeof(line), text(l, LauncherText::UpdateDone), latest.c_str());
+        break;
+    case UpdateState::InstallFailed:
+        std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::UpdateFailed));
+        break;
+    }
+    panelBox(300, 230, 800, 450);
+    textAt(f.bold, 330, 255, kText, text(l, LauncherText::UpdateTitle));
+    const bool failed = update == UpdateState::CheckFailed || update == UpdateState::InstallFailed;
+    wrappedText(f.normal, 330, 290, 440, failed ? kRed : kDim, line);
+    if (update == UpdateState::Available) {
+        if (button("install", 430, 400, 600, 436, f.normal, text(l, LauncherText::UpdateInstall), false))
+            updaterStartInstall();
+        if (button("later", 610, 400, 780, 436, f.normal, text(l, LauncherText::UpdateLater), false))
+            l.panel = Panel::None;
+    } else if (update == UpdateState::Installed) {
+        if (button("done", 610, 400, 780, 436, f.normal, text(l, LauncherText::Close), false))
+            l.quit = true;
+    } else if (update != UpdateState::Checking && update != UpdateState::Installing) {
+        if (button("close", 610, 400, 780, 436, f.normal, text(l, LauncherText::Close), false))
+            l.panel = Panel::None;
+    }
+}
+
 void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture& banner, SDL_Window* window)
 {
     ImDrawList* d = ImGui::GetWindowDrawList();
@@ -329,7 +377,7 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     const float nameEnd = 40 + textWidth(f.bold, "THE NEW NIGHTMARE") + 10;
     textAt(f.normal, nameEnd, 29, kDim, "Classic Reborn");
     textAt(f.small, nameEnd + textWidth(f.normal, "Classic Reborn") + 10, 30, IM_COL32(110, 115, 125, 255),
-           NEWNIGHTMARE_VERSION);
+           launcherVersion());
     const char* interfaceLabel = text(l, LauncherText::Interface);
     textAt(f.small, kWidth - 170 - textWidth(f.small, interfaceLabel), 29, kDim, interfaceLabel);
     ImGui::SetCursorScreenPos(U(kWidth - 160, 22));
@@ -371,15 +419,27 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     // Bottom: the game's folder and its files, Browse..., About, Exit
     d->AddRectFilled(U(40, 620), U(kWidth - 40, 680), kPanel, 10 * s_scale);
     d->AddRect(U(40, 620), U(kWidth - 40, 680), kPanelBorder, 10 * s_scale, 0, s_scale);
-    bool exitPressed = false, aboutPressed = false, browsePressed = false;
+    bool exitPressed = false, aboutPressed = false, browsePressed = false, updatePressed = false;
     float left = barButton("exit", kWidth - 60, f.normal, text(l, LauncherText::Exit), exitPressed);
     left = barButton("about", left - 10, f.normal, text(l, LauncherText::About), aboutPressed);
+    // Update (only in the players' versions), with a dot when there is one
+    if (updatesEnabled()) {
+        left = barButton("update", left - 10, f.normal, text(l, LauncherText::Update), updatePressed);
+        if (updaterState() == UpdateState::Available)
+            d->AddCircleFilled(U(left + 8, 638), 4 * s_scale, kAmber);
+    }
     left = barButton("browse", left - 10, f.normal, text(l, LauncherText::Browse), browsePressed);
     if (!busy) {
         if (exitPressed)
             l.quit = true;
         if (aboutPressed)
             l.panel = Panel::About;
+        if (updatePressed) {
+            // Looks again unless a newer version is already known
+            if (updaterState() != UpdateState::Available)
+                updaterStartCheck();
+            l.panel = Panel::Update;
+        }
         if (browsePressed) {
             // Explorer's dialog on Windows (a full path can be pasted), SDL's elsewhere
             std::string chosen;
@@ -475,6 +535,8 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         if (button("close", 680, 505, 830, 541, f.normal, text(l, LauncherText::Close), false))
             l.panel = Panel::None;
     }
+    if (l.panel == Panel::Update)
+        drawUpdatePanel(l, f);
 }
 
 }  // namespace
@@ -540,6 +602,11 @@ int main(int argc, char* argv[])
         saveSettings(l);
         startCheck(l);
     }
+    // What the last update left, then a look for a newer version; if there
+    // is one, its panel opens by itself once
+    updaterCleanup();
+    updaterStartCheck();
+    bool offerUpdate = updatesEnabled();
     while (!l.quit) {
         SDL_Event event;
         if (SDL_WaitEventTimeout(&event, 30)) {
@@ -548,7 +615,13 @@ int main(int argc, char* argv[])
                 if (event.type == SDL_EVENT_QUIT)
                     l.quit = true;
                 if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
-                    if (l.panel != Panel::None)
+                    const UpdateState update = updaterState();
+                    if (l.panel == Panel::Update && update == UpdateState::Installed)
+                        l.quit = true;  // the new launcher must be opened
+                    else if (l.panel == Panel::Update
+                             && (update == UpdateState::Checking || update == UpdateState::Installing))
+                        ;  // it waits for the updater
+                    else if (l.panel != Panel::None)
                         l.panel = Panel::None;
                     else if (fileCheckState().finished)
                         l.quit = true;
@@ -568,6 +641,11 @@ int main(int argc, char* argv[])
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle,
                                              text(l, LauncherText::NotTheGame), window);
             }
+        }
+        if (offerUpdate && updaterState() != UpdateState::Checking) {
+            if (updaterState() == UpdateState::Available && l.panel == Panel::None)
+                l.panel = Panel::Update;
+            offerUpdate = false;
         }
         // Play pressed while checking: now that it ended
         const FileCheckState state = fileCheckState();
@@ -598,6 +676,7 @@ int main(int argc, char* argv[])
         SDL_RenderPresent(renderer);
     }
     stopFileCheck();
+    updaterShutdown();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();

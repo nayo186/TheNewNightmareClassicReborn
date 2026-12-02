@@ -58,6 +58,28 @@ const char* const kTexts[][3] = {
     { "Close", "Cerrar", "Fermer" },
     { "NewNightmare.exe could not be started", "No se pudo abrir NewNightmare.exe",
       "Impossible de lancer NewNightmare.exe" },
+    { "Update", "Actualizar", "Mettre à jour" },
+    { "Updates", "Actualizaciones", "Mises à jour" },
+    { "Looking for a new version...", "Buscando una versión nueva...", "Recherche d'une nouvelle version..." },
+    { "You have the latest version (%s).", "Ya tienes la última versión (%s).", "Vous avez la dernière version (%s)." },
+    { "Could not look for updates (no connection?).", "No se pudo buscar actualizaciones (¿sin conexión?).",
+      "Impossible de rechercher des mises à jour (pas de connexion ?)." },
+    { "A new version is available: %s (you have %s). Install it now? Your settings, saves and copy of the game "
+      "are kept.",
+      "Hay una versión nueva: %s (tienes la %s). ¿Instalarla ahora? Tus opciones, partidas y copia del juego se "
+      "conservan.",
+      "Une nouvelle version est disponible : %s (vous avez la %s). L'installer maintenant ? Vos options, "
+      "sauvegardes et copie du jeu sont conservées." },
+    { "Install", "Instalar", "Installer" },
+    { "Not now", "Ahora no", "Plus tard" },
+    { "Downloading and installing %s...", "Descargando e instalando la %s...",
+      "Téléchargement et installation de la %s..." },
+    { "Updated to %s. The launcher will close: open it again.",
+      "Actualizado a la %s. El launcher se cerrará: vuelve a abrirlo.",
+      "Mis à jour vers la %s. Le lanceur va se fermer : ouvrez-le à nouveau." },
+    { "The update could not be installed; nothing was changed.",
+      "No se pudo instalar la actualización; no se cambió nada.",
+      "La mise à jour n'a pas pu être installée ; rien n'a été modifié." },
 };
 
 }  // namespace

@@ -39,7 +39,7 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - The weapons' muzzle flash and smoke.
 - Saving and loading: quick save (F5, F8) and the talisman's save slots, keeping the items taken.
 - Video options: fullscreen or window, resolution up to 4K, antialiasing, frame rate and vertical sync.
-- A launcher that finds the game and checks its files, in English, Spanish and French.
+- A launcher that finds the game and checks its files, in English, Spanish and French, and updates itself from GitHub (it asks first; your settings, saves and copy of the game are kept).
 - Modern controllers (Xbox, PlayStation, Switch and others), with the original tank controls or a modern free movement.
 
 Much is still missing before the game can be played from start to end. If something behaves differently from the original, please [report it](#reporting-a-problem).
@@ -102,7 +102,7 @@ In the menus, A accepts and B goes back.
 
 ## Folders
 
-Everything the programs write goes to the `UserData` folder next to them: the options (`settings.ini`), the saved games, the launcher's choices (`launcher.ini`) and what its check read (`fileCheck.cfg`). The game's folder is only read. `UserData\Game` may hold a copy of the game.
+Everything the programs write goes to the `UserData` folder next to them: the options (`settings.ini`), the saved games, the launcher's choices (`launcher.ini`) and what its check read (`fileCheck.cfg`). The game's folder is only read. `UserData\Game` may hold a copy of the game. Updates are downloaded to an `Update` folder next to the launcher, removed the next time it opens; the launcher only connects to GitHub to look for them, and the game never connects to the internet.
 
 ## Reporting a problem
 
