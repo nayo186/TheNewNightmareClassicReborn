@@ -45,6 +45,10 @@ public:
     // Milliseconds of play since the last call
     void update(float milliseconds);
 
+    // The signals the sequences sent since the last call (number, value),
+    // for the game's numbered scripts 32000 + number (FUN_0044b6dc)
+    std::vector<std::pair<int, int>> takeSignals();
+
 private:
     struct Voice {
         int voice = -1;   // of the mixer
@@ -67,5 +71,6 @@ private:
     std::deque<MusicFile> files_;  // (a deque: the players point into it)
     Slot slots_[kSlots];
     std::vector<Voice> voices_;
+    std::vector<std::pair<int, int>> signals_;
     float clock_ = 0;
 };

@@ -72,11 +72,25 @@ struct LevelObject {
     float place[3] = {};   // world
     float angles[3] = {};  // radians (x, y, z), turned as the character
     int model = -1;        // in the level's bank (with flag 0x04)
-    int animation = 0;     // the one played while animating (+0x48 of the game's object)
+    int animation = 0;     // the one asked for (+0x48 of the game's object; an identifier of its model's table; -1: none)
     uint16_t flags = 0;    // 0x02 seen, 0x04 has a model, 0x08 animated, 0x10 shadow, 0x20 shadow seen, 0x80 more parts
     bool visible = false;  // flag 0x02 at first; scripts change it (functions 38, 39)
     bool shadowVisible = false;  // flag 0x20 at first (function 97)
-    bool animating = false;      // flag 0x08 at first; function 40 starts an animation (not played yet)
+    // Playing its animation (+0x96): flag 0x08 at first; function 40 and the
+    // scenes' order 17 start one. It plays once (or for ever if it loops),
+    // moving the object along, and the object stays in its last pose
+    // (FUN_00468ede)
+    bool animating = false;
+    // Its 4 more parts (flag 0x80): how long each is shown (+0x58 + 8k,
+    // function 132) and whether it is on (+0x78 + 8k: 133 on, 135 off); a
+    // value given to its model (+0x94, functions 190 and 201)
+    int partTime[4] = {};
+    bool partOn[4] = {};
+    int modelValue = 0;
+    // Its model's animation as the game's model plays it (setModelAnimation,
+    // FUN_004287d0: the same as the characters', with the animation's pace
+    // and its transitions): the pose and the moves of each frame
+    CharacterMover body;
 };
 
 // A particle system of the level put somewhere (+0x3C4 of the DRAM, 0x1C
@@ -90,6 +104,49 @@ struct LevelThing {
     float angles[3] = {};    // radians (+0x10)
 };
 
+// A character of the scenes (+0x3C0 of the DRAM, 0x40 bytes each; the
+// game's object of 0x2AC bytes, FUN_00429510, its frame FUN_00429855): a
+// model of the level's bank that stands, walks or plays an animation as the
+// scenes and the scripts say. What it does (+0x23C):
+//
+//   0  stands (its animation 1)       1  walks (2)       2  runs (3)
+//   3  its animation 4                4  plays `animation` once, then 0
+//   5  hidden                         6  follows the hero: walks (2) or runs
+//                                        (3, further than 400 cm) up to 200 cm
+//                                        from it, else stands
+//
+// It may also be going to a marked place (+0x24C: arrived once past it,
+// +0x24D) and turning to face one (+0x268), as the hero does
+struct LevelMover {
+    float place[3] = {};   // world (+0)
+    float angles[3] = {};  // radians (+0x0C)
+    int model = -1;        // of the level's bank (+0x18)
+    uint16_t flags = 0;    // +0x1C: 0x01 shown at first (else hidden: 5)
+    int state = 5;
+    int animation = 0;     // an identifier of its model's table, for state 4 (+0x60)
+    bool going = false, arrived = false;
+    float goingFrom[3] = {}, goingTo[3] = {};
+    bool turning = false;
+    float turnFrom = 0, turnTo = 0, turnTime = 0, turnDuration = 0;
+    float turnPoint[3] = {};
+    CharacterMover body;   // where it is and its animation
+};
+
+// A particle system of the level turned on and off (+0x3C8 of the DRAM,
+// 0x10 bytes each; the game's object of 0x18 bytes, FUN_0044f99f): by the
+// scripts (functions 130, 131) and the scenes (orders 21, 22)
+// A light of the list +0x3C8 (FUN_0044f99f): a light of type 2 at a place,
+// driven by a property animation of the level's bank (the shots' glow seen
+// through a doorway). Function 130 turns it on and plays its animation again,
+// 131 turns it off
+struct LevelOther {
+    int animation = -1;     // of the level's bank (+1)
+    uint16_t flags = 0;     // +2: 0x01 on at first
+    float place[3] = {};    // world (+4)
+    bool on = false;
+    int starts = 0;         // how many times function 130 started it
+};
+
 constexpr uint16_t kObjectSeen = 0x02, kObjectHasModel = 0x04, kObjectAnimated = 0x08, kObjectShadowSeen = 0x20;
 
 // Where an actor is in its life (+0x2B2 of the game's actor): the game's
@@ -99,7 +156,7 @@ enum class ActorPresence : int {
     Here = 1,     // in the level and drawn
     Done = 2,     // dead or finished (its class puts it there after its animation 5)
     Coming = 3,   // appearing to act (order 2)
-    Leaving = 4,  // order 4
+    Leaving = 4,  // order 4: its class's animation to go away (+0x64), then away
     Dying = 5,    // order 5
 };
 
@@ -117,11 +174,71 @@ struct LevelActor {
     bool behaviourFresh = true;  // the behaviour has just started (+0x270)
     int life = -1;          // life points (+0x252; -1: not given yet, from NpcCarac.csv)
     int walkVariant = -1;   // added to its walking animation, chosen once by its class (+0x34C; -1: not yet)
+    // What the scripts set (docs/SCRIPTS.md): the marked place it walks to
+    // with behaviour 5 and the numbered script started once there (+0x274,
+    // +0x278; functions 82, 115; -1 none), the numbered script started when
+    // it dies (+0x2A8; 121), how far it sees (+0x258, 102; -1: its class's)
+    // and two values whose use is not known (+0x25A: 98; +0x2B0: 184)
+    int goalMarker = -1;
+    int goalScript = -1;
+    int deathScript = -1;
+    float sight = -1;
+    int value25A = 200;
+    bool flag2B0 = false;
+    bool goalReached = false;   // behaviour 5 got there this frame (its script to start)
+    // What the brains of the classes keep (core/monsterBrains): the
+    // animation asked for the frame before (an identifier) and whether it
+    // ended or looped then (what setModelAnimation answers), shots do not
+    // hurt it (+0x27D), and the class's own values (+0x33C on: marks,
+    // counters)
+    int lastIdentifier = -1;
+    bool animationOver = false;
+    bool invulnerable = false;
+    bool offFloor = false;
+    bool blowLanded = false; // its last blow (moment of code 1) reached the hero (+0x250, FUN_00451f76)   // it does not stand on the floors (the ARACHNOCIDE on the ceiling)
+    float fall = 0;          // how fast it falls (cm a frame, +0x344 of the ARACHNOCIDE)
+    float floorZ = 0;        // the floor it falls to (+0x34C)
+    bool started = false;    // its class's values were set (its constructor)
+    bool wasHere = false;    // it was here the frame before
+    bool appearing = false;  // playing its class's animation to appear (+0x60)
+    int16_t own[16] = {};
+    // Once dead, milliseconds before its body goes (FUN_00453878, +0x2AC:
+    // with flag 2 of its record (+6) and its value +0xC at least 1, its
+    // +0xE x 100; -1: the body stays)
+    float removeAfter = -1;
+    // Its effects (+0xA0, FUN_004541e2): 24 slots in six groups of three (the
+    // fourth of each unused), each a kind and a number: 1 a particle system
+    // of the level's bank, 2 a property animation of its model, 3 one of its
+    // light, 4 the same as the slot of that number; 0 none. The first group
+    // goes off when a shot of impact 0 hits it, the fifth with impact 1 and
+    // the sixth with impact 2 (FUN_00454007)
+    int8_t effectKind[24] = {}, effectNumber[24] = {};
+    // The group of effects to set off this frame (its first slot; -1 none):
+    // 4 as it dies (+0x38 of its class, FUN_004540bd), 8 as it appears with
+    // its effect (order 2, +0x3C, FUN_00454111), 12 as it goes away with it
+    // (order 4, +0x40, FUN_00454165). The viewer sets them off and clears it
+    int effectGroup = -1;
+    // The property animation of the light it leaves as it dies (the
+    // OPHTALMICIDE: model 5 of the level's bank at its bone 1, FUN_00459268;
+    // +0xAF of its record when +0xAE is not 0; -1 none)
+    int deathFlash = -1;
     // Where it goes to by itself (+0x274: the PHOTOSAURE backing away), and
     // for how long it has been going (milliseconds)
     float goal[3] = {};
     float goingFor = 0;
+    // The points of the map of ways it goes by to its goal (FUN_004539ed:
+    // +0x284 how many, +0x288 their numbers), and the one it goes to now
+    std::vector<int> wayPoints;
+    size_t wayAt = 0;
     CharacterMover body;    // its animation and where it is (core/actorBrain)
+};
+
+// A point of the level's map of ways (+0x3D0 of the DRAM, 0x20 bytes each):
+// its place, and the points it leads to (+0x1A how many, +0x1C where their
+// numbers are, a byte each)
+struct LevelWay {
+    float place[3] = {};
+    std::vector<int> next;
 };
 
 // A light of the level (+0x3CC of the DRAM, 0x18 bytes each, +0x3A0 how
@@ -149,7 +266,12 @@ struct LevelLogic {
     std::vector<LevelObject> objects;
     std::vector<LevelActor> actors;
     std::vector<LevelThing> things;
+    std::vector<LevelMover> movers;
+    std::vector<LevelOther> others;
     std::vector<LevelLight> lights;
+    // The map of ways (+0x3D0 of the DRAM, +0x3A2 how many; 0x20 bytes each):
+    // the monsters go from point to point of it
+    std::vector<LevelWay> ways;
     // The level's flags (+0x10): 0x02 it rains (its system at +0x3F1),
     // 0x04 it rains from the start (function 105 changes it), 0x08 splashes
     // under the feet (the system at +0x3F3); FUN_0044a39d, FUN_0044b088

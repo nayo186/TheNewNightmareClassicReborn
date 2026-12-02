@@ -44,3 +44,19 @@ vec4 litColour(vec4 dark, vec4 lit, float everywhere, float beam)
     vec4 warm = vec4(dark.rgb * vec3(1.55, 1.45, 1.25) + vec3(0.02, 0.018, 0.01), dark.a);
     return max(colour, mix(dark, warm, beam));
 }
+
+// The same with a coloured light (the image of the beam: white for the
+// flashlight, their colour for the lights of type 2): each part of the colour
+// shows the lit picture as much as the light has of it
+vec4 litColour(vec4 dark, vec4 lit, float everywhere, vec3 beam)
+{
+    float strongest = max(beam.r, max(beam.g, beam.b));
+    vec4 colour = litColour(dark, lit, everywhere, strongest);
+    // Each part's share of the light used above (the stronger of the light
+    // everywhere and the beam): 1 for white, never more (a weak beam's edge
+    // under the lightning would be brightened past the lit picture)
+    float used = max(everywhere, strongest);
+    vec3 part = max(vec3_splat(everywhere), beam);
+    colour.rgb = mix(dark.rgb, colour.rgb, used > 0.0 ? clamp(part / used, 0.0, 1.0) : vec3_splat(1.0));
+    return colour;
+}

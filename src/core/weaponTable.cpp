@@ -38,6 +38,8 @@ bool loadWeaponTable(const std::string& dataFolder, const std::string& file, std
         w.shotsPerClip = number(4);
         w.shotsPerBox = number(5);
         w.bulletsPerShot = number(6);
+        w.clipBullets = w.shotsPerClip * w.bulletsPerShot;
+        w.boxBullets = w.shotsPerBox * w.bulletsPerShot;
         w.damage = number(7);
         w.delay = number(8);
         w.item = number(9);

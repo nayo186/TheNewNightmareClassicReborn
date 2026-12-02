@@ -12,7 +12,16 @@
 
 #include "levelScripts.h"
 
+// A sequence playing on a channel of the music (the game keeps them in its
+// state, +0x1090, and plays them again after loading: FUN_0044e938 mode 3)
+struct SavedMusicChannel {
+    int channel = -1;
+    std::string sequence;
+    int left = 127, right = 127, section = 0, repeats = 0;
+};
+
 struct SaveGame {
+    std::string label;     // as the lists show it: "Carnby GREENHOUSE" (FUN_004500a6)
     int hero = 0;          // 0 Carnby, 1 Aline
     int level = 1;
     int camera = -1;
@@ -22,6 +31,8 @@ struct SaveGame {
     int leftHand = 1, rightHand = 0;
     GameState state;
     std::vector<uint8_t> variables;  // the scripts' game variables
+    std::vector<std::string> musicFiles;          // the files of midi\ loaded
+    std::vector<SavedMusicChannel> musicChannels; // what plays
 };
 
 // Writes a game to UserData\<name>.sav. False if it could not be written
@@ -30,3 +41,15 @@ bool writeSaveGame(const std::string& name, const SaveGame& game);
 // Reads a game from UserData\<name>.sav. False if there is none or it is not
 // one of ours
 bool readSaveGame(const std::string& name, SaveGame& out);
+
+// The quick save (F5, FUN_0044ebdb: "quick") and the games saved with the
+// charm, one a slot (ours: "save00".."save15"; the game keeps them on its
+// memory card, up to 16 shown)
+constexpr const char* kQuickSave = "quick";
+constexpr int kSaveSlots = 16;
+std::string saveSlotName(int slot);
+
+// The messages of the quick save, from the player's own alone4.exe (each
+// language has its own), after its "quick": saved with 1 amulet left, with
+// none left, with "%i" left, and none to save with. Empty if not found
+std::vector<std::string> readAmuletMessages(const std::string& dataFolder);

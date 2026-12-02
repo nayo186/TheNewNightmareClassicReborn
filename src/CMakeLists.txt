@@ -69,8 +69,8 @@ endif()
 set_target_properties(NewNightmare PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:NewNightmare>"
-    # No console window except in Debug builds
-    WIN32_EXECUTABLE $<NOT:$<CONFIG:Debug>>)
+    # No console window (not even in Debug: the program writes nothing to it)
+    WIN32_EXECUTABLE TRUE)
 
 # Folder of the game given to the program when Visual Studio starts it (F5):
 #   cmake ... -DNEWNIGHTMARE_DATA="C:/Games/Alone in the Dark - The New Nightmare"

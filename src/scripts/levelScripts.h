@@ -43,6 +43,67 @@ struct GameState {
         int32_t script = 0;
     };
     Timer timers[2][8];
+    // Two values of the music the scripts set (+0x114 and +0x110 of the
+    // state; functions 57, 58): the game keeps them and does not use them
+    uint8_t musicValue114 = 0, musicValue110 = 0;
+};
+
+// What the functions of the game ask of the rest of the game (the screen,
+// the hero, the voices...), done by the viewer
+class ScriptWorld {
+public:
+    virtual ~ScriptWorld() = default;
+    // The fade of the scene (FUN_004231a5; drawn after it each frame while
+    // it lasts, then no more): over some milliseconds a value goes from
+    // `from` to `to` (0..255); black: the scene is darkened by it (255 all
+    // black: blend SRC_ALPHA, SRC_ALPHA with alpha 255 - value), else white is
+    // added by it (SRC_ALPHA, ONE)
+    virtual void fadeScene(bool black, int from, int to, int milliseconds) = 0;
+    // The screen shaken for some milliseconds by up to amplitude/2 pixels a
+    // way (FUN_004227df, FUN_00497756)
+    virtual void shakeScreen(int amplitude, int milliseconds) = 0;
+    // The black bands at the top and the bottom (+0xA06 of the game's text
+    // screen, FUN_0043c908: they come in and go out 3 pixels a frame, up to 40)
+    virtual void setCinemaBands(bool on) = 0;
+    // The pad shakes with a strength for some milliseconds (FUN_00435447)
+    virtual void rumble(int strength, int milliseconds) = 0;
+    // A voice of xa\ (FUN_00480e32), and whether one plays (FUN_00480ecb)
+    virtual void playVoice(int voice) = 0;
+    virtual bool voicePlaying() const = 0;
+    // A book of book\ to read (FUN_004312be: "\book\STELE52")
+    virtual void openBook(const std::string& name) = 0;
+    // The game ends (FUN_0044d344): 0 its end (the last video), 1 lost (the
+    // picture \DOC\GAMEOVER), 3 back to the title
+    virtual void endGame(int how) = 0;
+    // The hero plays an animation (an identifier) to its end, its moves
+    // placing it or not (FUN_0043838f), and whether it still plays (FUN_004383fc)
+    virtual void heroAnimation(int identifier, bool moveAlong, bool turnAlong) = 0;
+    virtual bool heroAnimating() const = 0;
+    // The hero turns to face a marked place (or away from it) in some
+    // milliseconds (FUN_00438014)
+    virtual void turnHeroTo(int marker, int milliseconds, bool away) = 0;
+    // The hero goes along the line between two marked places (a ladder, a
+    // ledge: FUN_00437870), from `start` cm on it: while the buttons of
+    // forwardMask are held it plays `forward` and goes on as it moves, with
+    // backMask `back` and goes back, else `idle`; until heroOffPath
+    // (function 78: its state 2, FUN_00437ce0)
+    virtual void heroOnPath(int from, int to, int idle, int forward, int back, uint32_t forwardMask,
+                            uint32_t backMask, float start) = 0;
+    virtual void heroOffPath() = 0;
+    // Whether the flashlight lights a marked place (FUN_00422e76)
+    virtual bool markerLit(int marker) const = 0;
+    // Whether the hero aims at a marked place, within some degrees
+    // (FUN_004357f0: only with the aim button held)
+    virtual bool heroAimsAt(int marker, int degrees) const = 0;
+    // Where the hero looks, in degrees (FUN_0043a35f)
+    virtual int heroHeading() const = 0;
+    // The item in the left hand (+0x10 of the game's left hand, game +0x1DF0:
+    // lefthand\<hero>\handN)
+    virtual int leftHand() const = 0;
+    // The buttons of the pad or the keys (the game's input, 0x5C4738): held
+    // (+0x10) or pressed this frame (+0x1C); bits 1 right, 2 left, 4 forward,
+    // 8 back, 0x10 action, 0x20 run, 0x80 flashlight, 0x100 aim
+    virtual uint32_t inputBits(bool pressed) const = 0;
 };
 
 class LevelScripts {
@@ -114,6 +175,8 @@ public:
     // A channel stopped (52), or all at a new game, are free again
     void freeMusicChannel(int channel);
     void freeMusicChannels() { musicChannels_.clear(); }
+    // A channel playing a sequence again (a game loaded)
+    void setMusicChannel(int channel, const std::string& sequence);
 
     // Items the hero has just taken with the game telling it (function 23:
     // the game shows "You take..." from item\IT3D_N), for the viewer; asking
@@ -189,13 +252,40 @@ public:
     // once; it stays until closed
     const std::string* message() const { return showingMessage_ ? &message_ : nullptr; }
     void closeMessage() { showingMessage_ = false; }
+    // How the message shows: in the game's text box (functions 107, 109,
+    // FUN_0043ce5f; 107 fades in) or as a subtitle waiting for the use button
+    // (154, FUN_0043d661)
+    enum class MessageStyle { Box, BoxFading, Subtitle };
+    MessageStyle messageStyle() const { return messageStyle_; }
+    // The subtitle of the game (+0x1DC0): a text of the level shown at the
+    // bottom left while the scripts go on (function 110), until function 92
+    // clears it (empty: none)
+    const std::string& subtitle() const { return subtitle_; }
+    void setSubtitle(const std::string& text) { subtitle_ = text; }
+
+    // The rest of the game the functions ask things of (nullptr: none; kept by
+    // the caller)
+    void setWorld(ScriptWorld* world) { world_ = world; }
+    ScriptWorld* world() const { return world_; }
+    // The numbered script started when the hero shoots (hero +0x334, function
+    // 155; FUN_004346c0), -1 none
+    int shotScript() const { return shotScript_; }
+    void setShotScript(int script) { shotScript_ = script; }
+    // A mark of the game for its tests (DAT_004C809C bit 0; function 186)
+    bool testMark() const { return testMark_; }
+    void setTestMark(bool on) { testMark_ = on; }
+    // A mark of the hero (+0x340, function 200; 1 at first): its use is not known
+    bool heroMark340() const { return heroMark340_; }
+    void setHeroMark340(bool on) { heroMark340_ = on; }
 
     // For the functions of the game (scripts/levelScripts.cpp)
     void requestCamera(int camera) { cameraRequest_ = camera; }
     void requestLevel(int level) { levelRequest_ = level; }
     void requestMarker(int marker) { markerRequest_ = marker; }
     int ask(int text, int answers);  // the answer once given, -1 while waiting
-    void showMessage(int text);
+    void showMessage(int text, MessageStyle style = MessageStyle::Box);
+    // A text of the level (empty if there is none)
+    std::string levelText(int number) const { return text(number); }
     const std::string& text(int number) const;
     GameState& state() { return state_; }
     // The game variables the scripts share (0x418 bytes; kept with a saved game)
@@ -211,6 +301,11 @@ public:
 
 private:
     static void noteMissing(int number, void* context);
+
+    ScriptWorld* world_ = nullptr;
+    int shotScript_ = -1;
+    bool testMark_ = true;
+    bool heroMark340_ = true;
 
     LevelLogic* level_ = nullptr;
     int levelNumber_ = -1;
@@ -228,6 +323,8 @@ private:
     std::vector<InventoryItem> pickups_;
     std::vector<HeroRequest> hero_;
     std::vector<EffectRequest> effects_;
+    MessageStyle messageStyle_ = MessageStyle::Box;
+    std::string subtitle_;
     RadioRequest radio_;
     std::vector<MusicRequest> music_;
     std::vector<std::string> musicChannels_;  // the sequence of each channel ("" free)

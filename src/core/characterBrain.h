@@ -61,6 +61,7 @@ enum class CharacterState : uint32_t {
     Run = 8,
     Aim = 9,
     Shoot = 10,
+    Reload = 0xB,
     Dead = 0x10,
     Hurt = 0x11,
     HalfTurn = 0x13,
@@ -81,6 +82,9 @@ struct CharacterMover {
     float rootPlace[3] = {}, rootAngles[3] = {};  // root bone the frame before
     float x = 0, y = 0, z = 0, heading = 0;
     BonePose pose;  // the pose to show this frame
+    // The weights of the mixes of its animations (the aiming ones: up, down,
+    // to the sides), from where it looks (FUN_00434b62); the centre 0.25 each
+    float mixWeights[kMixSlots] = { 0.25f, 0.25f, 0.25f, 0.25f };
     // Passing from one animation to another (FUN_004282d0): the pose shown
     // then blends into the new one taken at blendStart, for blendDuration
     // milliseconds, the character moving ahead at blendSpeed
@@ -93,6 +97,12 @@ struct CharacterMover {
     // A shot left this frame (the weapon fires, its entry +0x20, as the
     // action button is pressed while aiming)
     bool fired = false;
+    // The weapon's clip has no bullets for a shot (its entry +0x28 says it
+    // cannot fire) and its box has some (+0x18): a shot turns into reloading
+    // (setCharacterState, FUN_00435f50), and as it ends the clip is filled
+    bool clipEmpty = false;
+    bool canReload = false;
+    bool reloaded = false;  // the reloading ended this frame
     // The moments of the animation passed this frame (FUN_004270f0)
     std::vector<AnimationEvent> events;
     // Hurt and dead (states 0x11 and 0x10, FUN_00435281, FUN_00435338): the

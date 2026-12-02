@@ -403,47 +403,6 @@ std::vector<std::string> wrapLines(const MenuFont& font, const std::string& text
 
 } // namespace
 
-std::vector<OverlayRect> textBoxRects(const TitleMenu& menu, const std::string& text,
-                                      const std::vector<std::string>& answers, int chosen)
-{
-    std::vector<OverlayRect> rects;
-    const MenuFont* font = fontNamed(menu.inGame, "BMP_C7_ING");
-    if (!font)
-        font = fontNamed(menu.title, "BMP_COURIER7");
-    if (!font)
-        return rects;
-    constexpr float kLeft = 40, kWidth = 560, kMargin = 14;
-    const float line = float(font->height) + 4;
-    const std::vector<std::string> lines = wrapLines(*font, text, kWidth - 2 * kMargin);
-    const float height = line * float(lines.size() + (answers.empty() ? 0 : 1)) + 2 * kMargin;
-    const float top = 466 - height;
-    rects.push_back({ kLeft, top, kWidth, height, 0, 0, 0, 0, 0xB0000000u, false });
-    // A thin frame
-    for (const OverlayRect& edge : { OverlayRect{ kLeft, top, kWidth, 1, 0, 0, 0, 0, 0x80B4B4B4u, false },
-                                     OverlayRect{ kLeft, top + height - 1, kWidth, 1, 0, 0, 0, 0, 0x80B4B4B4u, false },
-                                     OverlayRect{ kLeft, top, 1, height, 0, 0, 0, 0, 0x80B4B4B4u, false },
-                                     OverlayRect{ kLeft + kWidth - 1, top, 1, height, 0, 0, 0, 0, 0x80B4B4B4u, false } })
-        rects.push_back(edge);
-    float y = top + kMargin;
-    for (const std::string& l : lines) {
-        addText(rects, menu, *font, l, kLeft + kMargin, y, kChosen);
-        y += line;
-    }
-    // The answers side by side, centred
-    float total = 0;
-    for (const std::string& a : answers)
-        total += textWidth(*font, a) + 40;
-    float x = 320 - (total - 40) / 2;
-    for (size_t k = 0; k < answers.size(); k++) {
-        if (int(k) == chosen)
-            addPicture(rects, menu, "SPRITE_GLOW", x - 16, y - 4, textWidth(*font, answers[k]) + 32,
-                       float(font->height) + 8, 0x90FFFFFFu);
-        addText(rects, menu, *font, answers[k], x, y, int(k) == chosen ? kChosen : kNotWorking);
-        x += textWidth(*font, answers[k]) + 40;
-    }
-    return rects;
-}
-
 void stepMenuWheel(TitleMenu& menu, float milliseconds)
 {
     const MenuFont* big = fontNamed(menu.title, "BMP_OLDBOOK");
@@ -517,11 +476,17 @@ int stepHeroCard(TitleMenu& menu, float milliseconds)
     return typed;
 }
 
+bool stepHeroLeaving(TitleMenu& menu, float milliseconds)
+{
+    menu.leaving = std::max(menu.leaving - milliseconds * 0.06f, 0.0f);
+    return menu.leaving <= 0;
+}
+
 std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
 {
     std::vector<OverlayRect> rects;
     // It appears in 0.8 s; the title and what it opens at once, as the game's
-    const bool atOnce = menu.screen != MenuScreen::ChooseHero && menu.screen != MenuScreen::Loading;
+    const bool atOnce = menu.screen != MenuScreen::ChooseHero;
     const float fade = atOnce ? 1.0f : std::clamp(seconds / 0.8f, 0.0f, 1.0f);
     rects.push_back({ 0, 0, 640, 480, 0, 0, 0, 0, 0xFF000000u, false });  // black under everything
     const MenuFont* big = fontNamed(menu.title, "BMP_OLDBOOK");
@@ -636,9 +601,22 @@ std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
         // off the screen, a panel that darkens what is under it by 200 - 32 x
         // its distance (FUN_004802c0, blended as GL_ZERO, GL_ONE_MINUS_SRC_COLOR:
         // what is under it keeps 255 - that of 255); its text is typed from 10 pixels in, in the game's grey
-        addPicture(rects, menu, "BMP_ALINE", 0, 0, 320, 480, faded(0xFFFFFFFFu, fade));
-        addPicture(rects, menu, "BMP_CARNBY", 320, 0, 320, 480, faded(0xFFFFFFFFu, fade));
-        if (small) {
+        // Once chosen, the other's picture is the rest of the chosen one's
+        // scene (select2's pictures 2 and 3: FUN_0046e0bf on its picture)
+        const bool chosen = menu.leaving >= 0;
+        addPicture(rects, menu, chosen && menu.hero == 0 ? "BMP_CARNBY2" : "BMP_ALINE", 0, 0, 320, 480, faded(0xFFFFFFFFu, fade));
+        addPicture(rects, menu, chosen && menu.hero == 1 ? "BMP_ALINE2" : "BMP_CARNBY", 320, 0, 320, 480, faded(0xFFFFFFFFu, fade));
+        if (chosen) {
+            // The white flash, added over the whole screen: 16 x (frames left
+            // - 112) in each colour (FUN_0047fc4b; at 16 it spills out of the
+            // byte and is nearly nothing)
+            const int flash = int(std::ceil(menu.leaving)) - 0x70;
+            if (flash > 0 && flash < 16) {
+                OverlayRect r = { 0, 0, 640, 480, 0, 0, 0, 0, 0xFF000000u | uint32_t(flash * 16) * 0x010101u, false };
+                r.added = true;
+                rects.push_back(r);
+            }
+        } else if (small) {
             const float target = menu.hero == 0 ? 0.0f : 320.0f;
             const float grey = std::clamp(200.0f - 32.0f * std::fabs(menu.cardX - target), 0.0f, 200.0f) / 255.0f;
             addPicture(rects, menu, kWhite, menu.cardX, 0, 321, 480, faded(0xFF000000u, grey * fade));
@@ -656,9 +634,303 @@ std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
             const std::string choose = menuText(menu.heroes, "Choose a character");
             addText(rects, menu, *small, choose, 320 - textWidth(*small, choose) / 2, 400, faded(kNotChosen, fade));
         }
-    } else if (menu.screen == MenuScreen::Loading && small) {
-        const std::string loading = menuText(menu.heroes, "LOADING...");
-        addText(rects, menu, *small, loading, 320 - textWidth(*small, loading) / 2, 230, faded(kChosen, fade));
     }
+    return rects;
+}
+
+namespace {
+
+const MenuFont* playFont(const TitleMenu& menu)
+{
+    const MenuFont* font = fontNamed(menu.inGame, "BMP_C7_ING");
+    return font ? font : fontNamed(menu.title, "BMP_COURIER7");
+}
+
+} // namespace
+
+std::vector<OverlayRect> loadingRects(const TitleMenu& menu)
+{
+    std::vector<OverlayRect> rects;
+    rects.push_back({ 0, 0, 640, 480, 0, 0, 0, 0, 0xFF000000u, false });
+    if (const MenuFont* font = playFont(menu))
+        addText(rects, menu, *font, pauseText(menu, 0x28), 0x19, 0x1A4, 0xFF808080u);
+    return rects;
+}
+
+namespace {
+
+// The lines of a text with only its first "shown" letters (the spaces
+// where the lines break count as letters)
+std::vector<std::string> shownLines(const std::vector<std::string>& lines, size_t shown)
+{
+    std::vector<std::string> out;
+    for (const std::string& l : lines) {
+        if (shown == 0)
+            break;
+        out.push_back(l.substr(0, std::min(shown, l.size())));
+        shown -= std::min(shown, l.size() + 1);
+    }
+    return out;
+}
+
+constexpr float kScreenWidth = 640, kScreenHeight = 480;
+
+} // namespace
+
+int gameTextBoxLines(const TitleMenu& menu, const std::string& text)
+{
+    const MenuFont* font = playFont(menu);
+    return font ? int(wrapLines(*font, text, kScreenWidth * 3 / 4).size()) : 1;
+}
+
+std::vector<OverlayRect> gameTextBoxRects(const TitleMenu& menu, const GameTextBox& box)
+{
+    std::vector<OverlayRect> rects;
+    const MenuFont* font = playFont(menu);
+    if (!font)
+        return rects;
+    // The line's step: the font's height and its spacing of 1 (FUN_0043cc23)
+    const float line = float(font->height) + 1;
+    const float width = kScreenWidth * 3 / 4, left = (kScreenWidth - width) / 2;
+    const float top = kScreenHeight - 45 - (2 * line + 10);
+    // One line for a short text, two for a longer one: the answers go under
+    const float reserved = float(std::min<size_t>(box.text.size() / 30 + 1, 2));
+    const float answersY = top + line * reserved;
+    if (box.band)
+        rects.push_back({ 0, top - 5, kScreenWidth, kScreenHeight - top + 5, 0, 0, 0, 0, 0x40121110u, false });
+    constexpr uint32_t kText = 0xFFD4D0C4u;  // 0x62686A twice
+    const std::vector<std::string> lines = wrapLines(*font, box.text, width);
+    const std::vector<std::string> shown = shownLines(lines, box.shown);
+    for (int k = box.firstLine; k < box.firstLine + 2 && size_t(k) < shown.size(); k++)
+        addText(rects, menu, *font, shown[size_t(k)], left, top + line * float(k - box.firstLine), kText);
+    const bool all = box.shown >= box.text.size();
+    // More lines below: a blinking arrow (letter 0xA4) in the middle
+    if (all && size_t(box.firstLine + 2) < lines.size() && (box.frame & 31) < 15)
+        addText(rects, menu, *font, std::string("\xA4"), kScreenWidth / 2, answersY, 0xFFB4B4B4u);
+    if (all && !box.answers.empty()) {
+        const float step = kScreenWidth / float(box.answers.size() + 1);
+        for (size_t k = 0; k < box.answers.size(); k++) {
+            const bool chosen = int(k) == box.chosen;
+            const float w = textWidth(*font, box.answers[k]);
+            const float x = step * float(k + 1) - w / 2;
+            if (chosen)  // FUN_0043d723: a white light behind it
+                addPicture(rects, menu, "SPRITE_GLOW", x - 12, answersY - 3, w + 24, float(font->height) + 6, 0x60FFFFFFu);
+            addText(rects, menu, *font, box.answers[k], x, answersY, chosen ? 0xFFFFFFFFu : 0xFF808080u);
+        }
+    }
+    return rects;
+}
+
+std::vector<OverlayRect> gameSubtitleRects(const TitleMenu& menu, const std::string& text, size_t shown)
+{
+    std::vector<OverlayRect> rects;
+    const MenuFont* font = playFont(menu);
+    if (!font || text.empty())
+        return rects;
+    const float left = kScreenWidth / 16, width = kScreenWidth - 2 * left;
+    const float line = float(font->height) + 1;
+    const float top = kScreenHeight - 15 - float(font->height) * 5;
+    const std::vector<std::string> lines = shownLines(wrapLines(*font, text, width), shown);
+    for (size_t k = 0; k < lines.size(); k++) {
+        addText(rects, menu, *font, lines[k], left + 1, top + line * float(k) + 1, 0x80000000u);
+        addText(rects, menu, *font, lines[k], left, top + line * float(k), 0xFFFFFFFFu);
+    }
+    return rects;
+}
+
+// ---- The pause of the game (FUN_0045bd1f)
+
+namespace {
+
+constexpr float kPauseTop = 64;   // the panel's top (FUN_0045baac)
+constexpr float kPauseFrame = 1000.0f / 30.0f;
+
+// A colour the game draws added twice (its way 3): the grey or blue it says,
+// doubled
+uint32_t doubled(uint32_t bgr)
+{
+    const auto twice = [](uint32_t c) { return std::min<uint32_t>(c * 2, 255); };
+    const uint32_t r = twice(bgr & 0xFF), g = twice(bgr >> 8 & 0xFF), b = twice(bgr >> 16 & 0xFF);
+    return 0xFF000000u | b << 16 | g << 8 | r;
+}
+
+// A grey of the game (0..255) as a colour drawn added twice
+uint32_t doubledGrey(int grey)
+{
+    const uint32_t g = uint32_t(std::clamp(grey, 0, 255));
+    return doubled(g | g << 8 | g << 16);
+}
+
+// A text in the middle of the screen at a height (FUN_004a9d68)
+void centred(std::vector<OverlayRect>& out, const TitleMenu& menu, const MenuFont& font, const std::string& text,
+             float y, uint32_t colour)
+{
+    addText(out, menu, font, text, std::round((kScreenWidth - textWidth(font, text)) / 2), y, colour);
+}
+
+// The rows of a screen of the pause
+std::vector<std::string> pauseItems(const TitleMenu& menu)
+{
+    switch (menu.pause.screen) {
+    case PauseScreen::Main:  // FUN_00459620 list 0
+        return { pauseText(menu, 0x12), pauseText(menu, 0x13), pauseText(menu, 0x15) };
+    case PauseScreen::Options:  // list 4: three volumes, Controller Setup, Back
+        return { pauseText(menu, 0x17), pauseText(menu, 0x18), pauseText(menu, 0x19),
+                 menu.controlNames.empty() ? std::string("CONTROLLER SETUP") : menu.controlNames[0],
+                 pauseText(menu, 0x1C) };
+    case PauseScreen::Quit:  // No, Yes (FUN_0045bd1f case 8)
+        return { pauseText(menu, 0x1F), pauseText(menu, 0x1E) };
+    case PauseScreen::Controls: {  // list 9: the actions, Restore Defaults, Back
+        std::vector<std::string> items;
+        for (size_t k = 1; k < menu.controlNames.size(); k++)
+            items.push_back(menu.controlNames[k]);
+        items.push_back(pauseText(menu, 0x1C));
+        return items;
+    }
+    }
+    return {};
+}
+
+// The chosen row's grey, beating, or a dimmer one a row lower
+int pauseGrey(const TitleMenu& menu, int row)
+{
+    return row == menu.pause.chosen ? 0xFF - menu.pause.glow : 0x50 - 2 * row;
+}
+
+} // namespace
+
+std::string pauseText(const TitleMenu& menu, int number)
+{
+    const size_t k = size_t(number - 1);
+    return number >= 1 && k < menu.inGame.texts.size() ? menu.inGame.texts[k] : std::string();
+}
+
+void openPause(TitleMenu& menu)
+{
+    menu.pause = PauseMenu();
+    menu.pause.open = true;
+    menu.pause.header = pauseText(menu, 5);  // "PAUSE" (FUN_004598ad)
+}
+
+int pauseRows(const TitleMenu& menu)
+{
+    return int(pauseItems(menu).size());
+}
+
+void stepPause(TitleMenu& menu, float milliseconds)
+{
+    PauseMenu& p = menu.pause;
+    p.clock += milliseconds;
+    for (; p.clock >= kPauseFrame; p.clock -= kPauseFrame) {
+        // The panel opens to 64 pixels less than the screen, or closes when
+        // another screen is asked for, which then opens from the first row
+        const float widest = kScreenWidth - 64;
+        if (p.target == p.screen)
+            p.panel = std::min(p.panel + 128, widest);
+        else {
+            p.panel = std::max(p.panel - 128, 0.0f);
+            if (p.panel <= 0) {
+                p.screen = p.target;
+                p.chosen = 0;
+            }
+        }
+        // The title, a letter more a frame
+        const size_t title = pauseText(menu, 8).size();
+        if (p.titleLetters < title)
+            p.titleLetters++;
+        // The chosen row's beat (FUN_0045b4ed): 8 a frame between 0x40 and 0xFF
+        p.glow += p.glowStep;
+        if (p.glow > 0xFF) {
+            p.glow = 0xFF;
+            p.glowStep = -p.glowStep;
+        }
+        if (p.glow < 0x40) {
+            p.glow = 0x40;
+            p.glowStep = -p.glowStep;
+        }
+    }
+}
+
+std::vector<OverlayRect> pauseRects(const TitleMenu& menu, const int volumes[3],
+                                    const std::vector<std::string>& controlKeys)
+{
+    std::vector<OverlayRect> rects;
+    const MenuFont* font = playFont(menu);
+    if (!font)
+        return rects;
+    const PauseMenu& p = menu.pause;
+    // The panel (FUN_0045baac): two halves shaded from 0x101010 to 0x141414,
+    // added to the game, and a grey frame (0x404040) round it
+    if (p.panel > 0) {
+        const float left = std::round((kScreenWidth - p.panel) / 2), half = (kScreenHeight - 88) / 2;
+        rects.push_back({ left, kPauseTop, p.panel, half, 0, 0, 0, 0, 0x10FFFFFFu, false, false, 0x14FFFFFFu });
+        rects.push_back({ left, kPauseTop + half, p.panel, half, 0, 0, 0, 0, 0x14FFFFFFu, false, false, 0x10FFFFFFu });
+        const float height = kScreenHeight + 40 - 2 * kPauseTop;
+        for (const OverlayRect& edge : { OverlayRect{ left, kPauseTop, p.panel, 1, 0, 0, 0, 0, 0x40FFFFFFu, false },
+                                         OverlayRect{ left, kPauseTop + height - 1, p.panel, 1, 0, 0, 0, 0, 0x40FFFFFFu, false },
+                                         OverlayRect{ left, kPauseTop, 1, height, 0, 0, 0, 0, 0x40FFFFFFu, false },
+                                         OverlayRect{ left + p.panel - 1, kPauseTop, 1, height, 0, 0, 0, 0, 0x40FFFFFFu, false } })
+            rects.push_back(edge);
+    }
+    // The game's title, typed (0x4A5A56 at the top)
+    const std::string title = pauseText(menu, 8).substr(0, p.titleLetters);
+    centred(rects, menu, *font, title, 30, doubled(0x4A5A56));
+    // The screen's rows, once the panel is open
+    if (p.panel < kScreenWidth - 128 || p.target != p.screen)
+        return rects;
+    const std::vector<std::string> items = pauseItems(menu);
+    const float line = float(font->height);
+    if (p.screen == PauseScreen::Controls) {
+        // FUN_0045ac32: the header higher, the actions at the left with
+        // their keys in green, the last two rows in the middle
+        centred(rects, menu, *font, p.header, 70, doubled(0x806040));
+        float y = std::round((kScreenHeight - line * float(items.size())) / 2);
+        for (size_t k = 0; k < items.size(); k++) {
+            const uint32_t colour = doubledGrey(pauseGrey(menu, int(k)));
+            if (k + 2 >= items.size())
+                centred(rects, menu, *font, items[k], y + 35, colour);
+            else {
+                addText(rects, menu, *font, items[k], 48, y + 30, colour);
+                const std::string keys = p.waitingKey && int(k) == p.chosen ? "???"
+                                         : k < controlKeys.size()               ? controlKeys[k]
+                                                                                 : "";
+                addText(rects, menu, *font, keys, 48 + 320, y + 30, doubled(0x408040));
+            }
+            y += line;
+        }
+        centred(rects, menu, *font, pauseText(menu, 0xB), 360, doubled(0x404040));
+        return rects;
+    }
+    centred(rects, menu, *font, p.header, 80, doubled(0x806040));
+    if (p.screen == PauseScreen::Options) {
+        // FUN_00459f51: the rows at the left of a column, the volumes' bars
+        // after them (FUN_0045aa13: nine bars 6 wide, 8 apart, growing)
+        float widest = 0;
+        for (const std::string& item : items)
+            widest = std::max(widest, textWidth(*font, item));
+        const float left = std::max(std::floor((kScreenWidth - widest - 120 - 40) / 2), 10.0f);
+        const float bars = left + widest + 40;
+        float y = std::floor((kScreenHeight - line * float(items.size())) / 2);
+        for (size_t k = 0; k < items.size(); k++) {
+            addText(rects, menu, *font, items[k], left, y, doubledGrey(pauseGrey(menu, int(k))));
+            if (k < 3) {
+                const int lit = volumes[k] * 9 >> 7;
+                for (int b = 0; b < 9; b++)
+                    rects.push_back({ bars + 8 * float(b), y + float(9 - b) * 2, 6, float(b) * 2, 0, 0, 0, 0,
+                                      lit < b ? 0xFF040404u : 0xFFB4B4B4u, false });
+            }
+            y += line;
+        }
+        centred(rects, menu, *font, pauseText(menu, 0xB), 360, doubled(0x404040));
+        return rects;
+    }
+    // FUN_0045b4ed: the rows in the middle, two pixels closer than the font's
+    // line, and the help at the bottom
+    float y = std::floor((kScreenHeight - (line - 2) * float(items.size())) / 2);
+    for (size_t k = 0; k < items.size(); k++) {
+        centred(rects, menu, *font, items[k], y, doubledGrey(pauseGrey(menu, int(k))));
+        y += line - 2;
+    }
+    centred(rects, menu, *font, pauseText(menu, p.screen == PauseScreen::Main ? 10 : 0xB), 360, doubled(0x404040));
     return rects;
 }

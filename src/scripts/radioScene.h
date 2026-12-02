@@ -46,8 +46,9 @@ public:
     // its end; whether its moves place the hero (two flags of placeHero)
     virtual void playHeroAnimation(int identifier, bool moveAlong, bool turnAlong) = 0;
     virtual bool heroAnimationPlaying() const = 0;
-    // 12: the black bands of the scenes on or off (FUN_00417376,
-    // DAT_00505b3c: 40 pixels at the top and the bottom)
+    // 11: the black bands of the scenes on or off (FUN_0043c89f: they come
+    // in 3 pixels a frame up to 40 at the top and the bottom). (12,
+    // FUN_00417376, only makes the game build its picture again)
     virtual void setCinemaBands(bool on) = 0;
     // 13: a voice of xa\ (FUN_00480e32), and whether it still plays
     virtual void playVoice(int voice) = 0;
@@ -59,8 +60,65 @@ public:
     virtual void showThing(int thing, int milliseconds) = 0;
     // 28: the flashlight on or off (FUN_00435751)
     virtual void setFlashlight(bool on) = 0;
-    // 37: the hero at a marked place (FUN_00434a0e)
+    // 36: the hero at a marked place (FUN_00434a0e)
     virtual void putHeroAt(int marker) = 0;
+    // 14: a slot of the level's sound bank played as a note with a left and
+    // right volume (FUN_0049a4dd)
+    virtual void playSound(int slot, int note, int left, int right) = 0;
+    // 15: the hero takes an item and the game says so ("You take...",
+    // FUN_0044d543), until the text box is closed (+0xA04)
+    virtual void giveItemTold(int item) = 0;
+    virtual bool textBoxShown() const = 0;
+    // 19: a particle system thing of the level shown no more (FUN_0044f833)
+    // 21, 22: a light of the list +0x3C8 on, its animation played again
+    // (FUN_0044fa60), or off (FUN_0044faa5)
+    virtual void setOther(int other, bool on) = 0;
+    // 30, 31, 45: what a character of the scenes does (core/levelLogic.h,
+    // LevelMover: FUN_0042a16d, FUN_0042a61e, FUN_0042ade5)
+    virtual void setMoverState(int mover, int state) = 0;
+    // 32: it plays an animation once (FUN_004297dd), until it is over
+    // (FUN_0042981c)
+    virtual void moverAnimation(int mover, int animation) = 0;
+    virtual bool moverAnimating(int mover, int animation) const = 0;
+    // 33: it goes to a marked place (FUN_0042a1da), until there (FUN_0042a25d)
+    virtual void moverGoesTo(int mover, int marker) = 0;
+    virtual bool moverGoing(int mover) const = 0;
+    // 34: it turns to face a marked place in some milliseconds (FUN_0042a271),
+    // until it has (FUN_0042a509)
+    virtual void moverTurnsTo(int mover, int marker, int milliseconds) = 0;
+    virtual bool moverTurning(int mover) const = 0;
+    // 35: it is put at a marked place (FUN_0042a526)
+    virtual void moverAt(int mover, int marker) = 0;
+    // 38, 39, 41, 52, 53: an actor's behaviour (FUN_00452586); it walks to a
+    // marked place (FUN_00452697) until its behaviour is not 5 any more
+    // (FUN_004547ab); it is put at one (FUN_004546c4); it appears or goes
+    // away (FUN_0045148d, FUN_00451506; with another value, to act)
+    virtual void setActorBehaviour(int actor, int behaviour) = 0;
+    virtual void actorGoesTo(int actor, int marker) = 0;
+    virtual bool actorGoing(int actor) const = 0;
+    virtual void actorAt(int actor, int marker) = 0;
+    virtual void actorAppears(int actor, bool toAct) = 0;
+    virtual void actorLeaves(int actor, bool otherWay) = 0;
+    // 42: the scene goes to black in some milliseconds, the game waiting
+    // (FUN_00419571); 43: a flash (FUN_004194b5); 44: the screen shakes
+    // (FUN_004194cd)
+    virtual void fadeOut(int milliseconds) = 0;
+    virtual void flash(int strength, int milliseconds) = 0;
+    virtual void shakeScreen(int amplitude, int milliseconds) = 0;
+    // 46, 47, 48: the weapon in the hand kept (FUN_0046dc93), back in the
+    // hand (FUN_0046dcc1), or another one taken (FUN_0046d4e3; -1: none)
+    virtual void keepWeapon() = 0;
+    virtual void weaponBack() = 0;
+    virtual void holdWeapon(int weapon) = 0;
+    // 49, 50: the hero drawn with the model of an object of the level (its
+    // own one hidden after 2 seconds, FUN_00438410, FUN_00438520) and with its
+    // own again (FUN_00438624)
+    virtual void heroTakesObjectModel(int object) = 0;
+    virtual void heroOwnModel() = 0;
+    // 17: an object of the level (with a model) plays an animation
+    // (FUN_00468ca7), until it is over (FUN_00468cc7)
+    virtual void animateObject(int object, int animation) = 0;
+    virtual bool objectAnimating(int object) const = 0;
 };
 
 class RadioScene {
@@ -89,9 +147,17 @@ private:
     };
     int32_t argument(size_t at, int index) const;
     void startBlock(int block, RadioActions& actions);
-    void startOrder(int order, size_t arguments, RadioActions& actions);
+    // Starts an order; false if the block stops after it (order 42)
+    bool startOrder(int order, size_t arguments, RadioActions& actions);
     bool stillGoing(Watcher& w, RadioActions& actions);
     void noteMissing(int order);
+
+    // Order 42 stops the block that has it while the scene goes to black: the
+    // block goes on from here after so many milliseconds
+    bool paused_ = false;
+    size_t pausedAt_ = 0;
+    float pauseLeft_ = 0;
+    void runFrom(size_t at, RadioActions& actions);
 
     std::vector<uint8_t> data_;
     std::vector<uint32_t> blocks_;

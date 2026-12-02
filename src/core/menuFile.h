@@ -53,5 +53,13 @@ struct MenuFile {
 // it is missing or not as expected
 bool loadMenuFile(const std::string& dataFolder, const std::string& relativePath, MenuFile& out);
 
+// The PC version's own texts of a menu file (the English alone4.exe): the
+// game adds up the letters of all the file's texts (as signed bytes) and, if
+// the game's folder has Provider\<that sum in hex>.txt, takes its texts
+// instead, in order, each between "[START]" and "[END]" lines ("ENTER to
+// accept" for the console's "<button> button to accept"). Done by
+// loadMenuFile; false if there is no such file
+bool applyProviderTexts(const std::string& dataFolder, MenuFile& menu);
+
 // A picture of the menu by its name (nullptr: none)
 const MenuPicture* menuPicture(const MenuFile& menu, const std::string& name);

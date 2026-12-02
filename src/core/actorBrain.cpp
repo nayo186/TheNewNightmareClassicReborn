@@ -1,6 +1,8 @@
 #include "actorBrain.h"
 
 #include <cmath>
+
+#include "monsterBrains.h"
 #include <algorithm>
 #include <cstdlib>
 
@@ -11,6 +13,10 @@ constexpr float kFramesPerMillisecond = 0.030003f;  // frames of 30 a second (DA
 
 // The turn that faces a point (FUN_0042f4db): part of the way each frame, as
 // much as the class turns (of 4096) per frame of 30 a second
+// How near a marked place an actor going there (behaviour 5) has got there
+// (+0x25E of the game's actor; its value is not read yet)
+constexpr float kMarkerReached = 50.0f;
+
 float turnTowards(const CharacterMover& body, const float point[3], float turning, float milliseconds)
 {
     const float dx = point[0] - body.x, dy = point[1] - body.y;
@@ -299,18 +305,124 @@ void photosaureAfter(LevelActor& actor, bool over)
 
 } // namespace
 
+// A frame of an actor whose class has a brain of its own: dying with its
+// class's animation, or its brain choosing; its animation plays and moves it,
+// and its blows hurt the hero
+static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const float hero[3], bool heroAlive,
+                     float milliseconds, const CollisionMap* collision, const NpcCharacteristics* npc,
+                     std::vector<int>* sounds, float heroHeading, bool otherAttacks,
+                     const std::vector<LevelWay>* ways)
+{
+    CharacterMover& body = actor.body;
+    int identifier = 1;
+    float turnBy = 0;
+    int damage = 0;
+    // Just appeared: its class's animation for it first (+0x60)
+    // (shots do not hurt it meanwhile: +0x27D, FUN_00457c1b)
+    if (actor.presence == ActorPresence::Here && !actor.wasHere && classAppearAnimation(actor) >= 0
+        && animationWithIdentifier(model, classAppearAnimation(actor)) >= 0) {
+        actor.appearing = true;
+        actor.invulnerable = true;
+    }
+    actor.wasHere = actor.presence == ActorPresence::Here;
+    if (actor.appearing && actor.lastIdentifier == classAppearAnimation(actor) && actor.animationOver) {
+        actor.appearing = false;
+        actor.invulnerable = false;
+    }
+    if (actor.presence == ActorPresence::Leaving) {
+        // Going away with its effect: its class's animation, then away and
+        // hidden (+0x64: FUN_00457c6c...); none, at once
+        const int leaving = classLeaveAnimation(actor);
+        if (leaving < 0 || animationWithIdentifier(model, leaving) < 0
+            || (actor.lastIdentifier == leaving && actor.animationOver)) {
+            actor.presence = ActorPresence::Away;
+            actor.shown = false;
+            actor.lastIdentifier = -1;
+            actor.animationOver = false;
+            return 0;
+        }
+        identifier = leaving;
+    } else if (actor.appearing) {
+        identifier = classAppearAnimation(actor);
+    } else if (actor.presence == ActorPresence::Dying) {
+        identifier = classDeathAnimation(actor);
+        if (identifier < 0 || animationWithIdentifier(model, identifier) < 0) {
+            actor.presence = ActorPresence::Done;
+            actor.shown = false;
+            return 0;
+        }
+    } else {
+        MonsterSurroundings s;
+        s.hero = hero;
+        s.heroHeading = heroHeading;
+        s.heroFree = heroAlive;
+        s.otherAttacks = otherAttacks;
+        s.ways = ways;
+        s.collision = collision;
+        s.milliseconds = milliseconds;
+        damage = classBrain(actor, model, s, identifier, turnBy);
+    }
+    int wanted = animationWithIdentifier(model, identifier);
+    if (wanted < 0)
+        wanted = animationWithIdentifier(model, 1);
+    if (wanted < 0 && !model.animations.empty())
+        wanted = 0;
+    const AnimationClock clock = moveBody(body, model, wanted, milliseconds, turnBy, actor.offFloor ? nullptr : collision);
+    actor.lastIdentifier = identifier;
+    actor.animationOver = clock != AnimationClock::Running && body.animation == wanted && !body.blending;
+    if (actor.presence == ActorPresence::Dying) {
+        // Dead (FUN_00453878, presence 2): the body stays where it fell, in
+        // the last pose of its animation (the viewer hides it only if the
+        // level gave it a time, removeAfter)
+        if (actor.animationOver) {
+            actor.presence = ActorPresence::Done;
+            // The OPHTALMICIDE is hidden once its death has played (FUN_00457ca3:
+            // +0x30 with 0): only its light stays a moment (deathFlash)
+            if (actor.kind == 4)
+                actor.shown = false;
+        }
+    } else if (actor.presence != ActorPresence::Leaving)
+        keepApart(body, hero);
+    // Its blows (FUN_00452b31): a moment of code 1 hurts the hero within its
+    // value and ahead
+    for (const AnimationEvent& e : body.events) {
+        if (e.code == 1) {
+            actor.blowLanded = heroAlive && distanceTo(body, hero) <= float(e.value) && heroAhead(body, hero);
+            if (actor.blowLanded)
+                damage += npc && !npc->name.empty() ? std::max(npc->firstAttackDamage(), 0) : 0;
+        }
+        if (e.code == 201 && sounds)
+            actorEventSounds(e.value, *sounds);
+    }
+    return heroAlive ? damage : 0;
+}
+
 int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[3], bool heroAlive,
                 float milliseconds, const CollisionMap* collision, const NpcCharacteristics* npc,
-                std::vector<int>* sounds, bool inLight)
+                std::vector<int>* sounds, bool inLight, float heroHeading, bool otherAttacks,
+                const std::vector<LevelWay>* ways)
 {
     if (actor.life < 0)
         actor.life = npc && !npc->name.empty() ? npc->life() : 1;
-    const ActorClass c = actorClass(actor.kind);
+    ActorClass c = actorClass(actor.kind);
+    if (actor.sight >= 0)
+        c.sight = actor.sight;  // set by the scripts (function 102)
     CharacterMover& body = actor.body;
     if (actor.walkVariant < 0)
         actor.walkVariant = c.randomWalk && (std::rand() & 1) ? 25 : 0;
     const bool photosaure = actor.kind == 0;
 
+    // The classes with brains of their own (core/monsterBrains)
+    if (hasClassBrain(actor.kind))
+        return updateClassActor(actor, model, hero, heroAlive, milliseconds, collision, npc, sounds, heroHeading,
+                                otherAttacks, ways);
+
+    // Going away with its effect: away at once (the class has no animation for it)
+    if (actor.presence == ActorPresence::Leaving) {
+        actor.presence = ActorPresence::Away;
+        actor.shown = false;
+        return 0;
+    }
     // Dying (order 5, FUN_0045c01d): its animation 5, then it is done and
     // hidden
     if (actor.presence == ActorPresence::Dying) {
@@ -365,11 +477,28 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
         if (distance <= c.reach && heroAlive)
             behave(actor, 2);
         break;
+    case 5:
+        // Walks (its animation 2) to the marked place the scripts gave it
+        // (FUN_004539ed: by the level's map of ways; here straight); once
+        // there (FUN_00453a6f) its numbered script starts, it goes away
+        // (order 3) and does nothing (FUN_00451853)
+        animation = 2;
+        turnBy = turnTowards(body, actor.goal, c.turning, milliseconds);
+        if (std::hypot(actor.goal[0] - body.x, actor.goal[1] - body.y) < kMarkerReached) {
+            actor.goalReached = true;
+            actor.behaviour = 0;
+            actor.goalMarker = -1;
+            if (actor.presence == ActorPresence::Here) {
+                actor.presence = ActorPresence::Away;
+                actor.shown = false;
+            }
+        }
+        break;
     case 7:
     case 8:
         animation = c.hurt;
         break;
-    default:  // 0, 5 (not done), 6, 10...
+    default:  // 0, 6, 10...
         break;
     }
 
@@ -437,12 +566,40 @@ int aimedActor(const std::vector<LevelActor>& actors, const CharacterMover& hero
     return best;
 }
 
-void hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc)
+float aimHeight(int kind)
+{
+    switch (kind) {
+    case 0: return 50;    // PHOTOSAURE (FUN_0045CCD0)
+    case 1: return 120;   // HOWARD_TRANFORME_LASER (FUN_0043D7B0)
+    case 2: return 170;   // ARRACHEUR (FUN_0042C010)
+    case 3: return 20;    // ARACHNOCIDE (FUN_0042D0C0)
+    case 4: return 80;    // OPHTALMICIDE (FUN_00457AE0)
+    case 5: return 50;    // PHOCOMELE (FUN_0045BF40)
+    case 6:
+    case 11:
+    case 14: return 50;   // TYNDALOS, ROTWEILER(_ZOMBIE) (FUN_00461140)
+    case 7: return 120;   // HOWARD_TRANFORME (FUN_0043AD20)
+    case 8: return 20;    // RATLUX (FUN_00460670)
+    case 9: return 190;   // ALAN_TRANSFORME (FUN_0042AE40)
+    case 10:
+    case 15: return 160;  // HYBRIDE(_2) (FUN_0043F710)
+    case 12: return 180;  // OBED_TRANSFORME (FUN_00455EE0)
+    case 13: return 100;  // TRICERAPTOR (FUN_00467290)
+    default: return 180;  // the actors' own class (FUN_004509C0)
+    }
+}
+
+bool hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc, float distance, int weapon)
 {
     if (actor.presence != ActorPresence::Here)
-        return;
+        return false;
     if (actor.life < 0)
         actor.life = npc && !npc->name.empty() ? npc->life() : 1;
+    if (hasClassBrain(actor.kind)) {
+        classHurt(actor, damage, distance, weapon, npc);
+        return true;
+    }
     actor.life -= damage;
     behave(actor, 7);
+    return true;
 }

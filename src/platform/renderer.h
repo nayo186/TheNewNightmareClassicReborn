@@ -38,6 +38,20 @@ void setLight(float everywhere);
 // is, where it points (a unit vector) and how far it reaches (cm). Off: no beam
 void setFlashlight(bool on, const float place[3], const float aim[3], float reach);
 
+// A light of type 2 over the camera's scene (FUN_00419e50): where it is in
+// camera space, how far it reaches (cm) and its colour (0..1 each)
+struct SceneLight {
+    float place[3] = {};
+    float reach = 0;
+    float colour[3] = {};
+};
+constexpr size_t kMaxSceneLights = 4;
+
+// The lights of type 2 that light the camera's scene this frame (the first
+// kMaxSceneLights): each point of its mesh gets colour x 2 x (reach^2 -
+// distance^2) / reach^2, as the flashlight's beam shows the lit picture
+void setSceneLights(const std::vector<SceneLight>& lights);
+
 // A point of a 3D mesh in camera space (x right, y depth, z up) and where it
 // is on the mesh's textures (0..1)
 struct MeshVertex {
@@ -63,6 +77,13 @@ struct ModelPart {
     int texture;
     std::vector<uint32_t> triangles;  // three point numbers each
     bool glow = false;
+    // Lit only by its points' light (the game's flag 4 of a model: a flat
+    // colour, FUN_00426070)
+    bool flat = false;
+    // Drawn over what is behind it, as the game's flag 8 of a model
+    // (drawSkeletonModel, FUN_004891e0): 0 half, 1 added, 2 darkening, 3 a
+    // quarter added; -1 not
+    int blend = -1;
 };
 
 // A square texture of a model: size x size colours 0xAABBGGRR; alpha 0 is a hole
@@ -114,6 +135,12 @@ struct OverlayRect {
     // A shade from left to right: the right side in this colour (the left in
     // "colour"); 0: the same colour everywhere
     uint32_t colourRight = 0;
+    // Added to what is under it (a flash of light), after the rest of the
+    // layer; only plain rectangles
+    bool added = false;
+    // One pixel of the window wide whatever its size (a line of the game,
+    // drawn as GL_LINES: at high resolutions they leave gaps between them)
+    bool hairline = false;
 };
 
 // What the layer shows this frame, drawn in this order (none: nothing)
@@ -132,6 +159,14 @@ void setShadows(const std::vector<float>& triangles, float darkness);
 // picture at its top and at its bottom (0: none)
 void setCinemaBands(float height);
 
+// The scene (the picture, the models, the foreground, the glows) moved by
+// so many pixels of the 640 x 480 picture: the screen shaking
+void setSceneShake(float x, float y);
+
+// The fade of the scene, over it and its glows: darkened to black by
+// `black` and whitened by `white` (0..1 each; 0: nothing)
+void setSceneFade(float black, float white);
+
 // The glows: rectangles like the layer's, of their own image, added to what
 // is below as light (the flare of a flashlight), drawn before the layer
 void setGlowImage(int width, int height, const uint32_t* rgba);
@@ -148,6 +183,10 @@ struct GlowQuad {
     // Its depth in camera space: hidden behind the models and the foreground
     // nearer than it (FUN_0041e6df draws with the depth test); 0, over all
     float depth = 0;
+    // How it is blended, the game's ways (FUN_0048a9f0, the table of
+    // FUN_004891e0): 0 half over what is behind (alpha of the colour), 1
+    // added, 2 darkening what is behind by its colour, 3 added by its alpha
+    int blend = 1;
 };
 void setGlowQuads(const std::vector<GlowQuad>& quads);
 

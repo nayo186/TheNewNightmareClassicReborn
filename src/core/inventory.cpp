@@ -51,7 +51,7 @@ void takeItem(Inventory& inventory, int item, int count, const std::vector<Weapo
     }
     for (const WeaponCharacteristics& w : weapons)
         if (w.ammunitionItem == item) {
-            slot.count += count * w.shotsPerClip * w.shotsPerBox;
+            slot.count += count * w.boxBullets;
             return;
         }
     slot.count += count;

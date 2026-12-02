@@ -159,3 +159,116 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Qué pasaba:** comparado con un vídeo del original en el bosque (nivel 30): sin linterna, el original apenas se ve y el nuestro salía bastante claro; con la linterna, al original se le iluminan la cara y el pecho y al nuestro no.
 **Por qué:** los modelos se alumbraban con la luz de la escena de la cámara (la luna) a toda su fuerza, pero esa luz es solo la de las sombras. Faltaban las luces que de verdad alumbran los modelos: las del propio nivel (una lista del DRAM sin leer) y una luz pequeña que el héroe lleva sobre el pecho mientras la linterna está encendida.
 **Arreglo:** leída la luz de los modelos (`0x41AA80`): la luz ambiente del nivel más sus luces (`+0x3CC` del DRAM, con dos radios y color según el nivel tenga la luz o no) y la del héroe (gris, 80 cm, 20 cm sobre el pecho), calculadas por hueso como el juego; la luna ya no alumbra los modelos.
+
+## La escena del herido no salía y luego salía mal (2026-12-01)
+
+**Qué pasaba:** en el nivel 31, al entrar en la sala del herido, el original pone una escena (primeros planos, conversación, el herido muere); la nuestra no la ponía y el herido se movía raro. Tras arrancarla, el herido aparecía de pie, hacía movimientos que no tocaban y la escena no terminaba nunca.
+**Por qué:** faltaba la función 112 de los scripts, que arranca la escena (`cs\c201_008`, del mismo formato que las de la radio), y su orden 17 (animar un objeto con modelo). Después, el número de animación que piden los scripts y las escenas a un objeto se usaba como la posición de la animación en el modelo, y es un **identificador** de su tabla (como en el héroe): el 1 es la animación 10, el 11 la 0... La escena esperaba una animación que no existía.
+**Arreglo:** la función 112 y la orden 17; los objetos juegan su animación como `0x468EDE` (traducida por la tabla, una vez, moviéndose con ella y quedándose en la última pose). Comprobado comparando la escena entera, una imagen por segundo y el volumen del sonido, con el vídeo del original.
+
+## El "Blood..." de la escalera no salía y los mensajes iban en una caja inventada (2026-12-01)
+
+**Qué pasaba:** en el nivel 30, junto a la escalera, el original para un momento a Carnby y escribe "Blood..." abajo a la izquierda; el nuestro no. Los mensajes del juego salían en una caja oscura con marco que el original no tiene.
+**Por qué:** las funciones 110 y 92 (poner y quitar el subtítulo) no estaban hechas, y la caja de textos se hizo provisional sin leer `0x43CE5F`; las funciones 107, 109 y 154 se habían tomado por iguales.
+**Arreglo:** el subtítulo (`0x43D55B`) y la caja de textos (`0x43CE5F`) como en el juego, letra a letra; 107/109 en la caja, 154 como subtítulo que espera; usar primero muestra todas las letras, luego pasa de línea y luego cierra.
+
+## El relámpago no iluminaba, el grito se cortaba, el herido se movía a saltos (2026-12-01)
+
+**Qué pasaba:** en el exterior del nivel 30 el relámpago no iluminaba nada; al subir la escalera el grito se cortaba; los movimientos del herido del nivel 31 eran toscos.
+**Por qué:** el relámpago lo manda la música (un aviso dentro de la secuencia del trueno que arranca el script 32001), y el secuenciador ignoraba esos avisos. El grito (`9000_a` en la nota 54, 3,8 s) se cortaba porque al cambiar de nivel parábamos todos los sonidos al instante, y el juego los suelta solo cuando ha cargado el nivel nuevo, segundos después. Los objetos animados saltaban de una animación a otra sin la transición del juego y sin el ritmo de cada animación (algunas al 80 %).
+**Arreglo:** los avisos de la música arrancan su script; el relámpago ilumina fondo y personajes bajando en 100 ms; los sonidos siguen al cambiar de nivel; los objetos animados usan el mismo movimiento que los personajes (`moveBody`: transiciones y ritmo).
+
+## La pausa, el guardado y coger objetos eran inventados o faltaban (2026-12-01)
+
+**Qué pasaba:** Esc volvía al título; F5 guardaba sin más; usar el talismán guardaba directamente en la partida rápida; al coger un objeto solo salía el texto; no había brillo en los objetos.
+**Por qué:** se habían hecho provisionales sin leer el ejecutable, y los textos de PC (`Provider\*.txt`) no se conocían.
+**Arreglo:** la pausa del juego (`0x45BD1F` y las suyas), la partida rápida con amuletos, la página de guardado del talismán con huecos, el objeto cogido girando delante de la cámara y el BLINK, como en el ejecutable; los textos de menú cambiados por los de `Provider`.
+
+## Al cargar no volvía la música (ni los relámpagos), los objetos examinados salían oscuros y se abría una consola (2026-12-01)
+
+**Qué pasaba:** al cargar una partida desde el título, el lugar era el correcto pero sin la música de fondo ni los relámpagos; en el inventario, los objetos examinados se veían muy oscuros; con la compilación Debug se abría una ventana de consola vacía.
+**Por qué:** el juego guarda en su estado de partida qué secuencias de música suenan en cada canal (`+0x1090`) y las vuelve a poner al cargar (`0x44E938`, modo 3); nosotros no las guardábamos, y los relámpagos los manda esa música. Los objetos del inventario se alumbraban con la luz de la escena, que se quitó al hacer la luz de los modelos como el juego, y no tenían la suya (`0x457002`: ambiente `0x20` y una luz gris `0x80` desde la cámara; el juego mezcla con `GL_MODULATE`, sin duplicar). La consola era la de Debug, que se dejó a propósito y no hace falta.
+**Arreglo:** las partidas guardan los archivos de música cargados y lo que suena en cada canal, y al cargar se vuelven a poner antes del script del nivel; el inventario alumbra sus modelos con la luz del juego; ninguna compilación abre consola.
+
+## Faltaban funciones de los scripts y órdenes de las escenas (2026-12-01)
+
+**Qué pasaba:** cada sitio nuevo tenía algo raro (un fundido que no salía, un personaje secundario quieto, un objeto que no se movía), y parecía que había que arreglar cada escena una por una.
+**Por qué:** el juego mueve todo con piezas comunes (203 funciones de los scripts y 54 órdenes de las escenas); faltaban 55 funciones y 26 órdenes, y se iban descubriendo al llegar a cada sitio. La orden 36 (poner al héroe en un punto) se había tomado por la 37, que no hace nada.
+**Arreglo:** se contaron todas las que usa el juego entero (los 155 archivos de nivel de Carnby y de Aline, las 224 escenas de `cs\` y `radio\`) y se hicieron todas desde el ejecutable: las escenas quedan completas y en los niveles solo faltan las pantallas de puzle (104, 113, 125), que son un sistema aparte.
+
+## La sombra del personaje salía sobre un vídeo del juego (2026-12-01)
+
+**Qué pasaba:** en un vídeo lanzado por un script (nivel 131) se veía la sombra de Carnby (y podía verse el primer plano de la cámara) encima del vídeo.
+**Por qué:** al empezar un vídeo solo se quitaban los brillos (el arreglo del logo del título); la sombra, los modelos, el primer plano y las bandas seguían dibujándose.
+**Arreglo:** mientras suena un vídeo se quita todo lo de la escena; al acabar, la cámara vuelve a ponerse entera.
+
+## Los monstruos se quedaban quietos (2026-12-01)
+
+**Qué pasaba:** en el nivel 33 el perro aparecía y no hacía nada; lo mismo pasaba con casi todos los monstruos.
+**Por qué:** en el juego cada tipo de monstruo tiene su propia clase con su propio cerebro, sus animaciones (por ejemplo `0x29` correr en los perros) y sus distancias. Solo estaba hecho el del PHOTOSAURE; los demás usaban un cerebro genérico que pedía las animaciones 1 a 5, que esos modelos no tienen o usan para otra cosa. Además, sin el mapa de caminos del nivel, un monstruo que iba en línea recta hacia el héroe se quedaba pegado a la primera pared.
+**Arreglo:** los cerebros de las 12 clases que faltaban, leídos del ejecutable (`core/monsterBrains`), con sus animaciones de aparecer y morir, su forma de recibir disparos y la búsqueda del camino por el mapa de caminos del nivel (`+0x3D0`).
+
+## Elegir personaje, la vida del inventario y las balas iniciales (2026-12-01)
+
+**Qué pasaba:** al elegir personaje salía "LOADING..." en el centro antes del vídeo; en el inventario la vida era un bloque de color que iba a la mitad de velocidad y el latido no sonaba; Carnby empezaba con 6 balas en el revólver y 72 en la caja (en GOG, 12 y 24).
+**Por qué:** el "LOADING..." era nuestro (el juego cambia la imagen del otro personaje, da un destello y espera 128 fotogramas; su "LOADING..." sale después del vídeo, abajo a la izquierda, al cargar la partida); el inventario se contaba a 30 fotogramas por segundo en vez de 60, las columnas eran rectángulos en vez de líneas de un píxel, y el latido se pedía al banco de `ingame2`, que no tiene el hueco 6 (está en el de `INT\invent`); la tabla de armas se leía como disparos por cargador × disparos por caja, cuando el juego cuenta balas (disparos × balas por disparo).
+**Arreglo:** la transición y la pantalla de carga como `0x47FC4B` y `0x43CC23`; la vida con líneas finas a 60 por segundo y el latido del banco del inventario, también al abrirlo; las balas como `0x44E466`.
+
+## Monstruos que desaparecían al morir, el sonido tras los vídeos y la vida fuera del marco (2026-12-01)
+
+**Qué pasaba:** un perro muerto desaparecía (y cualquier monstruo); tras un vídeo de una escena se acababan la música, la lluvia y los truenos; las rayas de la vida asomaban por las esquinas redondeadas de su marco.
+**Por qué:** al acabar la animación de muerte escondíamos el cuerpo, y el juego lo deja (presencia 2) salvo que el nivel le dé un tiempo; al empezar cualquier vídeo parábamos toda la música y todos los sonidos, y el juego solo los calla y los deja seguir al acabar; las rayas iban de y 32 a 89 en todas las columnas, también donde el marco se curva.
+**Arreglo:** el cuerpo se queda tumbado en su última postura (o se va tras el tiempo de su registro, `0x453878`); en los vídeos de las escenas el mezclador se pausa y sigue después (`pauseVoices`); cada raya se recorta a la forma del marco (`BMP_LIFEBAR`).
+
+## Los disparos no hacían nada visible en los monstruos (2026-12-01)
+
+**Qué pasaba:** al dar a un perro solo bajaba su vida; en el original se ilumina y salpica.
+**Por qué:** faltaban sus efectos: cada monstruo trae en su registro (`+0xA0`) qué partículas y qué animaciones de su modelo saltan con cada tipo de impacto, y no se leían.
+**Arreglo:** se leen esa tabla y las animaciones de propiedades del banco del nivel (`core/propertyAnimations`); al acertar (`hurtActor` ahora dice si el disparo cuenta) saltan las del grupo del impacto del arma: las partículas salen de su hueso 1 y el modelo se dibuja con el color plano y la mezcla que dice la animación (`ModelPart::flat` y `blend`, `u_look` en el shader).
+
+## Cierre al pulsar usar tras cambiar de nivel o cargar (2026-12-01)
+
+**Qué pasaba:** el programa se cerraba (índice fuera de la lista de zonas en `doAction`).
+**Por qué:** la zona donde estaba el héroe (para el botón de acción) quedaba guardada del nivel anterior al volver a leer el nivel (cambio de nivel, cargar partida, empezar de nuevo tras morir) y apuntaba fuera de la lista nueva.
+**Arreglo:** al leer el nivel se olvidan las zonas, las zonas empiezan de nuevo si su número no coincide con el del nivel, y cada uso comprueba el índice.
+
+## La sangre de los perros salía como luz naranja (2026-12-01)
+
+**Qué pasaba:** al herir a un perro salía un resplandor naranja; en el original, manchas de sangre rojas que cubren lo de detrás.
+**Por qué:** todas las partículas se dibujaban sumadas como luz; el juego tiene cuatro maneras de mezclarlas (efecto 9, la misma tabla que los modelos: 0 media, 1 sumada, 2 oscurece lo de detrás según su color, 3 sumada a un cuarto). Las manchas de los perros usan la 2 (su textura es la inversa: deja solo el rojo de lo de detrás) y las gotas la 0.
+**Arreglo:** cada partícula lleva su manera (`GlowQuad::blend`) y se dibuja con la pareja de factores del juego y el alfa de su tabla. Además los perros sueltan sus efectos desde el hueso 3 (`FUN_00462646`), los demás desde el 1.
+
+## Faltaba el resplandor del cuarto del fondo con los disparos (2026-12-01)
+
+**Qué pasaba:** en el nivel 30, cámara 10, con los disparos de la escena el interior del cuarto del fondo se ilumina de naranja en el juego; aquí no pasaba nada.
+**Por qué:** la lista `+0x3C8` del nivel se leía como partículas, pero son luces de tipo 2 con una animación de propiedades (color, alcance), y esas luces alumbran también la malla del decorado de la cámara.
+**Arreglo:** las cosas de `+0x3C8` son luces animadas (`PropertyPlayer` sobre un `LightLook`); la función 130 las enciende y reinicia; el haz de la linterna se dibuja ahora en color y suma esas luces en cada punto del decorado con la fórmula del juego.
+
+## La mano temblaba al disparar seguido (2026-12-01)
+
+**Qué pasaba:** con el botón de disparo pulsado, el brazo saltaba entre disparar y apuntar sin terminar de volver ("como con párkinson").
+**Por qué:** tras un disparo, el estado de apuntar volvía a disparar en el mismo fotograma en que empezaba a mezclar hacia la pose de apuntar; las mezclas se cortaban una a otra.
+**Arreglo:** como el juego (`0x416F6B`), apuntando no se cambia de estado mientras el modelo está pasando de una animación a otra.
+
+## No se apuntaba hacia abajo al perro ni había recarga (2026-12-01)
+
+**Qué pasaba:** el héroe siempre apuntaba al frente, también a un perro en el suelo; el cargador se llenaba solo al vaciarse.
+**Arreglo:** los pesos de las mezclas de las animaciones de apuntar salen de la dirección al blanco (`0x438920`, `0x434B62`) con la altura de cada clase de monstruo (`+0x262`). Con el cargador vacío y balas en la caja, el disparo se cambia por la animación de recargar y al acabar pasan las balas de la caja al cargador; sin balas, clic de vacío.
+
+## Un rayo dibujaba un anillo duro alrededor de la linterna (2026-12-01)
+
+**Qué pasaba:** con un relámpago, el borde del haz de la linterna se veía como un recorte con un contorno brillante.
+**Por qué:** el relámpago se pintaba como una capa aparte que mostraba el fondo iluminado en todas partes, y el haz de la linterna se pinta en su propia imagen, difuminada; donde se juntaban las dos quedaba un borde (en los exteriores, nivel 30). Un primer arreglo en el shader (limitar la mezcla de colores) no bastó.
+**Arreglo:** como el juego (`0x423059`), el relámpago es una luz de tipo 2 más, en el origen del mundo y con 100000 cm de alcance, que alumbra la malla del decorado en la misma imagen que la linterna; las dos se juntan sin borde.
+
+## Los OPHTALMICIDE no desaparecían en su destello azul (2026-12-01)
+
+**Qué pasaba:** en el juego, el monstruo pálido de los jardines muere o se va en una esfera de luz azul; aquí quedaba el cuerpo y no salía nada.
+**Por qué:** de los efectos de cada actor solo se lanzaban los de los impactos; faltaban los grupos de morir, aparecer e irse, la animación de irse y el modelo 5 que el OPHTALMICIDE deja al morir.
+**Arreglo:** los grupos 4–6, 8–10 y 12–14 salen al morir y con las órdenes de aparecer o irse con efecto (funciones 192 y 193); irse con efecto juega la animación de la clase; el OPHTALMICIDE se esconde al acabar de morir y deja su esfera.
+
+## El brazo saltaba varias veces en cada disparo del revólver (2026-12-01)
+
+**Qué pasaba:** al disparar con el revólver (la primera arma de Carnby), el brazo subía y bajaba varias veces seguidas en vez de un solo retroceso.
+**Por qué:** la animación de disparar dura 1947 ms, pero su retroceso es una mezcla de 462 ms **sin** la marca de repetir (0x01); se repetía de todas formas, cuatro veces por disparo.
+**Arreglo:** las mezclas y los grupos con reloj propio solo se repiten con la marca 0x01; sin ella se juegan una vez y se quedan en su final.

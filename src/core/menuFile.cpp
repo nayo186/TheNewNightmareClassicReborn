@@ -1,6 +1,7 @@
 #include "menuFile.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 
@@ -168,6 +169,7 @@ bool loadMenuFile(const std::string& dataFolder, const std::string& relativePath
     if (12 + size > d.size())
         return false;
     readFontsAndTexts(d, 12, size, out);
+    applyProviderTexts(dataFolder, out);
     // The pictures: the DR2D chunk after the DRAM one (a G3DB may come between)
     const char tag[] = "DR2D";
     const auto found = std::search(d.begin() + std::min(d.size(), 12 + size + 4 * pointers), d.end(), tag, tag + 4);
@@ -182,4 +184,47 @@ const MenuPicture* menuPicture(const MenuFile& menu, const std::string& name)
         if (p.name == name)
             return &p;
     return nullptr;
+}
+
+bool applyProviderTexts(const std::string& dataFolder, MenuFile& menu)
+{
+    int32_t sum = 0;
+    for (const std::string& text : menu.texts)
+        for (char c : text)
+            sum += int32_t(static_cast<signed char>(c));
+    char name[32];
+    std::snprintf(name, sizeof(name), "%x.txt", uint32_t(sum));
+    std::vector<uint8_t> file;
+    if (!readDataFile((std::filesystem::path(dataFolder) / "Provider" / name).string(), file))
+        return false;
+    const std::string all(file.begin(), file.end());
+    const std::string start = "[START]", end = "[END]";
+    size_t at = 0;
+    for (size_t k = 0; k < menu.texts.size(); k++) {
+        size_t from = all.find(start, at);
+        if (from == std::string::npos)
+            break;
+        from += start.size();
+        // The text starts on the next line and ends before the line of [END]
+        if (all.compare(from, 2, "\r\n") == 0)
+            from += 2;
+        else if (from < all.size() && all[from] == '\n')
+            from += 1;
+        size_t to = all.find(end, from);
+        if (to == std::string::npos)
+            break;
+        at = to + end.size();
+        if (to >= 2 && all.compare(to - 2, 2, "\r\n") == 0)
+            to -= 2;
+        else if (to >= 1 && all[to - 1] == '\n')
+            to -= 1;
+        std::string text = all.substr(from, to > from ? to - from : 0);
+        // Its lines as the file's own texts have them
+        std::string lines;
+        for (size_t i = 0; i < text.size(); i++)
+            if (text[i] != '\r')
+                lines += text[i];
+        menu.texts[k] = lines;
+    }
+    return true;
 }

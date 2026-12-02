@@ -311,6 +311,21 @@ NativeResult startRadio(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
+// 112: a scene of the game (its file at 0, "\cs\c201_008"): the hero is
+// led by the game (state 3, FUN_00435b5e) and the scene starts as the radio's,
+// with no script after it (FUN_00465008 -> FUN_0044eaa9)
+NativeResult startScene(ScriptMachine& m, void* c)
+{
+    LevelScripts::HeroRequest lead;
+    lead.kind = LevelScripts::HeroRequest::Lead;
+    scriptsOf(c).requestHero(lead);
+    LevelScripts::RadioRequest r;
+    r.name = m.textArgument(0);
+    r.script = -1;
+    scriptsOf(c).requestRadio(r);
+    return NativeResult::Continue;
+}
+
 // 24, 25: drop an item; whether it has one (result at 8)
 NativeResult dropOneItem(ScriptMachine& m, void* c)
 {
@@ -550,17 +565,25 @@ void orderActor(LevelActor& a, int order, int behaviour = -1)
 {
     switch (order) {
     case 1:  // appear
-    case 2:  // appear to act (3, then here)
+    case 2:  // appear with its effect (3, then here; FUN_0045126c: +0x3C, the group 8)
         if (a.presence == ActorPresence::Away) {
             a.presence = ActorPresence::Here;
             a.shown = true;
+            if (order == 2)
+                a.effectGroup = 8;
         }
         break;
     case 3:  // go away
-    case 4:  // go away another way (4, then away: FUN_004555ef)
         if (a.presence == ActorPresence::Here) {
             a.presence = ActorPresence::Away;
             a.shown = false;
+        }
+        break;
+    case 4:  // go away with its effect (4: its class's animation, then away;
+             // +0x40, the group 12)
+        if (a.presence == ActorPresence::Here) {
+            a.presence = ActorPresence::Leaving;
+            a.effectGroup = 12;
         }
         break;
     case 5:  // die: its brain plays its animation 5, then it is done and hidden
@@ -751,11 +774,495 @@ NativeResult askQuestion(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
-// 107, 109, 154: show text argument 0 of the level as a message (argument 4:
-// how long or how, not studied; FUN_0043ce5f, FUN_0043d661)
+// 107, 109: text argument 0 of the level in the game's text box until the
+// buttons of argument 4 (0x10: use) close it (FUN_0043ce5f; 107 fades in and
+// out, 109 does not)
+template <bool Fading>
 NativeResult showLevelText(ScriptMachine& m, void* c)
 {
-    scriptsOf(c).showMessage(m.argument(0));
+    scriptsOf(c).showMessage(m.argument(0), Fading ? LevelScripts::MessageStyle::BoxFading
+                                                   : LevelScripts::MessageStyle::Box);
+    return NativeResult::Continue;
+}
+
+// 154: text argument 0 of the level as a subtitle until the buttons of
+// argument 4 close it (FUN_0043d661)
+NativeResult showLevelSubtitle(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).showMessage(m.argument(0), LevelScripts::MessageStyle::Subtitle);
+    return NativeResult::Continue;
+}
+
+// 110: text argument 0 of the level as the game's subtitle, while the
+// scripts go on (FUN_00464f4c -> FUN_0044dfea); 92 clears it (FUN_0044e014)
+NativeResult setLevelSubtitle(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).setSubtitle(scriptsOf(c).levelText(m.argument(0)));
+    return NativeResult::Continue;
+}
+
+NativeResult clearSubtitle(ScriptMachine&, void* c)
+{
+    scriptsOf(c).setSubtitle(std::string());
+    return NativeResult::Continue;
+}
+
+// ---------------------------------------------------------------------------
+// The rest of the functions (docs/SCRIPTS.md)
+
+// A marked place of the level (+0x3D8 of the DRAM), or nullptr
+const LevelMarker* markerOf(void* c, int32_t marker)
+{
+    LevelLogic* level = scriptsOf(c).level();
+    if (!level || marker < 0 || size_t(marker) >= level->markers.size())
+        return nullptr;
+    return &level->markers[size_t(marker)];
+}
+
+// The thing of a list of the level a handle stands for (its number), or -1
+int listNumber(void* c, int32_t h, LevelList list, size_t size)
+{
+    const uint32_t kind = uint32_t(h) >> 24, number = uint32_t(h) & 0xFFFFFFu;
+    if (!scriptsOf(c).level() || kind != kListHandle + uint32_t(list) || number >= size)
+        return -1;
+    return int(number);
+}
+
+LevelMover* moverOf(void* c, int32_t h)
+{
+    LevelLogic* level = scriptsOf(c).level();
+    const int k = level ? listNumber(c, h, kListMovers, level->movers.size()) : -1;
+    return k >= 0 ? &level->movers[size_t(k)] : nullptr;
+}
+
+LevelOther* otherOf(void* c, int32_t h)
+{
+    LevelLogic* level = scriptsOf(c).level();
+    const int k = level ? listNumber(c, h, kListOthers, level->others.size()) : -1;
+    return k >= 0 ? &level->others[size_t(k)] : nullptr;
+}
+
+// 0, 41: a text for the makers (FUN_004666a0: shown only in their version);
+// "insert the CD" (FUN_00463767: it waits until the drive has disc N; the
+// version of GOG has no CD): nothing here
+// 157: a mark of the scenes (DAT_00505B3C, FUN_00417376) that only makes the
+// game build its picture again: nothing to see
+// 188: FUN_004693da, whose functions are empty
+// 44: a point and angles of the list +0x3D4 of the DRAM kept for the
+// drawing (FUN_0044a113 -> FUN_004189a1, DAT_00505760), which nothing reads
+
+// 2: the object argument 0 at marked place argument 4, turned as it
+// (FUN_00468db1)
+NativeResult objectToMarker(ScriptMachine& m, void* c)
+{
+    LevelObject* object = objectOf(c, m.argument(0));
+    const LevelMarker* marker = markerOf(c, m.argument(4));
+    if (object && marker) {
+        std::copy(marker->place, marker->place + 3, object->place);
+        std::copy(marker->angles, marker->angles + 3, object->angles);
+    }
+    return NativeResult::Continue;
+}
+
+// 16: the scene goes to black in argument 0 / 2 milliseconds, the game
+// waiting (FUN_00463293 -> FUN_00419571: black from 0 to 255)
+NativeResult fadeOutWaiting(ScriptMachine& m, void* c)
+{
+    const int milliseconds = m.argument(0) / 2;
+    ScriptWorld* world = scriptsOf(c).world();
+    if (m.waitedMilliseconds() == 0 && world)
+        world->fadeScene(true, 0, 255, milliseconds);
+    return m.waitedMilliseconds() < float(milliseconds) ? NativeResult::Retry : NativeResult::Continue;
+}
+
+// 181: a fade of the scene in argument 8 milliseconds (FUN_004660e6 ->
+// FUN_004194e7): to black (argument 4 not 0) or white, going there
+// (argument 0 not 0: from 0 to 255) or coming back from it (255 to 0)
+NativeResult fadeScene(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world()) {
+        const bool there = m.argument(0) != 0;
+        world->fadeScene(m.argument(4) != 0, there ? 0 : 255, there ? 255 : 0, m.argument(8));
+    }
+    return NativeResult::Continue;
+}
+
+// 177: the screen shakes by argument 0 x 2 pixels for argument 4
+// milliseconds (FUN_004194cd)
+NativeResult shakeScreen(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->shakeScreen(m.argument(0) * 2, m.argument(4));
+    return NativeResult::Continue;
+}
+
+// 61: the black bands of the scenes on or off (argument 4; FUN_0043c89f)
+NativeResult cinemaBands(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->setCinemaBands(m.argument(4) != 0);
+    return NativeResult::Continue;
+}
+
+// 86: the pad of the hero (argument 0) shakes with strength argument 4 for
+// argument 12 milliseconds (argument 8: whether it may be stronger;
+// FUN_00435447 counts frames of 60 a second)
+NativeResult rumble(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->rumble(m.argument(4), m.argument(12));
+    return NativeResult::Continue;
+}
+
+// 84, 85: a voice of xa\ (argument 0); whether one still plays (result at 0)
+NativeResult playVoice(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->playVoice(m.argument(0));
+    return NativeResult::Continue;
+}
+
+NativeResult voicePlaying(ScriptMachine& m, void* c)
+{
+    ScriptWorld* world = scriptsOf(c).world();
+    m.setArgument(0, world && world->voicePlaying() ? 1 : 0);
+    return NativeResult::Continue;
+}
+
+// 111: a book to read (its name at 0: "\book\STELE52"; FUN_00464f9d)
+NativeResult openBook(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->openBook(m.textArgument(0));
+    return NativeResult::Continue;
+}
+
+// 17: the game ends as argument 0 says (FUN_0044d344)
+NativeResult endGame(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->endGame(m.argument(0));
+    return NativeResult::Continue;
+}
+
+// 57, 58: two values of the music in the state (FUN_00433486, FUN_004334a2)
+NativeResult setMusicValue114(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).state().musicValue114 = uint8_t(m.argument(0));
+    return NativeResult::Continue;
+}
+
+NativeResult setMusicValue110(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).state().musicValue110 = uint8_t(m.argument(0));
+    return NativeResult::Continue;
+}
+
+// 126, 149: the hero (argument 0) plays animation argument 4 (an identifier)
+// to its end; its moves place it (argument 8; 149: argument 8 and 12 for
+// moving and turning) (FUN_0043838f). 127: whether it still plays (result at 4)
+NativeResult heroAnimation(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->heroAnimation(m.argument(4), m.argument(8) != 0, m.argument(8) != 0);
+    return NativeResult::Continue;
+}
+
+NativeResult heroAnimationFull(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->heroAnimation(m.argument(4), m.argument(8) != 0, m.argument(12) != 0);
+    return NativeResult::Continue;
+}
+
+NativeResult heroAnimating(ScriptMachine& m, void* c)
+{
+    ScriptWorld* world = scriptsOf(c).world();
+    m.setArgument(4, world && world->heroAnimating() ? 1 : 0);
+    return NativeResult::Continue;
+}
+
+// 163, 185: the hero turns to face marked place argument 4 in argument 8
+// milliseconds (185: away from it with argument 12) (FUN_00438014)
+NativeResult turnHeroTo(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->turnHeroTo(m.argument(4), m.argument(8), false);
+    return NativeResult::Continue;
+}
+
+NativeResult turnHeroFrom(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->turnHeroTo(m.argument(4), m.argument(8), m.argument(12) != 0);
+    return NativeResult::Continue;
+}
+
+// 76: the hero along the line between marked places argument 4 and 8: its
+// animations still, going on and going back (12, 16, 20), the buttons for
+// both (24, 28) and where it starts on it (32, cm) (FUN_00437870). 78: off
+// it (FUN_00437ce0)
+NativeResult heroOnPath(ScriptMachine& m, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->heroOnPath(m.argument(4), m.argument(8), m.argument(12), m.argument(16), m.argument(20),
+                          uint32_t(m.argument(24)), uint32_t(m.argument(28)), float(m.argument(32)));
+    return NativeResult::Continue;
+}
+
+NativeResult heroOffPath(ScriptMachine&, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->heroOffPath();
+    return NativeResult::Continue;
+}
+
+// 74: whether the flashlight lights marked place argument 4 (result at 8;
+// FUN_00434b0d)
+NativeResult markerLit(ScriptMachine& m, void* c)
+{
+    ScriptWorld* world = scriptsOf(c).world();
+    m.setArgument(8, world && world->markerLit(m.argument(4)) ? 1 : 0);
+    return NativeResult::Continue;
+}
+
+// 156: whether the hero aims at marked place argument 4 within argument 8
+// degrees (result at 12; FUN_004357f0)
+NativeResult heroAimsAt(ScriptMachine& m, void* c)
+{
+    ScriptWorld* world = scriptsOf(c).world();
+    m.setArgument(12, world && world->heroAimsAt(m.argument(4), m.argument(8)) ? 1 : 0);
+    return NativeResult::Continue;
+}
+
+// 21: where the hero (argument 0) looks, in degrees (result at 4; FUN_004633b3)
+NativeResult heroHeading(ScriptMachine& m, void* c)
+{
+    ScriptWorld* world = scriptsOf(c).world();
+    m.setArgument(4, world ? world->heroHeading() : 0);
+    return NativeResult::Continue;
+}
+
+// 202: the item in the hero's left hand (result at 4; FUN_004497ac)
+NativeResult leftHand(ScriptMachine& m, void* c)
+{
+    ScriptWorld* world = scriptsOf(c).world();
+    m.setArgument(4, world ? world->leftHand() : 0);
+    return NativeResult::Continue;
+}
+
+// 79: the buttons held (argument 0 is 0) or pressed this frame (result at 4;
+// FUN_004a42d4, FUN_004a4613)
+NativeResult inputBits(ScriptMachine& m, void* c)
+{
+    ScriptWorld* world = scriptsOf(c).world();
+    m.setArgument(4, world ? int32_t(world->inputBits(m.argument(0) != 0)) : 0);
+    return NativeResult::Continue;
+}
+
+// 155: the numbered script started when the hero shoots (argument 4;
+// FUN_004357d7)
+NativeResult heroShotScript(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).setShotScript(m.argument(4));
+    return NativeResult::Continue;
+}
+
+// 200: a mark of the hero (argument 0; FUN_00435d96)
+NativeResult heroMark340Fn(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).setHeroMark340(m.argument(0) != 0);
+    return NativeResult::Continue;
+}
+
+// 186: the game's test mark (bit 0 of DAT_004C809C)
+NativeResult testMarkFn(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).setTestMark(m.argument(0) != 0);
+    return NativeResult::Continue;
+}
+
+// 148: the actor argument 0 at marked place argument 4 (FUN_004546c4)
+NativeResult actorToMarker(ScriptMachine& m, void* c)
+{
+    LevelActor* a = actorOf(c, m.argument(0));
+    const LevelMarker* marker = markerOf(c, m.argument(4));
+    if (a && marker) {
+        std::copy(marker->place, marker->place + 3, a->place);
+        std::copy(marker->angles, marker->angles + 3, a->angles);
+        a->body.x = marker->place[0];
+        a->body.y = marker->place[1];
+        a->body.z = marker->place[2];
+        a->body.heading = marker->angles[2];
+    }
+    return NativeResult::Continue;
+}
+
+// 82, 115: the actor argument 0 walks to marked place argument 4 (behaviour
+// 5), and then starts numbered script argument 8 (115; 82 none)
+// (FUN_00452697, FUN_004526c9)
+void sendActor(void* c, int32_t h, int marker, int script)
+{
+    LevelActor* a = actorOf(c, h);
+    const LevelMarker* place = markerOf(c, marker);
+    if (!a)
+        return;
+    a->goalMarker = marker;
+    a->goalScript = script;
+    if (place)
+        std::copy(place->place, place->place + 3, a->goal);
+    a->behaviour = 5;
+    a->behaviourFresh = true;
+}
+
+NativeResult actorGoesTo(ScriptMachine& m, void* c)
+{
+    sendActor(c, m.argument(0), m.argument(4), -1);
+    return NativeResult::Continue;
+}
+
+NativeResult actorGoesToThenScript(ScriptMachine& m, void* c)
+{
+    sendActor(c, m.argument(0), m.argument(4), m.argument(8));
+    return NativeResult::Continue;
+}
+
+// 96: the behaviour of the actor argument 0 (result at 4; FUN_004525fb)
+NativeResult actorBehaviour(ScriptMachine& m, void* c)
+{
+    const LevelActor* a = actorOf(c, m.argument(0));
+    m.setArgument(4, a ? a->behaviour : 0);
+    return NativeResult::Continue;
+}
+
+// 98, 102: two values of the actor argument 0 (argument 4): +0x25A, and how
+// far it sees, given in degrees (x 4096 / 360; FUN_0045277d, FUN_004527dd)
+NativeResult setActorValue25A(ScriptMachine& m, void* c)
+{
+    if (LevelActor* a = actorOf(c, m.argument(0)))
+        a->value25A = int16_t(m.argument(4));
+    return NativeResult::Continue;
+}
+
+NativeResult setActorSight(ScriptMachine& m, void* c)
+{
+    if (LevelActor* a = actorOf(c, m.argument(0)))
+        a->sight = float(int16_t((m.argument(4) << 12) / 360));
+    return NativeResult::Continue;
+}
+
+// 121: the numbered script started when the actor argument 0 dies (argument
+// 4; FUN_0045460b, FUN_00453878)
+NativeResult setActorDeathScript(ScriptMachine& m, void* c)
+{
+    if (LevelActor* a = actorOf(c, m.argument(0)))
+        a->deathScript = int16_t(m.argument(4));
+    return NativeResult::Continue;
+}
+
+// 184: a mark of the actor argument 0 (argument 4; FUN_00453832)
+NativeResult setActorFlag2B0(ScriptMachine& m, void* c)
+{
+    if (LevelActor* a = actorOf(c, m.argument(0)))
+        a->flag2B0 = m.argument(4) != 0;
+    return NativeResult::Continue;
+}
+
+// 173: whether the object argument 0 plays its animation (result at 4;
+// FUN_00468cc7)
+NativeResult objectAnimating(ScriptMachine& m, void* c)
+{
+    const LevelObject* object = objectOf(c, m.argument(0));
+    m.setArgument(4, object && object->animating ? 1 : 0);
+    return NativeResult::Continue;
+}
+
+// 132, 133, 135: a part of the object argument 0 (argument 4): how long it
+// is shown (argument 8; FUN_00468e41); on; off (FUN_00468e76, FUN_00468e8e)
+NativeResult setObjectPartTime(ScriptMachine& m, void* c)
+{
+    LevelObject* object = objectOf(c, m.argument(0));
+    const int part = m.argument(4);
+    if (object && part >= 0 && part < 4)
+        object->partTime[part] = m.argument(8);
+    return NativeResult::Continue;
+}
+
+template <bool On> NativeResult setObjectPart(ScriptMachine& m, void* c)
+{
+    LevelObject* object = objectOf(c, m.argument(0));
+    const int part = m.argument(4);
+    if (object && part >= 0 && part < 4)
+        object->partOn[part] = On;
+    return NativeResult::Continue;
+}
+
+// 190: a value given to the model of the object argument 0 (argument 4;
+// FUN_00469418); 201 passes on another one (FUN_004694be: +0x94, which
+// nothing sets) and does nothing here
+NativeResult setObjectModelValue(ScriptMachine& m, void* c)
+{
+    if (LevelObject* object = objectOf(c, m.argument(0)))
+        object->modelValue = m.argument(4);
+    return NativeResult::Continue;
+}
+
+// 118: the particle system thing argument 0 shown no more (FUN_0044f833)
+NativeResult hideThing(ScriptMachine& m, void* c)
+{
+    const int32_t h = m.argument(0);
+    if ((uint32_t(h) >> 24) == kListHandle + kListThings) {
+        LevelScripts::EffectRequest r;
+        r.kind = LevelScripts::EffectRequest::ShowThing;
+        r.a = int(uint32_t(h) & 0xFFFFFFu);
+        r.b = 0;
+        scriptsOf(c).requestEffect(r);
+    }
+    return NativeResult::Continue;
+}
+
+// 130, 131: the light argument 0 of the list +0x3C8 on, its animation
+// played again from the start (FUN_0044fa60: argument 4 is only kept), or off
+// (FUN_0044faa5)
+NativeResult setOther(ScriptMachine& m, void* c)
+{
+    if (LevelOther* other = otherOf(c, m.argument(0))) {
+        other->on = true;
+        other->starts++;
+    }
+    return NativeResult::Continue;
+}
+
+NativeResult otherOff(ScriptMachine& m, void* c)
+{
+    if (LevelOther* other = otherOf(c, m.argument(0)))
+        other->on = false;
+    return NativeResult::Continue;
+}
+
+// 168: the character of the scenes argument 0 shown (standing) or hidden
+// (argument 4; FUN_0042a61e); 175: following the hero or standing
+// (FUN_0042ade5)
+NativeResult showMover(ScriptMachine& m, void* c)
+{
+    if (LevelMover* mover = moverOf(c, m.argument(0)))
+        mover->state = m.argument(4) != 0 ? 0 : 5;
+    return NativeResult::Continue;
+}
+
+NativeResult moverFollows(ScriptMachine& m, void* c)
+{
+    if (LevelMover* mover = moverOf(c, m.argument(0)))
+        mover->state = m.argument(4) != 0 ? 6 : 0;
+    return NativeResult::Continue;
+}
+
+// 81: the life points of the actor argument 0 (result at 4; its method
+// +0x1C, FUN_00452768: +0x252)
+NativeResult actorLife(ScriptMachine& m, void* c)
+{
+    const LevelActor* a = actorOf(c, m.argument(0));
+    m.setArgument(4, a ? a->life : 0);
     return NativeResult::Continue;
 }
 
@@ -799,7 +1306,11 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[75] = nextFrame;
     f[87] = cameraShown;
     f[90] = startNumbered<0>;
-    f[107] = f[109] = f[154] = showLevelText;
+    f[107] = showLevelText<true>;
+    f[109] = showLevelText<false>;
+    f[154] = showLevelSubtitle;
+    f[110] = setLevelSubtitle;
+    f[92] = clearSubtitle;
     f[108] = askQuestion;
     f[97] = showObjectShadow;
     f[116] = listThing<kListThings>;
@@ -831,6 +1342,7 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[77] = leadHero<false>;
     f[1] = holdHeroButtons;
     f[158] = startRadio;
+    f[112] = startScene;
     f[117] = showThing;
     f[105] = setRain;
     f[174] = flash;
@@ -859,6 +1371,53 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[196] = actorIs<ActorPresence::Here>;
     f[197] = actorIs<ActorPresence::Away>;
     f[198] = actorIs<ActorPresence::Done>;
+    f[0] = f[41] = f[44] = f[157] = f[188] = f[201] = doNothing;
+    f[2] = objectToMarker;
+    f[16] = fadeOutWaiting;
+    f[181] = fadeScene;
+    f[177] = shakeScreen;
+    f[61] = cinemaBands;
+    f[86] = rumble;
+    f[84] = playVoice;
+    f[85] = voicePlaying;
+    f[111] = openBook;
+    f[17] = endGame;
+    f[57] = setMusicValue114;
+    f[58] = setMusicValue110;
+    f[126] = heroAnimation;
+    f[149] = heroAnimationFull;
+    f[127] = heroAnimating;
+    f[163] = turnHeroTo;
+    f[185] = turnHeroFrom;
+    f[76] = heroOnPath;
+    f[78] = heroOffPath;
+    f[74] = markerLit;
+    f[156] = heroAimsAt;
+    f[21] = heroHeading;
+    f[202] = leftHand;
+    f[79] = inputBits;
+    f[155] = heroShotScript;
+    f[200] = heroMark340Fn;
+    f[186] = testMarkFn;
+    f[148] = actorToMarker;
+    f[82] = actorGoesTo;
+    f[115] = actorGoesToThenScript;
+    f[96] = actorBehaviour;
+    f[81] = actorLife;
+    f[98] = setActorValue25A;
+    f[102] = setActorSight;
+    f[121] = setActorDeathScript;
+    f[184] = setActorFlag2B0;
+    f[173] = objectAnimating;
+    f[132] = setObjectPartTime;
+    f[133] = setObjectPart<true>;
+    f[135] = setObjectPart<false>;
+    f[190] = setObjectModelValue;
+    f[118] = hideThing;
+    f[130] = setOther;
+    f[131] = otherOff;
+    f[168] = showMover;
+    f[175] = moverFollows;
 }
 
 const std::vector<WeaponCharacteristics>& LevelScripts::weapons() const
@@ -1059,9 +1618,10 @@ int LevelScripts::ask(int textNumber, int answers)
     return -1;
 }
 
-void LevelScripts::showMessage(int textNumber)
+void LevelScripts::showMessage(int textNumber, MessageStyle style)
 {
     message_ = text(textNumber);
+    messageStyle_ = style;
     showingMessage_ = true;
 }
 
@@ -1070,4 +1630,13 @@ void LevelScripts::noteMissing(int number, void* context)
     LevelScripts& scripts = *static_cast<LevelScripts*>(context);
     if (std::find(scripts.missing_.begin(), scripts.missing_.end(), number) == scripts.missing_.end())
         scripts.missing_.push_back(number);
+}
+
+void LevelScripts::setMusicChannel(int channel, const std::string& sequence)
+{
+    if (channel < 0)
+        return;
+    if (musicChannels_.size() <= size_t(channel))
+        musicChannels_.resize(size_t(channel) + 1);
+    musicChannels_[size_t(channel)] = sequence;
 }

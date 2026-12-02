@@ -16,12 +16,15 @@
 
 #include "musicFile.h"
 
-// What a sequence asks of the sound: for channel 0..15
+// What a sequence asks of the sound: for channel 0..15. A signal (control
+// 0x67 and two bytes, FUN_00499d8e) is for the game: it starts its numbered
+// script 32000 + number with the value (FUN_0044b6dc: the thunder of a storm
+// lights the scene)
 struct MusicEvent {
-    enum Kind { NoteOn, NoteOff, Volume, Pan, Stop } kind = NoteOn;
+    enum Kind { NoteOn, NoteOff, Volume, Pan, Stop, Signal } kind = NoteOn;
     int channel = 0;
-    int note = 60;     // NoteOn: MIDI note (already an octave down)
-    int program = 0;   // NoteOn: the channel's MIDI program
+    int note = 60;     // NoteOn: MIDI note (already an octave down); Signal: its number
+    int program = 0;   // NoteOn: the channel's MIDI program; Signal: its value
 };
 
 struct SequencePlayer {

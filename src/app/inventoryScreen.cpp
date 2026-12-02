@@ -307,6 +307,26 @@ bool loadInventoryScreen(const std::string& dataFolder, int hero, const MenuFile
         if (f.picture == kTextFont)
             out.textFont = f;
     makeBackdrop(out);
+    // The life's lines from y 32 to 89, but not out of its frame's shape
+    const MenuPicture* frame = menuPicture(out.file, "BMP_LIFEBAR");
+    for (int k = 0; k < kLifeColumns; k++) {
+        out.lifeTop[k] = kLifeTop;
+        out.lifeBottom[k] = kLifeBottom;
+        const int x = int(kLifeX) - 440 + k;
+        if (!frame || x < 0 || x >= frame->usedWidth)
+            continue;
+        int top = -1, bottom = -1;
+        for (int y = 0; y < frame->usedHeight; y++)
+            if ((frame->rgba[size_t(y) * size_t(frame->width) + size_t(x)] >> 24) != 0) {
+                if (top < 0)
+                    top = y;
+                bottom = y;
+            }
+        if (top >= 0) {
+            out.lifeTop[k] = std::max(kLifeTop, 32.0f + float(top));
+            out.lifeBottom[k] = std::min(kLifeBottom, 32.0f + float(bottom + 1));
+        }
+    }
     out.loaded = true;
     return true;
 }
@@ -343,7 +363,7 @@ bool stepInventoryScreen(InventoryScreen& s, float milliseconds)
     if (s.messageMilliseconds > 0 && (s.messageMilliseconds -= milliseconds) <= 0)
         s.message.clear();
     s.clock += milliseconds;
-    for (; s.clock >= 1000.0f / 30.0f; s.clock -= 1000.0f / 30.0f) {
+    for (; s.clock >= 1000.0f / 60.0f; s.clock -= 1000.0f / 60.0f) {
         // The rows of the menu (or of the actions): the chosen one at 8
         const bool onActions = s.step == InventoryStep::Actions;
         for (int k = 0; k < 8; k++) {
@@ -381,9 +401,11 @@ std::vector<OverlayRect> inventoryRects(const InventoryScreen& s)
         return out;
     const MenuFont* big = bigFont(s);
     const MenuFont& small = s.textFont;
-    // The life (FUN_004481c0): a column of light per pixel from x 443, lit as
-    // the beat goes by and fading behind it, in the colour of its state
-    // (0xD7BC23, 0x8000, 0x80FF, 0xFF: blue, green, orange, red)
+    // The life (FUN_004481c0): a line from y 32 to 89 (FUN_004a55d9, one
+    // pixel of the screen wide) per pixel from x 443, lit as the beat goes
+    // by and fading behind it: the colour of its state (0xD7BC23, 0x8000,
+    // 0x80FF, 0xFF: blue, green, orange, red) darkened by 256 - 4 x its
+    // distance, half see-through (mode 2)
     static const uint32_t kLifeColours[4] = { 0xD7BC23, 0x008000, 0x0080FF, 0x0000FF };
     const int state = lifeState(s.life);
     for (int k = 0; k < kLifeColumns; k++) {
@@ -392,10 +414,11 @@ std::vector<OverlayRect> inventoryRects(const InventoryScreen& s)
         const int light = std::min(0xFF, 0x100 - 4 * (s.beat - k));
         if (light <= 0)
             continue;
-        // Added as light over the grid (the game's mode 2): its colour, as
-        // see-through as it is dark
-        const uint32_t colour = gameColour(kLifeColours[state], 1) & 0x00FFFFFFu;
-        addBox(out, s, kLifeX + float(k), kLifeTop, 1, kLifeBottom - kLifeTop, colour | uint32_t(light * 3 / 4) << 24);
+        const uint32_t colour = gameColour(kLifeColours[state], float(light) / 255.0f) & 0x00FFFFFFu;
+        if (s.lifeBottom[k] <= s.lifeTop[k])
+            continue;
+        addBox(out, s, kLifeX + float(k), s.lifeTop[k], 1, s.lifeBottom[k] - s.lifeTop[k], colour | 0x80000000u);
+        out.back().hairline = true;
     }
     // The portrait over it, and the life's state over the frame
     addPicture(out, s, s.hero == 1 ? "BMP_ALINE" : "BMP_CARNBY", 516, 2);
@@ -403,6 +426,27 @@ std::vector<OverlayRect> inventoryRects(const InventoryScreen& s)
 
     if (!big)
         return out;
+    // Saving with the charm (FUN_0044202b): the title at 0x1A0, 0xA0 in red
+    // (0xBD), the rows from 0x3C, 0x14 a line apart (0x808080; the chosen one
+    // white), the lines at 0x20, 0x14C and 0x20, 0x1A0 (0xB4A8A8)
+    if (s.step == InventoryStep::Save) {
+        const InventorySavePage& page = s.save;
+        addText(out, s, *big, page.title, 0x1A0, 0xA0, gameColour(0x0000BD, 1));
+        float y = 0x14;
+        for (size_t k = 0; k < page.rows.size(); k++) {
+            addText(out, s, small, page.rows[k], 0x3C, y,
+                    gameColour(int(k) == page.chosen ? 0xFFFFFF : 0x808080, 1));
+            y += float(small.height);
+        }
+        for (int k = 0; k < 2; k++) {
+            float lineY = k == 0 ? float(0x14C) : float(0x1A0);
+            for (const std::string& line : wrapLines(small, page.lines[k], 0x240)) {
+                addText(out, s, small, line, 0x20, lineY, gameColour(0xB4A8A8, 1));
+                lineY += float(small.height) + 2;
+            }
+        }
+        return out;
+    }
     // The menu, or the part's name and the actions of its items
     if (s.step == InventoryStep::Menu) {
         for (int k = 0; k < kInventoryParts; k++)

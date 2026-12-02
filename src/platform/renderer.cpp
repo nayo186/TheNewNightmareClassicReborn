@@ -94,6 +94,8 @@ bgfx::UniformHandle s_samplers[PictureKinds] = { BGFX_INVALID_HANDLE, BGFX_INVAL
 bgfx::UniformHandle s_lightUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_spotPlaceUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_spotAimUniform = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_pointPlaceUniform = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_pointColourUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_cameraUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_frameUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_highlightUniform = BGFX_INVALID_HANDLE;
@@ -138,15 +140,22 @@ bgfx::TextureHandle s_glowTexture = BGFX_INVALID_HANDLE;
 std::vector<OverlayRect> s_glowRects;
 std::vector<GlowQuad> s_glowQuads;
 float s_bandHeight = 0;  // the cinema bands
+float s_shake[2] = {};   // the scene shaken, in pixels of the picture
+float s_fadeBlack = 0, s_fadeWhite = 0;
+bgfx::UniformHandle s_shakeUniform = BGFX_INVALID_HANDLE;
 // The models' light and the shadows
 float s_ambient[4] = { 0.16f, 0.16f, 0.16f, 0 };
 bgfx::UniformHandle s_ambientUniform = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_lookUniform = BGFX_INVALID_HANDLE;
 std::vector<float> s_shadowTriangles;
 float s_shadowDarkness = 0;
 
 // Light everywhere, and the flashlight (shaders/flashlight.sh)
 float s_lightEverywhere = 1.0f;
 float s_spotPlace[4] = {}, s_spotAim[4] = { 0, 1, 0, 625 };
+// The lights of type 2 over the scene: xyz place, w reach squared; rgb colour, w 1 if on
+float s_pointPlace[kMaxSceneLights][4] = {}, s_pointColour[kMaxSceneLights][4] = {};
+bool s_pointLightsOn = false;
 
 // The views: the image of the beam (the scene's mesh lit, with its own
 // depth), blurred across and down; the picture lit by it; then the models,
@@ -303,10 +312,11 @@ void drawRects(const std::vector<OverlayRect>& rects, bool textured, bgfx::Textu
         auto corner = [&](float x, float y, float u, float v) {
             return OverlayVertex{ -sx + 2.0f * sx * x / 640.0f, sy - 2.0f * sy * y / 480.0f, 0, u, v, r.colour };
         };
+        const float width = r.hairline && s_width > 0 ? 640.0f / (sx * float(s_width)) : r.width;
         const OverlayVertex a = corner(r.x, r.y, r.u0, r.v0);
-        OverlayVertex b = corner(r.x + r.width, r.y, r.u1, r.v0);
+        OverlayVertex b = corner(r.x + width, r.y, r.u1, r.v0);
         const OverlayVertex c = corner(r.x, r.y + r.height, r.u0, r.v1);
-        OverlayVertex d = corner(r.x + r.width, r.y + r.height, r.u1, r.v1);
+        OverlayVertex d = corner(r.x + width, r.y + r.height, r.u1, r.v1);
         if (r.colourRight != 0)
             b.colour = d.colour = r.colourRight;
         points.insert(points.end(), { a, b, c, c, b, d });
@@ -326,7 +336,7 @@ void drawOverlay(bool textured, bool underGlows, float sx, float sy)
 {
     std::vector<OverlayRect> rects;
     for (const OverlayRect& r : s_overlayRects)
-        if (r.underGlows == underGlows)
+        if (r.underGlows == underGlows && !r.added)
             rects.push_back(r);
     if (!rects.empty())
         drawRects(rects, textured, s_overlayTexture, BGFX_STATE_BLEND_ALPHA, sx, sy);
@@ -425,10 +435,14 @@ bool initRenderer(RendererChoice choice, int width, int height)
     s_lightUniform = bgfx::createUniform("u_light", bgfx::UniformType::Vec4);
     s_spotPlaceUniform = bgfx::createUniform("u_spotPlace", bgfx::UniformType::Vec4);
     s_spotAimUniform = bgfx::createUniform("u_spotAim", bgfx::UniformType::Vec4);
+    s_pointPlaceUniform = bgfx::createUniform("u_pointPlace", bgfx::UniformType::Vec4, uint16_t(kMaxSceneLights));
+    s_pointColourUniform = bgfx::createUniform("u_pointColour", bgfx::UniformType::Vec4, uint16_t(kMaxSceneLights));
     s_cameraUniform = bgfx::createUniform("u_camera", bgfx::UniformType::Vec4);
+    s_shakeUniform = bgfx::createUniform("u_shake", bgfx::UniformType::Vec4);
     s_frameUniform = bgfx::createUniform("u_frame", bgfx::UniformType::Vec4);
     s_highlightUniform = bgfx::createUniform("u_highlight", bgfx::UniformType::Vec4);
     s_ambientUniform = bgfx::createUniform("u_ambient", bgfx::UniformType::Vec4);
+    s_lookUniform = bgfx::createUniform("u_look", bgfx::UniformType::Vec4);
 
     s_beamProgram = loadShaderProgram("beam");
     s_blurProgram = loadShaderProgram("blur");
@@ -463,11 +477,15 @@ void shutdownRenderer()
         destroyHandle(sampler);
     destroyHandle(s_lightUniform);
     destroyHandle(s_spotPlaceUniform);
+    destroyHandle(s_pointPlaceUniform);
+    destroyHandle(s_pointColourUniform);
     destroyHandle(s_spotAimUniform);
     destroyHandle(s_cameraUniform);
+    destroyHandle(s_shakeUniform);
     destroyHandle(s_frameUniform);
     destroyHandle(s_highlightUniform);
     destroyHandle(s_ambientUniform);
+    destroyHandle(s_lookUniform);
 
     destroyHandle(s_beamProgram);
     destroyHandle(s_blurProgram);
@@ -526,6 +544,21 @@ void setFlashlight(bool on, const float place[3], const float aim[3], float reac
     }
     s_spotPlace[3] = on ? 1.0f : 0.0f;
     s_spotAim[3] = reach;
+}
+
+void setSceneLights(const std::vector<SceneLight>& lights)
+{
+    s_pointLightsOn = false;
+    for (size_t k = 0; k < kMaxSceneLights; k++) {
+        const bool on = k < lights.size() && lights[k].reach > 0.0f;
+        for (int i = 0; i < 3; i++) {
+            s_pointPlace[k][i] = on ? lights[k].place[i] : 0.0f;
+            s_pointColour[k][i] = on ? lights[k].colour[i] : 0.0f;
+        }
+        s_pointPlace[k][3] = on ? lights[k].reach * lights[k].reach : 1.0f;
+        s_pointColour[k][3] = on ? 1.0f : 0.0f;
+        s_pointLightsOn = s_pointLightsOn || on;
+    }
 }
 
 void setCameraFocal(float focal)
@@ -590,6 +623,18 @@ void setShadows(const std::vector<float>& triangles, float darkness)
 void setCinemaBands(float height)
 {
     s_bandHeight = height;
+}
+
+void setSceneShake(float x, float y)
+{
+    s_shake[0] = x;
+    s_shake[1] = y;
+}
+
+void setSceneFade(float black, float white)
+{
+    s_fadeBlack = std::clamp(black, 0.0f, 1.0f);
+    s_fadeWhite = std::clamp(white, 0.0f, 1.0f);
 }
 
 void setGlowQuads(const std::vector<GlowQuad>& quads)
@@ -680,6 +725,12 @@ void drawFrame(int windowWidth, int windowHeight)
                               s_picture.height > 0 ? s_focal / (0.5f * float(s_picture.height)) * sy : 0.0f,
                               kFar / (kFar - kNear), -kNear * kFar / (kFar - kNear) };
     const float highlight[4] = { s_highlight ? 1.0f : 0.0f, 0, 0, 0 };
+    // The scene shaken: in clip space for the shaders, in the window for the
+    // foreground's look-up of the picture
+    const float shakeX = 2.0f * sx * s_shake[0] / 640.0f, shakeY = -2.0f * sy * s_shake[1] / 480.0f;
+    const float shake[4] = { shakeX, shakeY, 0, 0 }, noShake[4] = {};
+    const float shakenFrame[4] = { left + pictureWidth * s_shake[0] / 640.0f, top + pictureHeight * s_shake[1] / 480.0f,
+                                   pictureWidth, pictureHeight };
 
     // The image of the flashlight's beam (ours): the scene's mesh lit at each
     // of its points (the nearest one at each pixel; the objects of the
@@ -688,7 +739,7 @@ void drawFrame(int windowWidth, int windowHeight)
     // foreground's pieces
     bgfx::TextureHandle beam = s_blackTexture;
     bgfx::TransientVertexBuffer meshPoints;
-    if (s_spotPlace[3] > 0.0f && s_focal > 0.0f && s_picture.ready() && bgfx::isValid(s_maskTexture)
+    if ((s_spotPlace[3] > 0.0f || s_pointLightsOn) && s_focal > 0.0f && s_picture.ready() && bgfx::isValid(s_maskTexture)
         && bgfx::isValid(s_beamA) && bgfx::isValid(s_beamB)
         && copyPoints(s_foregroundPoints, s_textureLayout, meshPoints)) {
         bgfx::setViewFrameBuffer(kBeamView, s_beamA);
@@ -702,9 +753,12 @@ void drawFrame(int windowWidth, int windowHeight)
                 continue;
             bgfx::setTexture(2, s_maskSampler, s_maskTexture);
             bgfx::setUniform(s_cameraUniform, wholeCamera);
+            bgfx::setUniform(s_shakeUniform, noShake);
             bgfx::setUniform(s_lightUniform, light);
             bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
             bgfx::setUniform(s_spotAimUniform, s_spotAim);
+            bgfx::setUniform(s_pointPlaceUniform, s_pointPlace, uint16_t(kMaxSceneLights));
+            bgfx::setUniform(s_pointColourUniform, s_pointColour, uint16_t(kMaxSceneLights));
             bgfx::setUniform(s_highlightUniform, part == 0 ? roomEverywhere : objectsOnly);
             bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
             bgfx::submit(kBeamView, s_beamProgram);
@@ -718,8 +772,8 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::TransientVertexBuffer buffer;
         bgfx::allocTransientVertexBuffer(&buffer, 6, s_textureLayout);
         PictureVertex* v = reinterpret_cast<PictureVertex*>(buffer.data);
-        const PictureVertex topLeft = { -sx, sy, 0, 0, 0 }, topRight = { sx, sy, 0, 1, 0 };
-        const PictureVertex bottomLeft = { -sx, -sy, 0, 0, 1 }, bottomRight = { sx, -sy, 0, 1, 1 };
+        const PictureVertex topLeft = { -sx + shakeX, sy + shakeY, 0, 0, 0 }, topRight = { sx + shakeX, sy + shakeY, 0, 1, 0 };
+        const PictureVertex bottomLeft = { -sx + shakeX, -sy + shakeY, 0, 0, 1 }, bottomRight = { sx + shakeX, -sy + shakeY, 0, 1, 1 };
         v[0] = topLeft; v[1] = topRight; v[2] = bottomLeft;
         v[3] = bottomLeft; v[4] = topRight; v[5] = bottomRight;
         bgfx::setVertexBuffer(0, &buffer);
@@ -736,8 +790,8 @@ void drawFrame(int windowWidth, int windowHeight)
         std::vector<OverlayVertex> points;
         const uint32_t colour = uint32_t(std::clamp(s_shadowDarkness, 0.0f, 1.0f) * 255.0f) << 24;
         for (size_t k = 0; k + 1 < s_shadowTriangles.size(); k += 2)
-            points.push_back({ -sx + 2.0f * sx * s_shadowTriangles[k] / 640.0f, sy - 2.0f * sy * s_shadowTriangles[k + 1] / 480.0f,
-                               0, 0, 0, colour });
+            points.push_back({ -sx + shakeX + 2.0f * sx * s_shadowTriangles[k] / 640.0f,
+                               sy + shakeY - 2.0f * sy * s_shadowTriangles[k + 1] / 480.0f, 0, 0, 0, colour });
         bgfx::TransientVertexBuffer buffer;
         if (copyPoints(points, s_overlayLayout, buffer)) {
             bgfx::setVertexBuffer(0, &buffer);
@@ -757,14 +811,33 @@ void drawFrame(int windowWidth, int windowHeight)
             const bool textured = part.texture >= 0 && size_t(part.texture) < s_modelTextures.size();
             bgfx::setTexture(0, s_modelSampler, textured ? s_modelTextures[size_t(part.texture)] : s_greyTexture);
             bgfx::setUniform(s_cameraUniform, camera);
+            bgfx::setUniform(s_shakeUniform, shake);
             bgfx::setUniform(s_lightUniform, light);
             bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
             bgfx::setUniform(s_spotAimUniform, s_spotAim);
             // A glow: w of the ambient says so to the shader
             const float ambient[4] = { s_ambient[0], s_ambient[1], s_ambient[2], part.glow ? 1.0f : 0.0f };
             bgfx::setUniform(s_ambientUniform, ambient);
-            bgfx::setState(part.glow ? BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD | BGFX_STATE_DEPTH_TEST_LESS
-                                     : BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+            // Flat and how opaque (the game's alphas of its ways of blending)
+            static const float kAlphas[4] = { 0x7F / 255.0f, 1.0f, 1.0f, 0x3F / 255.0f };
+            const float look[4] = { part.flat ? 1.0f : 0.0f, part.blend >= 0 && part.blend < 4 ? kAlphas[part.blend] : 1.0f,
+                                    0, 0 };
+            bgfx::setUniform(s_lookUniform, look);
+            uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
+            if (part.glow)
+                state = BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD | BGFX_STATE_DEPTH_TEST_LESS;
+            else if (part.blend >= 0) {
+                // No depth written (glDepthMask 0), and the game's pair of
+                // factors (its table: 0x302/0x302, 1/1, 0/0x301, 0x302/1)
+                static const uint64_t kBlends[4] = {
+                    BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_SRC_ALPHA),
+                    BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE),
+                    BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_INV_SRC_COLOR),
+                    BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE),
+                };
+                state = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LESS | kBlends[std::clamp(part.blend, 0, 3)];
+            }
+            bgfx::setState(state);
             bgfx::submit(kModelView, s_modelProgram);
         }
     }
@@ -778,10 +851,11 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::setTexture(2, s_maskSampler, s_maskTexture);
         bgfx::setTexture(3, s_beamSampler, beam);
         bgfx::setUniform(s_cameraUniform, camera);
+        bgfx::setUniform(s_shakeUniform, shake);
         bgfx::setUniform(s_lightUniform, light);
         bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
         bgfx::setUniform(s_spotAimUniform, s_spotAim);
-        bgfx::setUniform(s_frameUniform, frame);
+        bgfx::setUniform(s_frameUniform, shakenFrame);
         bgfx::setUniform(s_highlightUniform, highlight);
         // Its depth too: the particles behind it are hidden
         bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
@@ -794,31 +868,57 @@ void drawFrame(int windowWidth, int windowHeight)
         drawOverlay(true, true, sx, sy);
     }
 
-    // The glows, added as light: the particles, then the flare
-    if (!s_glowQuads.empty() && bgfx::isValid(s_glowTexture)) {
+    // The glows: the particles (each its way of blending, in their order),
+    // then the flare
+    for (size_t first = 0; first < s_glowQuads.size() && bgfx::isValid(s_glowTexture);) {
+        const int blend = std::clamp(s_glowQuads[first].blend, 0, 3);
+        size_t end = first;
+        while (end < s_glowQuads.size() && std::clamp(s_glowQuads[end].blend, 0, 3) == blend)
+            end++;
         std::vector<OverlayVertex> points;
-        points.reserve(s_glowQuads.size() * 6);
-        for (const GlowQuad& q : s_glowQuads) {
+        points.reserve((end - first) * 6);
+        for (size_t n = first; n < end; n++) {
+            const GlowQuad& q = s_glowQuads[n];
             // The depth as cameraToClip gives it (kept short of the far plane)
             const float z = q.depth > 0.0f
                                 ? std::clamp(kFar / (kFar - kNear) - kNear * kFar / ((kFar - kNear) * q.depth), 0.0f, 0.99999f)
                                 : 0.0f;
             OverlayVertex c[4];
             for (int k = 0; k < 4; k++)
-                c[k] = OverlayVertex{ -sx + 2.0f * sx * q.x[k] / 640.0f, sy - 2.0f * sy * q.y[k] / 480.0f, z, q.u[k], q.v[k],
-                                      q.colour };
+                c[k] = OverlayVertex{ -sx + shakeX + 2.0f * sx * q.x[k] / 640.0f, sy + shakeY - 2.0f * sy * q.y[k] / 480.0f, z,
+                                      q.u[k], q.v[k], q.colour };
             points.insert(points.end(), { c[0], c[1], c[2], c[2], c[1], c[3] });
         }
+        first = end;
+        static const uint64_t kBlends[4] = {
+            BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_SRC_ALPHA),
+            BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE),
+            BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_INV_SRC_COLOR),
+            BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE),
+        };
         bgfx::TransientVertexBuffer buffer;
         if (copyPoints(points, s_overlayLayout, buffer)) {
             bgfx::setVertexBuffer(0, &buffer);
             bgfx::setTexture(0, s_overlaySampler, s_glowTexture);
-            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD | BGFX_STATE_DEPTH_TEST_LEQUAL);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | kBlends[blend] | BGFX_STATE_DEPTH_TEST_LEQUAL);
             bgfx::submit(kModelView, s_overlayProgram);
         }
     }
     if (!s_glowRects.empty())
         drawRects(s_glowRects, true, s_glowTexture, BGFX_STATE_BLEND_ADD, sx, sy);
+
+    // The fade of the scene (FUN_004231a5): darkened (blend SRC_ALPHA,
+    // SRC_ALPHA with black: the same as black over it) or white added
+    if (s_fadeBlack > 0.0f) {
+        const uint32_t alpha = uint32_t(s_fadeBlack * 255.0f + 0.5f) << 24;
+        const std::vector<OverlayRect> fade = { { 0, 0, 640, 480, 0, 0, 1, 1, alpha, false } };
+        drawRects(fade, false, s_whiteTexture, BGFX_STATE_BLEND_ALPHA, sx, sy);
+    }
+    if (s_fadeWhite > 0.0f) {
+        const uint32_t grey = uint32_t(s_fadeWhite * 255.0f + 0.5f);
+        const std::vector<OverlayRect> fade = { { 0, 0, 640, 480, 0, 0, 1, 1, 0xFF000000u | grey * 0x010101u, false } };
+        drawRects(fade, false, s_whiteTexture, BGFX_STATE_BLEND_ADD, sx, sy);
+    }
 
     // The cinema bands, over the scene and its glows
     if (s_bandHeight > 0.0f) {
@@ -835,6 +935,12 @@ void drawFrame(int windowWidth, int windowHeight)
     if (!s_overlayRects.empty()) {
         drawOverlay(false, false, sx, sy);
         drawOverlay(true, false, sx, sy);
+        std::vector<OverlayRect> added;
+        for (const OverlayRect& r : s_overlayRects)
+            if (r.added)
+                added.push_back(r);
+        if (!added.empty())
+            drawRects(added, false, s_whiteTexture, BGFX_STATE_BLEND_ADD, sx, sy);
     }
     bgfx::frame();
 }

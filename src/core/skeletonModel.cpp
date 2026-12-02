@@ -422,17 +422,23 @@ void sampleBonePose(const SkeletonModel& model, size_t animation, float time, co
             sampleKeys(track.scales, at, false, scale[track.bone].data());
         }
     };
-    // A group's own moment: the animation's, over and over in its length
-    auto groupTime = [&](uint32_t length) { return length > 0 ? std::fmod(time, float(length)) : time; };
+    // A group's own moment: the animation's, over and over in its length if
+    // it loops (flag 0x01), else once and then held at its end (the
+    // revolver's recoil: 462 ms of a shot of 1947)
+    auto groupTime = [&](uint32_t length, uint32_t flags) {
+        if (length == 0)
+            return time;
+        return (flags & 1) != 0 ? std::fmod(time, float(length)) : std::min(time, float(length));
+    };
     if (animation < model.animations.size()) {
         const ModelAnimation& a = model.animations[animation];
         sampleTracks(a.tracks, time);
         for (const AnimationGroup& group : a.clocked)
-            sampleTracks(group.tracks, groupTime(group.length));
+            sampleTracks(group.tracks, groupTime(group.length, group.flags));
         // Mixes: per bone, the sum of every source's value by its weight
         // (a source without keys gives the rest place, no turn and scale 1)
         for (const AnimationMix& mix : a.mixes) {
-            const float at = groupTime(mix.length);
+            const float at = groupTime(mix.length, mix.flags);
             const size_t count = mix.sources.empty() ? 0 : mix.sources[0].tracks.size();
             for (size_t k = 0; k < count; k++) {
                 const uint32_t bone = model.tracks[mix.sources[0].tracks[k]].bone;

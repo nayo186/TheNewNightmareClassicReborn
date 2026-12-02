@@ -46,6 +46,9 @@ bool voicePlaying(int voice);
 void setVoiceVolume(int voice, float volume, float pan);
 void stopVoice(int voice);
 void stopAllVoices();
+// Holds every voice where it is (silent, the video's sound goes on), or lets
+// them go on from there (the game during its videos: FUN_0049972e)
+void pauseVoices(bool paused);
 
 // The player's volume of a group of sounds (0..1, the game's options; the
 // output stays at full volume)

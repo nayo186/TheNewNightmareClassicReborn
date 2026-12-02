@@ -15,6 +15,6 @@ void main()
 {
     vec4 dark = texture2D(s_dark, v_texcoord0);
     vec4 lit = texture2D(s_lit, v_texcoord0);
-    float beam = texture2D(s_beam, v_texcoord0).r;
+    vec3 beam = texture2D(s_beam, v_texcoord0).rgb;
     gl_FragColor = litColour(dark, lit, u_light.w, beam);
 }

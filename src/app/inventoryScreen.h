@@ -17,8 +17,25 @@
 #include "renderer.h"
 
 // The steps of the screen: its menu, choosing an item of a part, choosing
-// what to do with it, and looking at it close (FUN_00444ce5's screens)
-enum class InventoryStep { Menu, Items, Actions, Examine };
+// what to do with it, looking at it close (FUN_00444ce5's screens) and
+// saving with the charm (FUN_0044202b)
+enum class InventoryStep { Menu, Items, Actions, Examine, Save };
+
+// Saving with the charm (the item 0x7E used, FUN_004470b1 -> FUN_0044202b:
+// a page of the inventory; what it does is the game's saving box,
+// FUN_0049eff7): the title "Save game" at the right in red, the rows (the
+// games saved, then "-- FREE --" ones; or No and Yes) at the top left and two
+// lines of message at the bottom
+struct InventorySavePage {
+    enum class Stage { Slots, Overwrite, Saved } stage = Stage::Slots;
+    std::string title;
+    std::vector<std::string> rows;
+    int chosen = 0;
+    std::string lines[2];
+    std::vector<int> slots;  // the save slot of each row of the slots
+    int saved = 0;           // how many of the rows are games saved
+    int slot = -1;           // asked to overwrite
+};
 
 // The parts of its menu, in order (0x100, 0x101, 0x102, 0x104)
 enum InventoryPart { kPartWeapons, kPartObjects, kPartNotebook, kPartDocuments, kInventoryParts };
@@ -65,6 +82,7 @@ struct InventoryScreen {
     std::string description;  // of the item looked at
     std::string message;      // "This object cannot be used here." for a while
     float messageMilliseconds = 0;
+    InventorySavePage save;
 
     // What moves: each menu row's slide to the left (8 chosen, a pixel of
     // 2 less a frame after, FUN_00442974), the light of the chosen label,
@@ -73,6 +91,10 @@ struct InventoryScreen {
     int labelLight = 0xFF, labelStep = -8;
     int beat = 0;
     float clock = 0;
+    // Where the life's frame (BMP_LIFEBAR at 440, 32) has something in each
+    // column of the life's lines (its top and bottom rows; ours: the lines
+    // stay inside its rounded corners)
+    float lifeTop[0x9D] = {}, lifeBottom[0x9D] = {};
 };
 
 // Reads the hero's inventory file (0 Carnby: invent2, 1 Aline: invent1) and
@@ -88,7 +110,8 @@ std::string inventoryActionName(const InventoryScreen& screen, int action);
 // objects Use, Examine, Combine, Split; documents Consult, Examine
 std::vector<int> inventoryActions(const InventoryScreen& screen, int part, int item);
 
-// Frames of 30 a second: the slides, the light, the beat. Returns true when
+// Frames of 60 a second (the beat measured in the game: 2 columns a frame,
+// a heart every 2.6 s): the slides, the light, the beat. Returns true when
 // the beat starts again (the game plays its heart: slot 6 of the bank)
 bool stepInventoryScreen(InventoryScreen& screen, float milliseconds);
 

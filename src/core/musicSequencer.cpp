@@ -154,9 +154,12 @@ void stepSequence(SequencePlayer& p, std::vector<MusicEvent>& out)
                 }
                 break;
             }
-            case 0x67:
+            case 0x67:  // a signal for the game: number and value (FUN_00499d8e)
+                out.push_back({ MusicEvent::Signal, channel, byte(2), byte(3) });
+                next = e + 4;
+                break;
             case 0x69:
-                next = e + 4;  // two more bytes (0x67: FUN_00499d8e, not done)
+                next = e + 4;  // two more bytes
                 break;
             default:
                 break;

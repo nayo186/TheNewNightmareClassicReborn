@@ -1,7 +1,12 @@
 #include "saveGame.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+
 #include <sstream>
 
+#include "dataFile.h"
 #include "userData.h"
 
 namespace {
@@ -43,6 +48,12 @@ bool writeSaveGame(const std::string& name, const SaveGame& g)
 {
     std::ostringstream out;
     out << kMagic << ' ' << kVersion << '\n';
+    out << "label " << g.label << '\n';
+    for (const std::string& file : g.musicFiles)
+        out << "musicfile " << file << '\n';
+    for (const SavedMusicChannel& c : g.musicChannels)
+        out << "musicchannel " << c.channel << ' ' << c.left << ' ' << c.right << ' ' << c.section << ' ' << c.repeats
+            << ' ' << c.sequence << '\n';
     out << "hero " << g.hero << '\n' << "level " << g.level << '\n' << "camera " << g.camera << '\n';
     out << "place " << g.place[0] << ' ' << g.place[1] << ' ' << g.place[2] << '\n' << "heading " << g.heading << '\n';
     out << "flashlight " << (g.flashlightOn ? 1 : 0) << '\n';
@@ -81,7 +92,19 @@ bool readSaveGame(const std::string& name, SaveGame& out)
     GameState& s = out.state;
     std::string key;
     while (in >> key) {
-        if (key == "hero")
+        if (key == "musicfile") {
+            std::string file;
+            in >> file;
+            out.musicFiles.push_back(file);
+        } else if (key == "musicchannel") {
+            SavedMusicChannel c;
+            in >> c.channel >> c.left >> c.right >> c.section >> c.repeats >> c.sequence;
+            out.musicChannels.push_back(c);
+        } else if (key == "label") {
+            std::getline(in, out.label);
+            if (!out.label.empty() && out.label[0] == ' ')
+                out.label.erase(0, 1);
+        } else if (key == "hero")
             in >> out.hero;
         else if (key == "level")
             in >> out.level;
@@ -148,4 +171,35 @@ bool readSaveGame(const std::string& name, SaveGame& out)
         }
     }
     return true;
+}
+
+std::string saveSlotName(int slot)
+{
+    char name[16];
+    std::snprintf(name, sizeof(name), "save%02d", slot);
+    return name;
+}
+
+std::vector<std::string> readAmuletMessages(const std::string& dataFolder)
+{
+    std::vector<std::string> out;
+    std::vector<uint8_t> exe;
+    if (!readDataFile((std::filesystem::path(dataFolder) / "alone4.exe").string(), exe))
+        return out;
+    static const char kBefore[] = "Saved data\n\0quick\0";
+    const std::string before(kBefore, sizeof(kBefore) - 1);
+    const auto found = std::search(exe.begin(), exe.end(), before.begin(), before.end());
+    if (found == exe.end())
+        return out;
+    size_t at = size_t(found - exe.begin()) + before.size();
+    while (out.size() < 4 && at < exe.size()) {
+        while (at < exe.size() && exe[at] == 0)
+            at++;
+        size_t end = at;
+        while (end < exe.size() && exe[end] != 0 && end - at < 80)
+            end++;
+        out.emplace_back(exe.begin() + long(at), exe.begin() + long(end));
+        at = end;
+    }
+    return out;
 }

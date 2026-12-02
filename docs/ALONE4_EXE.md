@@ -270,3 +270,155 @@ Cada luz es un objeto con: tipo (+0x00), encendida (+0x08), posición (+0x0C), c
 | `0x41619A`, `0x4161ED` | Objeto de las balas: la textura `BALLES` del arma; dibuja desde x 32, 59 píxeles sobre el borde de abajo, una por bala (con valor 1, una barra con marcas de 200 píxeles). |
 | `0x43A655` | Paso del héroe: con la tecla de apuntar (`+0x92`) y sin escena, muestra la vida (tipo 10) y las balas. |
 | `0x41439B`, `0x414422`, `0x4144C3` | La barra de vida: tramo de color y velocidad por la vida (<26, <76, <100, 100) y un pulso que cruza 146×8 en x = ancho − 198, y = alto − 42. |
+
+## Escenas del juego, objetos animados y textos (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x465008` | Función 112 de los scripts: el héroe pasa al estado 3 (`0x435B5E`) y arranca la escena del archivo dado (`\cs\...`) con `0x44EAA9`, sin script al acabar. Las escenas de `cs\` tienen **el mismo formato** que las de `radio\` y usan las mismas órdenes (`0x4C5B68`). |
+| `0x42FF65`, `0x42FFB8` | Orden 17 de las escenas: el objeto N con modelo (lista `+0x48` del nivel, 0x9C bytes, de la lista `+0x3BC` del DRAM) hace la animación M (`0x468CA7`: `+0x48` = M, `+0x96` = 1); sigue mientras `+0x96`. La función 40 de los scripts hace lo mismo. |
+| `0x468EDE` | Paso de un objeto con modelo: si `+0x96`, `setModelAnimation(modelo, +0x48)` — **el número es un identificador de la tabla del modelo, no la posición de la animación** —; mientras no acaba, mueve el objeto con el desplazamiento de la animación girado como él; al acabar (una que no se repite) `+0x96` = 0 y se queda en su última pose. Eventos: 1 (golpe al héroe si está cerca, `0x435281`), `0xC9` (script numerado `0x7537`). Al crearse (`0x46850C`), con la marca `0x08` empieza con la animación `+0x1C`. |
+| `0x464F4C`, `0x46482C` | Funciones 110 y 92: poner y quitar el **subtítulo** (`+0x1DC0` del juego), un texto del nivel. Las órdenes 0, 1 y 2 de las escenas hacen lo mismo con un archivo de textos (`+0x1DBC`). |
+| `0x43D55B` | Dibuja el subtítulo: x = ancho/16, y = alto − 15 − 5 × alto de la letra, ancho − 2x; color `0x808080` en modo 3 y otra vez en modo 4 un píxel abajo a la derecha (sale blanco); una letra más cada fotograma. |
+| `0x43D661` | Función 154: el subtítulo, esperando a los botones dados; si se pulsan antes de acabar, salen todas las letras. |
+| `0x43CE5F` | **La caja de textos** (funciones 107, 108, 109): fuente de `+0x48` del menú `0x507908` con interlineado 1 (`0x43CC23`); color `0x62686A` modo 3; ancho 3/4 de la pantalla, centrado; arriba en alto − 45 − (2 × línea + 10); dos líneas a la vista; una letra por fotograma (el botón `0x40000000` las saca todas); con más líneas, una flecha (letra `0xA4`) parpadea en el centro y el botón de cerrar pasa de línea; las respuestas repartidas a lo ancho (ancho/(n+1)), la elegida `0x808080` con una luz detrás (`0x43D723`), las otras `0x404040`; con el quinto argumento, una franja oscura (`0x101112`, alfa `0x40`) desde 5 píxeles por encima hasta abajo. 107 con fundido, 109 sin él, 108 (pregunta) cierra con `0x40000000`. |
+| `0x44EBDB` | Paso del juego: también la **partida rápida con amuleto** (`DAT_00525BEF`): sin amuleto, "Se necesita un amuleto para guardar"; si no, gasta uno, guarda `quick` y pone el subtítulo "Guardo, quedan N amuletos" (textos del propio ejecutable de cada idioma). |
+
+## Pausa, relámpagos, guardar, coger objetos y su brillo (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x4598AD`, `0x45BD1F` | **La pausa** (Esc): pantallas 0 principal, 1 centrar la imagen, 4 Options, 8 ¿salir? (NO/YES), 9 Controller Setup; cambiar de pantalla cierra el panel y lo vuelve a abrir. La música se para (`0x499828`) salvo en la fila de su volumen. |
+| `0x45BAAC` | El marco: panel centrado desde y 64 que se abre 128 píxeles por fotograma hasta 576 de ancho, dos mitades en degradado `0x101010`/`0x141414` sumadas al juego y borde `0x404040`; el título del juego (texto 7 de `ingame2`) en y 30, `0x4A5A56`, letra a letra. |
+| `0x45B4ED` | Lista centrada ("PAUSE" en y 80, `0x806040`; filas a una línea − 2 píxeles; la elegida 255 − latido, que va de `0x40` a `0xFF` de 8 en 8; las demás `0x50` − 2 × fila); ayuda (texto 9) en y 360. Sonidos de `ingame2`: 3 moverse, 0 aceptar, 2 no se puede, 4 volver. |
+| `0x459F51` | Options: volúmenes (efectos, música, voces) con barras de 9 (`0x45AA13`), de 16 en 16, "Controller Setup", "Back". |
+| `0x45AC32` | Controller Setup: las 12 acciones a la izquierda (x 48) con sus teclas en verde (`0x408040`, x 368), "Restore Defaults" y "Back" centradas; nombres en el ejecutable de cada idioma justo antes de "%s,%s". |
+| `0x45997E` | Aceptar: Resume Game cierra; Quit Game → pregunta; Options → sus volúmenes. |
+| `0x44FD3F(N)` | El texto N − 1 de `menu\ingame2` (`0x46FE58` → `levelTextToLocale`). |
+| `0x499D8E`, `0x44B6DC` | **Avisos de la música**: el control `0x67` de una secuencia (número y valor) guarda un aviso; cada paso del juego arranca el script numerado 32000 + número con el valor. En el nivel 30 el trueno lanza el 32001, que hace el relámpago (función 174). |
+| `0x423059`, `0x4227DF` | El relámpago: una luz de tipo 2 en el origen del mundo, alcance 100 000, fuerza dada, que baja en línea recta durante su tiempo (100 ms). |
+| `0x49A1EA`, `0x49A195` | Al cargar el banco de sonidos de un nivel se sueltan las notas del anterior (tras los segundos de carga: el grito de la escalera del nivel 30 suena entero durante la carga del 31). |
+| `0x44EBDB` | Partida rápida: **F5** (`DAT_00525BEF`: tecla DirectInput `0x3F`) y **F8** (`0x42`); F5 solo cada 6 s, el mensaje dura 5 s; textos tras "quick" en el ejecutable. |
+| `0x4470B1`, `0x44202B` | Usar el talismán (`0x7E`): página de guardado del inventario (título en 0x1A0, 0xA0, rojo `0xBD`; 16 filas desde 0x3C, 0x14; mensajes en 0x20, 0x14C y 0x20, 0x1A0); textos del inventario con número + 0x14. |
+| `0x49EBB3`, `0x49EFF7` | El cuadro de guardado: lista de partidas y huecos libres ("-- FREE --"), "Overwrite this file ?" (No/Yes) si está ocupado, "Save completed. OK."; Esc cancela. Al guardar bien, el talismán pierde un uso (`0x44632B`); cada talismán cogido son 5 usos (`0x448833`). Nombre de cada partida: "Carnby"/"Aline" y el lugar (texto nivel + 0x44 del inventario, `0x441D09`) o "[Quicksave]". |
+| `0x457002`, `0x45767E` | **Coger un objeto**: su modelo (`\ITEM\IT3D_N`) en una escena propia, con luz gris `0x80` desde la cámara y ambiente `0x20`, se acerca y gira 2° por fotograma; "You take..." (texto 1 de su archivo, singular y plural separados por "\|") en la caja de textos; Usar completa el texto y luego cierra. |
+| `0x4155B8`, `0x422CDE`, `0x4157D5` | **BLINK**, el brillo de los objetos que se pueden coger: lo crea `0x46850C` para los objetos con la marca `0x10` (`0x100` la pone); textura "BLINK" del banco del nivel, 80 de tamaño (hasta 35 píxeles de medio lado), gira 5° por milisegundo y late en 1,6 s; con la marca `0x40` solo donde le da la linterna (`0x422E76`) y con esa fuerza, si no siempre a 128. |
+
+| `0x44E938` | Avisos de guardar (2) y cargar (3) a las partes del juego: al cargar vuelve a entrar en el nivel guardado (`changeLevel`) y cada parte restaura lo suyo (`0x44C431` el nivel, `0x46DB6A` la de `+0x1DC4`); la música vuelve desde el estado de la partida. El color de cada punto de un modelo se pasa a byte recortado a 255 (`0x426070`) y se mezcla con la textura con `GL_MODULATE` (sin duplicar). |
+
+## Las funciones y órdenes que faltaban (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x4231A5` (y el dibujo de la escena) | **Fundido de la escena** (`+0x7D1` activo, `+0x7D4` tiempo, `+0x7D8` duración, `+0x7DC`/`+0x7E0` de y a, `+0x7E4` modo): cada fotograma un rectángulo de toda la pantalla; modo 1 negro con alfa 255 − valor y mezcla `SRC_ALPHA, SRC_ALPHA` (oscurece según el valor), modo 0 blanco con alfa valor y `SRC_ALPHA, ONE` (suma). Al acabar se deja de dibujar. Tabla de mezclas en `0x5258B8` (`0x4891E0`). |
+| `0x419571` | Fundido que **para el juego** mientras dura (N/2 ms, de 0 a 255 en negro): función 16 y orden 42. |
+| `0x4227DF`, `0x497756`, `0x497672` | **Temblor**: `+0x800` ms con fuerza `+0x804`; cada fotograma la proyección se mueve al azar ± fuerza/2 (recortado a ±100 y ±40 píxeles). Función 177, orden 44. |
+| `0x43C89F`, `0x43C908` | **Bandas de cine** (`+0xA06` de la pantalla de textos): entran o salen 3 píxeles por fotograma hasta 40. Función 61, orden 11. La orden 12 y la función 157 (`0x417376`, `DAT_00505B3C`) solo rehacen la imagen. |
+| `0x437870`, `0x4379DA`, `0x438920` | **Escaleras y cornisas**: el héroe (estado `+0x344` = 1) va por la línea entre dos puntos marcados; con los botones de `+0x380` toca la animación `+0x378` y avanza lo que esta lo mueve, con `+0x384` la `+0x37C` y retrocede, si no la `+0x374`; su giro pasa del de un extremo al del otro. La función 78 lo saca (estado 2). |
+| `0x43838F`, `0x438759` | Animación pedida (`+0x3B8`) con dos marcas de `placeHero`: si sus movimientos lo colocan y lo giran. |
+| `0x438014`, `0x438147` | Girarse hacia un punto marcado (o de espaldas, `+0x3D4`) en N ms. |
+| `0x4346C0` | Al disparar: el mando vibra (`0x80`, 10 fotogramas) y arranca el script numerado `+0x334` (función 155). |
+| `0x453878` | Al morir un actor arranca su script `+0x2A8` (función 121). |
+| `0x451853` (comportamiento 5) | El actor anda (animación 2) hasta el punto marcado `+0x274` (`0x4539ED`, por el mapa de caminos `+0x3D0`); al llegar (`0x453A6F`, a menos de `+0x25E`) arranca el script `+0x278`, se va (orden 3) y pasa a 0. Funciones 82 y 115, orden 39. |
+| `0x452768` | Método `+0x1C` de los actores: su vida (`+0x252`). Función 81. |
+| `0x429510`, `0x429855` | **Personajes de las escenas** (lista `+0x3C0`, objeto de 0x2AC): estado `+0x23C`: 0 de pie (animación 1), 1 anda (2), 2 corre (3), 3 animación 4, 4 la animación `+0x60` una vez, 5 oculto, 6 sigue al héroe (anda hasta 200 cm de él, corre a más de 400). Órdenes 30–35 y 45, funciones 168 y 175. |
+| `0x44F99F` | Partículas de la lista `+0x3C8` (objeto de 0x18), encendidas y apagadas (funciones 130, 131; órdenes 21, 22). |
+| `0x438410`, `0x438520`, `0x438624` | El héroe con el modelo de un objeto (órdenes 49, 50): los dos se ven 2 s y luego solo el nuevo. |
+| `0x46DC93`, `0x46DCC1`, `0x46D4E3` | Guardar el arma de la mano, devolverla, coger otra (órdenes 46–48). |
+| `0x4497AC` | La mano izquierda (objeto del juego `+0x1DF0`): `+0x10` es el número de `lefthand\<héroe>\handN`. Función 202. |
+| `0x44D344`, `0x479D60` | **Fin de la partida** (función 17): el bucle del juego para y devuelve el código: 0 final (vídeo 1), 1 perdida (`\DOC\GAMEOVER`), 3 al título (también Quit Game de la pausa). |
+| `0x463767` | "Inserte el CD N" (función 41): espera el disco. |
+| `DAT_004C809C` | Marcas de prueba (valor inicial `0x11`): la pausa de desarrollo las cambia (bit 4 muestra HERO_POS, bit 3 munición infinita...); la función 186 pone el bit 0. |
+| `0x473A1A` | **Pantallas de puzle** (`int\MGnnn`, funciones 104 y 113): un bloque `DRAM` con sus propios scripts y una tabla de funciones de interfaz (clase de 0x24C, `0x46FA5F`); sin hacer. |
+| Tabla `0x4C5B68` | Las órdenes de las escenas: 14 sonido, 15 coger objeto y esperar el texto, 18/37/40 nada, 19 apagar cosa, 21/22 partículas, 30–35 y 45 personajes de las escenas, **36 el héroe a un punto marcado** (no la 37), 38/39/41/52/53 actores, 42 fundido que para, 43 relámpago, 44 temblor, 46–48 armas, 49/50 modelo de objeto. |
+
+## Los cerebros de los monstruos (2026-12-01)
+
+La fábrica `0x454B20` hace cada actor de una **clase según su tipo**; cada clase tiene su tabla de métodos con su cerebro (`+0x24`), cómo recibe un disparo (`+0x28`), su golpe propio al héroe (`+0x2C`) y sus animaciones de aparecer, irse y morir (`+0x60`, `+0x64`, `+0x68`). Todas preguntan lo mismo: ¿lo ve? (`0x452277`: más cerca que `+0x258`), ¿delante? (`0x45244E`), ¿cara a cara? (`0x4522D6`), ¿ataca ya otro? (`0x452504` con 2: solo uno a la vez), ¿línea libre? (`0x403249`), y van por el **mapa de caminos** (`+0x3D0`: `0x4539ED` busca el camino, `0x453A6F` lo sigue). `setModelAnimation` dice si la animación pedida acabó.
+
+| Tipo | Clase | Constructor, cerebro | Lo principal |
+|---|---|---|---|
+| 0 PHOTOSAURE | propia | `0x45CCD0`, `0x45CE8F` | (ya hecho antes) |
+| 1 HOWARD_TRANFORME_LASER | | `0x43D7B0`, `0x43D950` | como Howard, anda con `0x14`; muere con 7 |
+| 2 ARRACHEUR | | `0x42C010`, `0x42C206` | ve 30 m; golpes a 205–225 (7), 156–176 (6), <129 (8); cara a cara 148–168 agarra (9, golpe 180); aparece con `0xC`, se va con `0xE` |
+| 3 ARACHNOCIDE | | `0x42D0C0`, `0x42D25E` | cuelga del techo (`+0x24D` 0) hasta tener al héroe a 40 cm debajo, cae acelerando 500 cm/s²; si cae encima agarra (6, golpe 170); en el suelo anda (4) y golpea a <60 (`0xF`); disparada en el techo cae (`0xE`) |
+| 4 OPHTALMICIDE | | `0x457AE0`, `0x457CE5` | ve 50 m; salto a 390–410 (`0xAC`/`0xAD`), mordisco a 100–120 (`0xAB`), ladra <65; cara a cara 100–150 agarra (`0x5A`, golpe 125); aparece con 2, se va con 4, muere con `0xA1` |
+| 5 PHOCOMELE | | `0x45BF40`, `0x45C047` | espera (1) y golpea (4) |
+| 6, 11, 14 TYNDALOS, ROTWEILER(\_ZOMBIE) | | `0x461140`, `0x46137F` | corre (`0x29`); salto 100–120 (`0xB7`), mordisco 50–100 (`0x52`), <50 (`0xB2`); cara a cara 160–182 agarra (`0x5B`, 67); herido de muerte huye y muere (`0xAC`); muere con `0xA3`/`0xAF` |
+| 7 HOWARD_TRANFORME | | `0x43AD20`, `0x43AE5D` | golpe lejano 280–300 (`0xD`), cercano <140 (9, luego `0xC`); dos heridas seguidas: `0xE` |
+| 8 RATLUX | | `0x460670`, `0x460812` | corre (6), muerde a 45–65 (3) y huye a un punto del mapa; aparece con 7/8, se va con 9 |
+| 9 ALAN_TRANSFORME | | `0x42AE40`, `0x42AFCD` | anda (4); cara a cara <120 golpea (5), <140 agarra (8); sin vida cae y se levanta (`0xD`, `0xE`, `0xF`) |
+| 10, 15 HYBRIDE(\_2) | | `0x43F710`, `0x43F8CF` | anda con 2 o 27 (al azar); gira en el sitio (`0x1E`); golpea a <70 (10), agarra a 70–100 (6, golpe 13); heridas por delante/detrás `0x11`–`0x14`, dobles `0xB`/`0x19`/`0xC`/`0x1A` |
+| 12 OBED_TRANSFORME | | `0x455EE0`, `0x456014` | anda con 2 y 3; golpea a <200 (4); las balas no le hacen daño |
+| 13 TRICERAPTOR | | `0x467290`, `0x4673CE` | golpea a <100 (3); dos impactos: carga (8); herido cargando: aturdido (6, 7) |
+
+Disparos (`+0x28`): la tabla de `NpcCarac.csv` da por arma la distancia del "golpe grande" (`0x507B72` + arma × 4); muchas clases pasan a 8 dentro de ella y a 7 fuera; algunas (ARRACHEUR, OPHTALMICIDE) fuera solo pierden vida. `+0x27D`: mientras está puesto, los disparos no le hacen nada.
+
+## La pantalla de puzle (`0x473A1A`, clase de 0x24C) (2026-12-01)
+
+`0x46FEF9` carga el bloque del archivo `int\MGnnn`: una cabecera con 11 listas (números en `+0x0`, `+0x2`, `+0x4`, `+0x6`, `+0x8`, `+0xA`, `+0xE`, `+0x10`, `+0x12`, `+0x18`, `+0x1C`; sus registros en `+0x20`…`+0x5C`, de 0x1C, 0x20, 0x20, 0x3C, 0x20, 0x4C, 0x20, 0x20, 0x28, 0x2C y 0x20 bytes) y una máquina de scripts propia (`+0x240`, `0x471E2E`). `0x4713F3` lanza los scripts de los botones según los bits pulsados (dos palabras); `0x47149E` los de 8 temporizadores; `0x471722` con 0, 1, 2 entra, sale y dibuja. El valor dado por el nivel va a `+0x230` y vuelve como resultado (`0x471831`; el segundo `+0x234`, función 125); `+0x238` dice que ha terminado. Sin hacer.
+
+## Empezar partida, la vida del inventario y las balas (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x47F8B9`, `0x47FC4B` | Al aceptar personaje: suenan los huecos 2 y 3 de `select2` (`aitd4` y `5204_a`), la imagen del otro pasa a ser el resto de la escena del elegido (`0x46E0BF`: Carnby → la imagen de Aline cambia a `BMP_CARNBY2`; Aline → la de Carnby a `BMP_ALINE2`), se ocultan la ficha y el texto, y `DAT_00509508` = 0x80 fotogramas (a 60 por segundo, medido en una grabación) antes del vídeo; los 16 primeros, un destello blanco sumado a toda la pantalla de 16 × (cuenta − 0x70). |
+| `0x44D29F` → `0x43CC23` | Al empezar una partida (nueva o cargada; no en los cambios de nivel, que llaman con 0): pantalla negra con el texto 0x28 de `ingame2` ("LOADING...") en 25, 420, gris `0x808080`, que se queda mientras carga el nivel. |
+| `0x4481C0` | La vida: cada columna es una **línea** (`0x4A55D9`, de un píxel de pantalla: a alta resolución quedan rayas con huecos) del color del estado oscurecido por la luz, en modo 2; `DAT_00507858` avanza 2, 3 o 4 por fotograma de **60** por segundo (una vuelta cada 2,6 s con la vida llena). En una grabación el latido (`5205_a`, hueco 6 del banco de `INT\invent1`/`invent2`, no del de `ingame2`) suena en cuanto se abre el inventario y luego al empezar cada vuelta. |
+| `0x44E466` | Lee `cweap.csv`/`aweap.csv` (9 armas de 0x10 bytes): `+0` disparos por cargador, `+2` disparos por caja, `+6` balas por disparo, `+8` daño, `+0xA` espera, `+0xC` objeto del arma, `+0xD` de su munición, `+0xE` marcas (1 indicador, 2 apunta solo), `+0xF` impacto, y `+4` = `+0` × `+6`: lo que cabe en el arma. El juego **cuenta balas**: el revólver lleno tiene 12 (6 × 2) y una caja trae 24 (12 × 2; `0x448833`); coger un arma la llena (`0x4490D1`). |
+
+## Muertes, impactos y el sonido durante los vídeos (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x4612AC` (perros, `+0x68`) | Morir: pone la animación `0xA3` (o `0xAE` y luego `0xAF` si huía) **sin esperar a que acabe** y llama a `0x453878` y a `0x451251` con 2 (presencia 2, muerto). El cuerpo **se queda** con su animación. |
+| `0x453878` | Al morir: `+0x4D` = 1, la vida a 0, lanza su script de muerte (`+0x2A8`) y pone el tiempo para quitar el cuerpo (`+0x2AC`): con la marca 2 del registro del actor (`+6`) y su valor `+0xC` (`+0x2AA`) de 1 o más, `+0xE` × 100 ms; si no, −1 (el cuerpo no se quita). |
+| `0x4626C3` (perros, `+0x28`) | Recibir un disparo: llama a su `+0x34` con el tipo de impacto del arma y a `0x418001` sobre su modelo (`0x419C30`: `+0x124` = 0 y `0x419CB0` con 1, un efecto en el modelo, sin estudiar), resta la vida... |
+| `0x454007` | Los impactos de un actor (su `+0x34`): suelta los sistemas de partículas que lleva en `+0x2D4` (3 por tipo de impacto: 0 los 0–2, 1 los 16–18, 2 los 20–22; `0x41775D`, como el fogonazo de las armas): la sangre o lo que salpique. De dónde salen esos sistemas, sin estudiar. |
+| `0x49DC40` | Toca un Bink: guarda cómo estaba el sonido del juego (`0x499885`), lo calla (`0x49972E` con 0) mientras dura el vídeo y lo deja como estaba al acabar: la música y los sonidos del nivel siguen después. |
+
+## El impacto de un disparo en un monstruo (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x454007` | Los efectos del impacto (`+0x34` de las clases, desde su `+0x28` al recibir el disparo, con el tipo de impacto del arma: columna "Type d'impact" de `cweap.csv`, 0 las balas, 1 el plasma y los rayos, 2 el fotopulsor, los cohetes y las granadas): acaba lo que estuviera haciendo su modelo y su luz (`0x417844` con 0 → `0x41DA23`) y suelta los efectos de su grupo: partículas (`0x41F41A`) o una animación de propiedades que vuelve a empezar (`0x41D9BE`). |
+| `0x4541E2` | Prepara los efectos del actor desde su registro (`+0xA0`, ver `FORMATOS.md`) y su luz (`+0x48`, tipo 3, gris `0xA0`, apagada). |
+| `0x454472` | Cada fotograma pone sus sistemas de partículas en su **hueso 1** (`0x417D64` con `+0x334` = 1), con su giro. |
+| `0x41DA4D`, `0x41DB04` | Avanzan una animación de propiedades (si el juego no está parado, `DAT_005056F0`) y aplican sus pistas. |
+| `0x426070`, `drawSkeletonModel` (`0x4896E0`) | Con la marca 4 de `+0x15C`, todos los puntos toman el color del modelo (`+0xD8`); con la 8, el modelo se dibuja mezclado sin escribir profundidad, con la pareja de factores de la tabla de `0x4891E0` según `+0xE4`: 0 (`0x302`, `0x302`) con alfa `0x7F`, **1 (1, 1) sumado**, 2 (0, `0x301`) oscurece, 3 (`0x302`, 1) con alfa `0x3F`. |
+
+El perro herido del nivel 1 (grupo 0: `1:7 1:3 2:5`): sistemas 7 (un resplandor naranja) y 3 (chispas), y la animación 5: plano y sumado en blanco azulado 0,43 s, que se apaga hasta los 0,67 s. Sin hacer aún: las animaciones de la luz del actor (tipo 3) y los grupos 1 a 3.
+
+- **Las partículas al dibujarse (2026-12-01):** `0x41E6DF` pone el color de cada esquina con el alfa de su manera de mezclar (`DAT_005258A8`: `0x7F`, `0xFF`, `0xFF`, `0x3F`; las rayas, siempre la 3 y gris `0x80`) y `0x48A9F0` las dibuja con la pareja de factores de la tabla de `0x4891E0`, sin escribir profundidad. Los perros (`0x462646`) sueltan sus efectos desde el hueso 3; las demás clases, desde el 1 (`0x4541E2`).
+
+## Luces animadas, apuntar hacia arriba o abajo y recargar (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x44F99F` | Hace las cosas de la lista `+0x3C8` del nivel: un soporte (`0x414A7F`, tipo 3) con una **luz de tipo 2** (`0x4182CC(2)`) y una animación de propiedades sobre ella (tipo 8). `0x44FA60` (función 130) la muestra y la vuelve a empezar (`0x4177B4`, `0x41775D`); `0x44FAA5` (131) la apaga. |
+| `0x41DB04` (luces) | Pistas de una animación sobre una luz: 0 se ve, 4 color (`0x417511` tipo 3 → `0x4184CD`, sin doblar), 6 su `+0x40` (0: alumbra el decorado), 7 y 8 el acumulador `+0x1C` += valor × ms (8 al azar en ±valor); alcance = acumulador >> 12 (`0x418566`: `+0x30` = r, `+0x44` = r²). Empieza en el `+4` del registro (`0x41D9BE`). |
+| `0x41C6D0` → `0x419E50` | La malla del decorado de la cámara se alumbra solo con luces de tipo 1 (linterna) y 2: cada punto, color × 2 × (r² − d²) / r² (constantes `0x4BD65C` = 2,0; `0x4BD62C` = 255; `0x4BD668` = 1/255). |
+| `0x416F6B` | El modelo está pasando de una animación a otra (bit 1 de `+0x15C`, `0x419CE0`). El cerebro del héroe, apuntando (estado 9), **no cambia de estado mientras tanto**: el brazo vuelve a apuntar antes del siguiente disparo. |
+| `0x43A286` | La variante de animación: `+0xDF` sin `+0xE0` suma 2; en una pendiente (`+0xDC`) cuesta abajo (`+0xDD`) 4 y cuesta arriba (`+0xDE`) 6 (`0x434EA4` las calcula con el suelo). No tiene que ver con apuntar. |
+| `0x438920` (blanco) | Con un blanco (`+0xB8`), sin vista libre y con un arma que apunta sola (`0x4699BB`: marca 2 del `+0xE` de su tabla): del héroe (pies + 145 cm, `0x91`) al blanco (pies + su `+0x262`), la dirección; x = (1 + su parte sobre el eje lateral del héroe) / 2 e y = (1 + su parte hacia arriba) / 2, entre 0 y 1 (`+0x98`, `+0x9C`). Sin blanco, 0,5 y 0,5 (la vista libre pone las del mando). |
+| `0x434B62` | De x e y, los pesos de las 4 fuentes de las mezclas del modelo (`0x418276`, el `+0x10` de su `+0x6C`): 0 (1−x)·y, 1 x·y, 2 x·(1−y), 3 (1−x)·(1−y). Así el torso y el brazo del héroe se inclinan hacia el blanco (el perro, abajo). |
+| `+0x262` de los actores | Altura a la que se les apunta, puesta por el constructor de cada clase: PHOTOSAURE 50, HOWARD (y láser) 120, ARRACHEUR 170, ARACHNOCIDE 20, OPHTALMICIDE 80, PHOCOMELE 50, perros 50, RATLUX 20, ALAN 190, HYBRIDE 160, OBED 180, TRICERAPTOR 100; la clase base (`0x4509C0`) 180. |
+| `0x435F50` | Al pasar a un estado de disparo (2, 5, 10, 0xF): si el arma no puede disparar (su `+0x28`) y sí recargar (`+0x18`), pasa a **recargar** (estado 0xB): la animación de la base 15 hasta el final y vuelta a apuntar (9). Sin balas en la caja, dispara en vacío: `0x46A0E2` toca el clic (`+0xF`) y no sale el tiro. No hay tecla de recargar. |
+| `0x4626C3` | El perro herido: con vida pasa a 7 (anim. `0x8E`, cae) y luego `0x11` (`0xAB`, se levanta); los valores de "empuje" de `NpcCarac.csv` (`0x507B70` + 4 × arma) no los lee nadie: no hay retroceso. |
+
+## Aparecer, irse y morir con efecto (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x45126C` | La **cola de órdenes** de un actor (`+0x2B4` cuántas, `+0x2B6` cada una, i16), que cumple en su turno (`0x451012`, su `+0x10`): 1 aparece; 2 **aparece con su efecto** (`+0x27D` sin daño, su `+0x3C`, estado 3); 3 se va; 4 **se va con su efecto** (su `+0x40`, estado 4); 5 muere (su `+0x38`, estado 5); 6 vuelve a empezar (vida llena, `0x454AB4`, y el comportamiento de `+0x2CC`). Las funciones 192–195 de los scripts ponen 1/2, 3/4, 6 y 5. |
+| `0x4540BD`, `0x454111`, `0x454165` | Los grupos de efectos del registro (`+0xA0`) al morir (casillas 4–6), al aparecer con efecto (8–10) y al irse con efecto (12–14), como `0x454007` con los impactos. |
+| `0x451012` | Con 2 o más **sitios de aparición** en su registro (`+0x12` cuántos, desde `+0x14` 0x1C bytes cada uno: marcas u16, alcance i16, posición 3 float, ángulos 3 float; el sitio 0 es el de salida): fuera, pasado `+0x10` × 100 ms, aparece con efecto en un sitio con el héroe a su alcance (`0x454890`); aquí, si su sitio no tiene la marca 1 y el héroe o él se alejan de su alcance, se va con efecto (`0x454811`); muerto, pasado ese tiempo **vuelve en otro sitio** (`0x454975`). Los OPHTALMICIDE de los niveles 3, 8, 10 y 11 tienen un sitio solo. Sin hacer aún. |
+| `0x457C1B`, `0x457C6C`, `0x457CA3` | El OPHTALMICIDE aparece con su animación 2 (3 con `+0x2C8`), se va con la 4 y se esconde, y muere con la `0xA1` y **se esconde** (no queda cuerpo). |
+| `0x459268`, `0x459347`, `0x459405` | El OPHTALMICIDE lleva el modelo 5 del banco del nivel (`0x416CC0(2, 5)`) con una animación de propiedades (`+0xAF` del registro si `+0xAE` no es 0). Al morir lo pone en su hueso 1, le reinicia la animación y le hace jugar su animación 0 una vez: **la esfera azul** en la que desaparece. |
+
+## El relámpago (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x465F85` | Función 174 de los scripts: `0x4194B5(argumento × 2, 100)`. |
+| `0x423059` | El relámpago: guarda su fuerza (0–255, `+0x7F4`) y su tiempo (`+0x7EC`) y crea, si no la hay (`+0x7F8`), una **luz de tipo 2** en (0, 0, 0), con el color igual a su fuerza, un alcance de 100000 cm (`0x47C35000`) y `+0x40` a 0 (alumbra el decorado, como las luces de `+0x3C8`). No hay una capa aparte que ilumine la pantalla. |

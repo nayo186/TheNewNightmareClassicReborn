@@ -8,6 +8,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 #include "window.h"
 
@@ -49,6 +50,12 @@ bool loadOriginalControls(const std::string& dataFolder, GameControls& out);
 
 // Whether the key with that code is one of the action's
 bool isControl(const GameControls& controls, GameAction action, int code);
+
+// The texts of the pause's Controller Setup (FUN_00459620, list 9), from the
+// player's own alone4.exe (each language has its own): its title, the names
+// of the 12 actions in their order and "Restore Defaults"; found just before
+// the game's "%s,%s". Empty if it cannot be read
+std::vector<std::string> readControlNames(const std::string& dataFolder);
 
 // The name of a key, as the game's menu shows it ("Spacebar", "Left Shift",
 // "Up"...); "Right Mouse" for the mouse's right button, "" for no key

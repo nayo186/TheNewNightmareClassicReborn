@@ -17,11 +17,11 @@ void main()
     weights[2] = 0.1216216;
     weights[3] = 0.0540540;
     weights[4] = 0.0162162;
-    float sum = texture2D(s_beam, v_texcoord0).r * weights[0];
+    vec3 sum = texture2D(s_beam, v_texcoord0).rgb * weights[0];
     for (int k = 1; k < 5; k++) {
         vec2 step = u_blur.xy * float(k);
-        sum += texture2D(s_beam, v_texcoord0 + step).r * weights[k];
-        sum += texture2D(s_beam, v_texcoord0 - step).r * weights[k];
+        sum += texture2D(s_beam, v_texcoord0 + step).rgb * weights[k];
+        sum += texture2D(s_beam, v_texcoord0 - step).rgb * weights[k];
     }
-    gl_FragColor = vec4(sum, 0.0, 0.0, 1.0);
+    gl_FragColor = vec4(sum, 1.0);
 }

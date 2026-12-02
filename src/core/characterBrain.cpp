@@ -26,6 +26,7 @@ int stateAction(CharacterState state)
     case CharacterState::HalfTurn: return 12;
     case CharacterState::Aim: return 4;
     case CharacterState::Shoot: return 5;
+    case CharacterState::Reload: return 15;
     case CharacterState::ShootWalking:
     case CharacterState::WalkAiming: return 7;
     case CharacterState::ShootWalkingBack:
@@ -50,7 +51,7 @@ int actionAnimation(const SkeletonModel& model, const std::vector<std::array<int
 }
 
 // The next state from the buttons (FUN_00436236): armed, a weapon is held
-CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock clock, bool armed)
+CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock clock, bool armed, bool blending)
 {
     const bool forward = buttons & kButtonForward, back = buttons & kButtonBack, run = buttons & kButtonRun;
     const bool turn = buttons & (kButtonTurnLeft | kButtonTurnRight);
@@ -83,7 +84,11 @@ CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock 
             return CharacterState::Idle;
         return aim ? CharacterState::WalkBackAiming : state;
     case CharacterState::Aim:
-        // Held up: let go, it lowers; it walks, turns round or shoots
+        // Held up: let go, it lowers; it walks, turns round or shoots. Not
+        // while its model is still going into the aim (FUN_00416f6b: flag 1
+        // of +0x15C), so that the arm is up again before the next shot
+        if (blending)
+            return state;
         if (!aim)
             return CharacterState::Idle;
         if (forward)
@@ -96,6 +101,10 @@ CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock 
     case CharacterState::Shoot:
         // The shot plays to its end, then back to aiming (weapons that fire
         // on and on, 2, 6 and 8, are not done)
+        return clock == AnimationClock::Running ? state : CharacterState::Aim;
+    case CharacterState::Reload:
+        // Its animation (base 15) plays to its end, then back to aiming
+        // (FUN_00436236, state 0xB)
         return clock == AnimationClock::Running ? state : CharacterState::Aim;
     case CharacterState::ShootWalking:
     case CharacterState::WalkAiming:
@@ -155,7 +164,7 @@ void startAnimation(CharacterMover& c, int animation, float time)
 void beginBlend(CharacterMover& c, const SkeletonModel& model, const AnimationTransition& transition, float start)
 {
     c.blendFrom = c.pose;
-    sampleBonePose(model, size_t(transition.target), start, c.blendTo);
+    sampleBonePose(model, size_t(transition.target), start, c.mixWeights, c.blendTo);
     c.blendTarget = transition.target;
     c.blendStart = start;
     c.blendTime = 0;
@@ -250,6 +259,7 @@ const char* characterStateName(CharacterState state)
     case CharacterState::HalfTurn: return "half-turn";
     case CharacterState::Aim: return "aim";
     case CharacterState::Shoot: return "shoot";
+    case CharacterState::Reload: return "reload";
     case CharacterState::ShootWalking: return "shoot walking";
     case CharacterState::WalkAiming: return "walk aiming";
     case CharacterState::ShootWalkingBack: return "shoot walking back";
@@ -341,7 +351,7 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
     if (c.animation < 0 && !c.blending)
         clock = AnimationClock::Ended;  // nothing to wait for
     if (!c.blending && c.animation >= 0)
-        sampleBonePose(model, size_t(c.animation), c.time, c.pose);
+        sampleBonePose(model, size_t(c.animation), c.time, c.mixWeights, c.pose);
 
     // How far the animation moves the character (FUN_004285a0): straight
     // ahead at its speed, or as its root bone goes since the frame before;
@@ -416,7 +426,14 @@ void moveCharacter(CharacterMover& c, const SkeletonModel& model, const std::vec
         if (c.lying)
             c.sinceDeath += milliseconds;
     }
-    c.nextState = nextState(c.state, buttons, clock, c.armed);
+    c.reloaded = c.state == CharacterState::Reload && clock != AnimationClock::Running;
+    c.nextState = nextState(c.state, buttons, clock, c.armed, c.blending);
+    // A shot with an empty clip and bullets in the box: reloading instead
+    // (FUN_00435f50)
+    const bool shooting = c.nextState == CharacterState::Shoot || c.nextState == CharacterState::ShootWalking
+                          || c.nextState == CharacterState::ShootWalkingBack;
+    if (shooting && c.nextState != c.state && c.clipEmpty && c.canReload)
+        c.nextState = CharacterState::Reload;
 }
 
 void hitCharacter(CharacterMover& c, int animation, bool dead)

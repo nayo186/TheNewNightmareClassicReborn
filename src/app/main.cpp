@@ -67,20 +67,97 @@
 #include "xaVoices.h"
 #include "handLight.h"
 #include "particles.h"
+#include "propertyAnimations.h"
 #include "window.h"
+#include "gamepad.h"
 
 namespace {
 
 const char* kTitle = "New Nightmare: Classic Reborn";
 
-// Whether one of the action's keys is held now
+// The pad's buttons for the actions of the game (ours, a modern layout): the
+// directional pad as the arrows (the game's tank controls; the left stick
+// moves freely, freeStick), A use, the right trigger use too (shoot), B
+// run, X flashlight, Y inventory, the left trigger aim, the left shoulder the
+// radio, Back the map
+bool padAction(GameAction action, PadButton& first, PadButton& second)
+{
+    second = PadButton::Count;
+    switch (action) {
+    case kActionUp: first = PadButton::Up; return true;
+    case kActionDown: first = PadButton::Down; return true;
+    case kActionLeft: first = PadButton::Left; return true;
+    case kActionRight: first = PadButton::Right; return true;
+    case kActionUse: first = PadButton::South; second = PadButton::RightTrigger; return true;
+    case kActionFlashlight: first = PadButton::West; return true;
+    case kActionRun: first = PadButton::East; return true;
+    case kActionInventory: first = PadButton::North; return true;
+    case kActionMap: first = PadButton::Back; return true;
+    case kActionRadio: first = PadButton::LeftShoulder; return true;
+    case kActionAim: first = PadButton::LeftTrigger; return true;
+    default: return false;
+    }
+}
+
+// Whether one of the action's keys (or its pad's buttons) is held now
 bool controlHeld(const GameControls& controls, GameAction action)
 {
     for (int code : controls[action])
         if (code != kNoKey && keyHeld(code))
             return true;
+    PadButton first, second;
+    if (padAction(action, first, second))
+        return padHeld(first) || (second != PadButton::Count && padHeld(second));
     return false;
 }
+
+// The pad's buttons pressed this frame as the keys of their actions (the
+// first key of each): the menus and the game read them as keys. Start is Esc
+// (the pause), and in the menus A is Enter, B Esc and the left stick the
+// arrows
+void padPresses(const GameControls& controls, bool inMenu, std::vector<int>& codes, std::vector<KeyPress>& keys)
+{
+    auto keyOf = [&](GameAction action) {
+        for (int code : controls[action])
+            if (code != kNoKey)
+                return code;
+        return int(kNoKey);
+    };
+    for (PadButton b : takePadPresses()) {
+        if (b == PadButton::Start) {
+            keys.push_back(KeyPress::Quit);
+            continue;
+        }
+        if (inMenu) {
+            if (b == PadButton::South) {
+                keys.push_back(KeyPress::Confirm);
+                continue;
+            }
+            if (b == PadButton::East) {
+                keys.push_back(KeyPress::Quit);
+                continue;
+            }
+            const GameAction stick = b == PadButton::LeftStickUp     ? kActionUp
+                                     : b == PadButton::LeftStickDown ? kActionDown
+                                     : b == PadButton::LeftStickLeft ? kActionLeft
+                                     : b == PadButton::LeftStickRight ? kActionRight
+                                                                      : kGameActions;
+            if (stick != kGameActions) {
+                if (keyOf(stick) != kNoKey)
+                    codes.push_back(keyOf(stick));
+                continue;
+            }
+        }
+        for (int a = 0; a < kGameActions; a++) {
+            PadButton first, second;
+            if (padAction(GameAction(a), first, second) && (b == first || b == second) && keyOf(GameAction(a)) != kNoKey)
+                codes.push_back(keyOf(GameAction(a)));
+        }
+    }
+}
+
+// How long the lightning's flash lasts (FUN_00423059: 100 ms)
+constexpr int kFlashMilliseconds = 100;
 
 // Free look (its key or the left mouse button, standing): how far the
 // flashlight turns (radians) and how fast with the arrows (radians a second)
@@ -181,6 +258,23 @@ struct Viewer {
     bool menuLoaded = false;
     std::map<int, ItemInfo> items;  // the texts of the items, read once (item\IT3D_N)
     std::string notice;             // what the game says ("You take..."), until closed
+    // The game's text box shown (its letters come one a frame of 30 a
+    // second) and the subtitles' letters shown
+    GameTextBox textBox;
+    std::string textBoxOf;          // the text it was opened for
+    float textClock = 0;
+    std::string subtitleOf;
+    size_t subtitleShown = 0;
+    // The quick save (F5, FUN_0044ebdb): its messages from alone4.exe, the
+    // one shown and when it was saved (not again within 6 s; the message
+    // goes after 5 s)
+    std::vector<std::string> amuletMessages;
+    // What the scripts made the music play, kept with a saved game
+    std::vector<std::string> musicFiles;
+    std::vector<SavedMusicChannel> musicChannels;
+    std::string quickSaveMessage;
+    uint64_t quickSavedAt = 0;
+    bool quickSavedOnce = false;
     // The full-screen picture a script shows (functions 8, 63): its name
     // once on the screen, and since when
     std::string documentShown;
@@ -200,6 +294,39 @@ struct Viewer {
     bool heroLed = false;
     uint32_t ledButtons = 0;
     int ledAnimation = -1;
+    bool ledMove = true, ledTurn = true;  // whether its moves place and turn the hero (placeHero)
+    // The hero on the line between two marked places (function 76,
+    // FUN_00437870: ladders, ledges): its animations, the buttons that move
+    // it on and back, how long the line is and where on it the hero is (cm)
+    bool onPath = false;
+    int pathFrom = -1, pathTo = -1, pathIdle = 0, pathForward = 0, pathBack = 0;
+    uint32_t pathForwardMask = 0, pathBackMask = 0;
+    float pathLength = 0, pathAt = 0;
+    // The hero drawn with the model of an object (scene orders 49, 50,
+    // FUN_00438410): the object, its own body playing the hero's animation,
+    // whether it is given back, and the milliseconds since (both are drawn
+    // for 2 s)
+    int heroObject = -1;
+    CharacterMover heroObjectBody;
+    bool heroObjectBack = false;
+    float heroObjectClock = 0;
+    int keptWeapon = -1;  // the right hand kept by order 46 (-1: none)
+    // The fade of the scene (FUN_004231a5), the screen shaken (FUN_004227df:
+    // so many pixels, for so many milliseconds) and the cinema bands
+    // (FUN_0043c908: coming in or going out 3 pixels a frame of 60 a second,
+    // up to 40)
+    bool fadeOn = false, fadeBlack = true;
+    int fadeFrom = 0, fadeTo = 0;
+    float fadeTime = 0, fadeDuration = 0;
+    int shakeAmplitude = 0;
+    float shakeLeft = 0;
+    bool bandsOn = false;
+    float bands = 0;
+    // The game's input this frame (ScriptWorld::inputBits): held and pressed
+    uint32_t inputHeld = 0, inputPressed = 0;
+    // The game ended by a script (function 17: -1 none)
+    int endGameAsked = -1;
+    bool gameOver = false;  // the picture \DOC\GAMEOVER asked for, then the title
     int walkMarker = -1;
     float walkFrom[2] = {};
     bool turning = false;
@@ -227,10 +354,16 @@ struct Viewer {
         bool loaded = false;
     };
     ShownItem heldWeaponShown, examinedShown;
+    // The item just taken (FUN_00457002, FUN_0045767e): its model in front of
+    // the camera while "You take..." is shown, coming near and turning
+    ShownItem pickupShown;
+    bool pickupOn = false;
+    float pickupClock = 0;  // milliseconds since it was taken
     float heldWeaponTurn = 0;
     float examineYaw = 0, examinePitch = 0, examineZoom = 1;
     const SkeletonModel* inventoryTextures = nullptr;  // whose textures the renderer has
     BookReader book;  // a book or the notebook being read, from the inventory
+    bool bookFromScript = false;  // opened by a script (function 111): closing it goes back to the game
     int creditsSound = -2;  // Dialog\Copeland.wav, loaded the first time (-1: missing)
     int creditsVoice = -1;
     bool flashlightOn = true;  // the game's flashlight (its key turns it on and off)
@@ -261,10 +394,42 @@ struct Viewer {
     const HeldPart* weaponEmittersOf = nullptr;
     float muzzle[3] = {};
     int muzzleFlash = 0;
+    // The left stick (freeStick): the camera it is seen from while held
+    bool stickHeld = false;
+    ViewScene stickScene;
+    bool gameOverShown = false;
     // The hero's own light (on with the flashlight): where it is in the world
     float heroLight[3] = {};
     bool heroLightOn = false;
     std::vector<int> thingShown;
+    // The lights of the list +0x3C8 (LevelOther): how each looks and its
+    // animation (FUN_0044f99f)
+    struct OtherLight {
+        PropertyPlayer player;
+        LightLook look;
+        int starts = 0;
+    };
+    std::vector<OtherLight> otherLights;
+    // The level's property animations, and for each actor its effects
+    // (FUN_004541e2): an emitter for each slot with a particle system (let
+    // out from its bone 1, FUN_00454472), the animation playing on its model
+    // and how its model looks
+    std::vector<PropertyAnimation> propertyAnimations;
+    struct ActorEffects {
+        std::vector<ParticleEmitter> emitters;  // 24, by slot (no system: none)
+        PropertyPlayer player;
+        ModelLook look;
+        ActorPresence was = ActorPresence::Away;  // the frame before: dying starts its group 4
+        // The light an OPHTALMICIDE leaves as it dies (FUN_00459347,
+        // FUN_00459405): model 5 of the level's bank at its bone 1, its
+        // animation 0 once, with a property animation; then hidden
+        bool flashShown = false;
+        float flashTime = 0;
+        float flashPlace[3] = {}, flashHeading = 0;
+        PropertyPlayer flashPlayer;
+        ModelLook flashLook;
+    };
+    std::vector<ActorEffects> actorEffects;
     ParticleEmitter rain;
     bool rainOn = false, rainFresh = true;
     float rainBox[3] = {};
@@ -272,8 +437,13 @@ struct Viewer {
     float flashStrength = 0;
     // Where each system's texture is in the glows' image (pixels: x, y)
     std::vector<std::array<int, 2>> systemPlaces;
+    // The glint of the items to take (the level's "BLINK" texture, FUN_004155b8),
+    // where it is in the image of the glows, and its clock (milliseconds)
+    FlarePicture blink;
+    std::array<int, 2> blinkPlace = { -1, -1 };
+    float blinkClock = 0;
     // The aiming screen (FUN_0046d920): the bullets in the clip of each weapon
-    // (ours: no reloading yet, a clip fills again when it is empty) and the
+    // (filled from the box by reloading, CharacterState::Reload) and the
     // beat of the life bar (FUN_00414422)
     std::map<int, int> clip;
     int lifeBeat = 0;
@@ -389,10 +559,16 @@ struct PosedPiece {
     int firstTexture = 0;
     bool shadow = false;  // casts its shadow on the floor at shadowFloor
     float shadowFloor = 0;
+    // Lit by its own light only (the item taken, in the game's scene of its
+    // own: a grey light 0x80 from the camera and an ambient 0x20,
+    // FUN_00457002), not by the level's; < 0: by the level's
+    float ownLight = -1;
     // For each vertex, where the bone it moves with is (the game lights
     // models bone by bone: the distance to a light and its way are the
     // bone's, FUN_0041aa80); none: each vertex is its own
     std::vector<float> anchors;
+    // How its property animations left it (a monster hit by a shot)
+    ModelLook look;
 };
 
 // A light of the level's set that shines all around (lightModelVertices,
@@ -559,7 +735,19 @@ void placePieces(const std::vector<PosedPiece>& pieces, const ViewScene& scene, 
             worldDirectionToCamera(scene, turned, normal);
             // The lights, from the vertex's bone (or the vertex)
             float added[3] = {};
-            if (!lights.empty()) {
+            if (piece.look.flat) {
+                // Every point in the model's colour (FUN_00426070, flag 4)
+                for (int i = 0; i < 3; i++)
+                    added[i] = float(piece.look.colour[i]) / 255.0f;
+            } else if (piece.ownLight >= 0) {
+                // Its own light from the camera, all round it
+                float len = std::sqrt(place[0] * place[0] + place[1] * place[1] + place[2] * place[2]);
+                len = std::max(len, 1e-3f);
+                const float facing =
+                    std::max(-(normal[0] * place[0] + normal[1] * place[1] + normal[2] * place[2]) / len, 0.0f);
+                for (float& a : added)
+                    a = float(0x20) / 255.0f + piece.ownLight * facing;
+            } else if (!lights.empty()) {
                 const size_t k = size_t(&v - piece.vertices.data());
                 float from[3] = { world[0], world[1], world[2] };
                 if (3 * k + 2 < piece.anchors.size()) {
@@ -579,6 +767,8 @@ void placePieces(const std::vector<PosedPiece>& pieces, const ViewScene& scene, 
         for (const ModelMaterial& material : piece.model->materials) {
             ModelPart part{ material.texture >= 0 ? piece.firstTexture + material.texture : -1, material.triangles };
             part.glow = (material.flags & 0x04) != 0;
+            part.flat = piece.look.flat;
+            part.blend = piece.look.blended ? piece.look.blend : -1;
             for (uint32_t& index : part.triangles)
                 index += firstPoint;
             parts.push_back(std::move(part));
@@ -606,6 +796,8 @@ std::vector<const SkeletonModel*> viewerModels(const Viewer& v)
     }
     for (const SkeletonModel& model : v.levelModels)
         models.push_back(&model);
+    if (v.pickupOn && v.pickupShown.loaded)
+        models.push_back(&v.pickupShown.model);
     return models;
 }
 
@@ -645,19 +837,148 @@ void poseLevelObjects(const Viewer& v, std::vector<PosedPiece>& out)
             continue;
         const SkeletonModel& model = v.levelModels[size_t(object.model)];
         std::vector<BoneMatrix> bones;
-        size_t animation = model.animations.size();  // the rest pose
-        float time = 0;
-        if (object.animating && object.animation >= 0 && size_t(object.animation) < model.animations.size()) {
-            animation = size_t(object.animation);
-            const uint32_t length = model.animations[animation].length;
-            time = length > 0 ? float(milliseconds() % length) : 0.0f;
-        }
-        poseSkeleton(model, animation, time, bones);
+        // Its animation's pose, or the rest pose before it has played any
+        if (!object.body.pose.place.empty())
+            buildSkeleton(model, object.body.pose, bones);
+        else
+            poseSkeleton(model, model.animations.size(), 0, bones);
         PosedPiece piece{ &model, {} };
         skinVertices(model, bones, piece.vertices);
         turnByAngles(object.angles, piece.turn);
         std::copy(object.place, object.place + 3, piece.place);
         piece.firstTexture = firstTextureOf(v, &model);
+        out.push_back(std::move(piece));
+    }
+}
+
+// A frame of the objects of the level with a model (FUN_00468ede): the one
+// playing its animation plays it on as the game's model does
+// (setModelAnimation: the number asked for is an identifier of the model's
+// table, as the hero's; its pace; its transition from the one before), and
+// the object moves along with the moves of the animation, turned as the
+// object; at the end of one that does not loop it stops playing and keeps
+// its last pose
+void stepLevelObjects(Viewer& v, float milliseconds)
+{
+    if (!v.logicLoaded)
+        return;
+    for (LevelObject& object : v.logic.objects) {
+        if (!object.animating || (object.flags & kObjectHasModel) == 0 || object.model < 0
+            || size_t(object.model) >= v.levelModels.size())
+            continue;
+        const SkeletonModel& model = v.levelModels[size_t(object.model)];
+        const int asked = animationWithIdentifier(model, object.animation);
+        if (asked < 0) {
+            object.animating = false;
+            continue;
+        }
+        // The body moves from nothing each frame: its move is the object's
+        CharacterMover& body = object.body;
+        body.x = body.y = body.z = 0;
+        body.heading = 0;
+        const AnimationClock clock = moveBody(body, model, asked, milliseconds, 0, nullptr);
+        float turn[9];
+        turnByAngles(object.angles, turn);
+        const float d[3] = { body.x, body.y, 0 };
+        for (int i = 0; i < 3; i++)
+            object.place[i] += turn[3 * i] * d[0] + turn[3 * i + 1] * d[1] + turn[3 * i + 2] * d[2];
+        object.angles[2] += body.heading;
+        if (clock == AnimationClock::Ended && body.animation == asked)
+            object.animating = false;
+    }
+}
+
+// A frame of the characters of the scenes (FUN_00429855, core/levelLogic.h
+// LevelMover): their animation by what they do, moving with it against the
+// walls; one going to a marked place faces it and has got there once past
+// it (+0x24D); one turning turns in its time (FUN_0042a36a); one following
+// the hero walks or runs to it (the game finds the way by the level's map of
+// ways, FUN_0042a6b8: here straight)
+void stepMovers(Viewer& v, float milliseconds)
+{
+    if (!v.logicLoaded)
+        return;
+    const CollisionMap* collision = v.logic.hasCollision ? &v.logic.collision : nullptr;
+    for (LevelMover& m : v.logic.movers) {
+        if (m.state == 5 || m.model < 0 || size_t(m.model) >= v.levelModels.size())
+            continue;
+        const SkeletonModel& model = v.levelModels[size_t(m.model)];
+        CharacterMover& body = m.body;
+        int identifier = 1;
+        float turnBy = 0;
+        switch (m.state) {
+        case 1: identifier = 2; break;
+        case 2: identifier = 3; break;
+        case 3: identifier = 4; break;
+        case 4: identifier = m.animation; break;
+        case 6: {
+            // Up to 200 cm from the hero (170 once walking), walking under
+            // 400 cm (350 once running), else running
+            const float distance = std::hypot(v.mover.x - body.x, v.mover.y - body.y);
+            const bool walking = body.animation >= 0 && body.animation == animationWithIdentifier(model, 2);
+            const bool running = body.animation >= 0 && body.animation == animationWithIdentifier(model, 3);
+            if (distance > (walking || running ? 170.0f : 200.0f)) {
+                identifier = distance > (running ? 350.0f : 400.0f) ? 3 : 2;
+                const float wanted = std::atan2(-(v.mover.x - body.x), v.mover.y - body.y);
+                turnBy = std::remainder(wanted - body.heading, 2.0f * 3.14159265f) * std::min(1.0f, milliseconds / 100.0f);
+            }
+            break;
+        }
+        default: break;
+        }
+        if (m.going && m.state != 6) {
+            const float wanted = std::atan2(-(m.goingTo[0] - body.x), m.goingTo[1] - body.y);
+            turnBy = std::remainder(wanted - body.heading, 2.0f * 3.14159265f) * std::min(1.0f, milliseconds / 100.0f);
+        }
+        int asked = animationWithIdentifier(model, identifier);
+        if (asked < 0)
+            asked = animationWithIdentifier(model, 1);
+        if (asked < 0 && !model.animations.empty())
+            asked = 0;
+        const AnimationClock clock = moveBody(body, model, asked, milliseconds, turnBy, collision);
+        if (m.state == 4 && body.animation == asked && clock == AnimationClock::Ended)
+            m.state = 0;
+        if (m.going) {
+            const float wayX = m.goingTo[0] - m.goingFrom[0], wayY = m.goingTo[1] - m.goingFrom[1];
+            const float leftX = m.goingTo[0] - body.x, leftY = m.goingTo[1] - body.y;
+            if (wayX * leftX + wayY * leftY <= 0) {
+                m.going = false;
+                m.arrived = true;
+            }
+        }
+        if (m.turning) {
+            m.turnTime += milliseconds;
+            if (m.turnTime >= m.turnDuration) {
+                body.heading = m.turnTo;
+                m.turning = false;
+            } else
+                body.heading = m.turnFrom + (m.turnTo - m.turnFrom) * m.turnTime / m.turnDuration;
+        }
+    }
+}
+
+void poseMovers(const Viewer& v, std::vector<PosedPiece>& out)
+{
+    if (!v.logicLoaded)
+        return;
+    for (const LevelMover& m : v.logic.movers) {
+        if (m.state == 5 || m.model < 0 || size_t(m.model) >= v.levelModels.size())
+            continue;
+        const SkeletonModel& model = v.levelModels[size_t(m.model)];
+        std::vector<BoneMatrix> bones;
+        if (!m.body.pose.place.empty())
+            buildSkeleton(model, m.body.pose, bones);
+        else
+            poseSkeleton(model, model.animations.size(), 0, bones);
+        PosedPiece piece{ &model, {} };
+        skinVertices(model, bones, piece.vertices);
+        turnAboutZ(m.body.heading, piece.turn);
+        piece.place[0] = m.body.x;
+        piece.place[1] = m.body.y;
+        piece.place[2] = m.body.z;
+        piece.firstTexture = firstTextureOf(v, &model);
+        piece.shadow = true;
+        piece.shadowFloor = m.body.z;
         out.push_back(std::move(piece));
     }
 }
@@ -837,7 +1158,19 @@ void updateActors(Viewer& v, float frameMilliseconds)
     const float heroAt[3] = { hero ? v.mover.x : 1e9f, hero ? v.mover.y : 1e9f, hero ? v.mover.z : 1e9f };
     const bool heroAlive = hero && v.mover.state != CharacterState::Dead;
     for (LevelActor& actor : v.logic.actors) {
-        if ((actor.presence != ActorPresence::Here && actor.presence != ActorPresence::Dying) || actor.model < 0
+        // Its death starts its numbered script, once (FUN_00453878)
+        if ((actor.presence == ActorPresence::Dying || actor.presence == ActorPresence::Done) && actor.deathScript >= 0) {
+            const int script = actor.deathScript;
+            actor.deathScript = -1;
+            v.scripts.startEvent(script);
+        }
+        // A body that the level takes away after a while
+        if (actor.presence == ActorPresence::Done && actor.shown && actor.removeAfter >= 0
+            && (actor.removeAfter -= frameMilliseconds) < 0)
+            actor.shown = false;
+        if ((actor.presence != ActorPresence::Here && actor.presence != ActorPresence::Dying
+             && actor.presence != ActorPresence::Leaving)
+            || actor.model < 0
             || size_t(actor.model) >= v.levelModels.size())
             continue;
         const NpcCharacteristics* npc =
@@ -847,8 +1180,20 @@ void updateActors(Viewer& v, float frameMilliseconds)
         // flag 2 of +0x15C, FUN_00418ab3): at its middle, a metre up
         const float middle[3] = { actor.body.x, actor.body.y, actor.body.z + 100 };
         const bool inLight = hero && v.beamOn && flashlightStrength(v.beamPlace, v.beamAim, middle) > 0.0f;
+        // Another actor attacks already (FUN_00452504 with 2: behaviour 2 now or next)
+        bool otherAttacks = false;
+        for (const LevelActor& other : v.logic.actors)
+            otherAttacks = otherAttacks || (&other != &actor && other.presence == ActorPresence::Here && other.behaviour == 2);
         const int damage = updateActor(actor, v.levelModels[size_t(actor.model)], heroAt, heroAlive, frameMilliseconds,
-                                       v.logic.hasCollision ? &v.logic.collision : nullptr, npc, &sounds, inLight);
+                                       v.logic.hasCollision ? &v.logic.collision : nullptr, npc, &sounds, inLight,
+                                       v.mover.heading, otherAttacks, &v.logic.ways);
+        // Behaviour 5 got there: its numbered script (FUN_00451853)
+        if (actor.goalReached) {
+            actor.goalReached = false;
+            if (actor.goalScript >= 0)
+                v.scripts.startEvent(actor.goalScript);
+            actor.goalScript = -1;
+        }
         const float at[3] = { actor.body.x, actor.body.y, actor.body.z + 100 };
         for (int sound : sounds)
             if (actor.kind >= 0 && actor.kind < 16 && sound >= 0 && sound < 24)
@@ -907,6 +1252,27 @@ void poseLevelActors(const Viewer& v, std::vector<PosedPiece>& out)
         piece.firstTexture = firstTextureOf(v, &model);
         piece.shadow = true;
         piece.shadowFloor = actor.body.z;
+        const size_t k = size_t(&actor - v.logic.actors.data());
+        if (k < v.actorEffects.size()) {
+            piece.look = v.actorEffects[k].look;
+            if (!piece.look.shown)
+                continue;
+        }
+        out.push_back(std::move(piece));
+    }
+    // The lights the OPHTALMICIDES leave as they die: model 5 of the bank
+    for (const Viewer::ActorEffects& effects : v.actorEffects) {
+        if (!effects.flashShown || v.levelModels.size() <= 5 || !effects.flashLook.shown)
+            continue;
+        const SkeletonModel& model = v.levelModels[5];
+        std::vector<BoneMatrix> bones;
+        poseSkeleton(model, 0, effects.flashTime, bones);
+        PosedPiece piece{ &model, {} };
+        skinVertices(model, bones, piece.vertices);
+        turnAboutZ(effects.flashHeading, piece.turn);
+        std::memcpy(piece.place, effects.flashPlace, sizeof(piece.place));
+        piece.firstTexture = firstTextureOf(v, &model);
+        piece.look = effects.flashLook;
         out.push_back(std::move(piece));
     }
 }
@@ -1001,7 +1367,10 @@ std::vector<int> bankSamples(Viewer& v, const std::string& file)
 // function 45 of the scripts plays): SOUND2\<name>.wav
 void loadLevelSounds(Viewer& v, const char* file)
 {
-    stopAllVoices();
+    // The sounds playing go on to their end: the game lets go of the old
+    // bank's notes only once the new level's file is read (FUN_0049a1ea ->
+    // FUN_0049a195), after its seconds of loading; the stairs' scream of
+    // level 30 sounds whole into level 31's loading
     v.soundVoices.clear();
     v.levelSounds = bankSamples(v, levelSoundBankName(currentLevel(v), file));
 }
@@ -1011,27 +1380,55 @@ void loadLevelSounds(Viewer& v, const char* file)
 // and right made a volume and a pan as the game does (FUN_0049a393)
 // What the scripts asked of the music and the ambient sounds (functions 93,
 // 94, 51, 52, 53, 95), done on the music player
+// The record of what plays on a channel (made if there is none)
+SavedMusicChannel& musicChannelOf(Viewer& v, int channel)
+{
+    for (SavedMusicChannel& c : v.musicChannels)
+        if (c.channel == channel)
+            return c;
+    v.musicChannels.push_back(SavedMusicChannel());
+    v.musicChannels.back().channel = channel;
+    return v.musicChannels.back();
+}
+
 void playScriptMusic(Viewer& v)
 {
     for (const LevelScripts::MusicRequest& r : v.scripts.takeMusicRequests()) {
         switch (r.kind) {
         case LevelScripts::MusicRequest::Load:
             v.music.loadFile(v.data, r.name);
+            if (std::find(v.musicFiles.begin(), v.musicFiles.end(), r.name) == v.musicFiles.end())
+                v.musicFiles.push_back(r.name);
             break;
-        case LevelScripts::MusicRequest::Play:
+        case LevelScripts::MusicRequest::Play: {
             v.music.play(r.channel, r.name, r.a, r.b, r.c, r.d);
+            SavedMusicChannel& c = musicChannelOf(v, r.channel);
+            c.sequence = r.name;
+            c.left = r.a;
+            c.right = r.b;
+            c.section = r.c;
+            c.repeats = r.d;
             break;
+        }
         case LevelScripts::MusicRequest::Section:
             v.music.setSection(r.channel, r.a, r.b);
+            musicChannelOf(v, r.channel).section = r.a;
+            musicChannelOf(v, r.channel).repeats = r.b;
             break;
         case LevelScripts::MusicRequest::Stop:
             v.music.stop(r.channel);
+            v.musicChannels.erase(std::remove_if(v.musicChannels.begin(), v.musicChannels.end(),
+                                                 [&](const SavedMusicChannel& c) { return c.channel == r.channel; }),
+                                  v.musicChannels.end());
             break;
         case LevelScripts::MusicRequest::Volume:
-            v.music.setVolume(r.channel, r.a, r.b);
-            break;
         case LevelScripts::MusicRequest::Fade:
-            v.music.fade(r.channel, r.a, r.b, r.c);
+            if (r.kind == LevelScripts::MusicRequest::Volume)
+                v.music.setVolume(r.channel, r.a, r.b);
+            else
+                v.music.fade(r.channel, r.a, r.b, r.c);
+            musicChannelOf(v, r.channel).left = r.a;
+            musicChannelOf(v, r.channel).right = r.b;
             break;
         }
     }
@@ -1108,6 +1505,9 @@ void weaponFired(Viewer& v, const Character& c);
 void loadLevelParticles(Viewer& v, const char* file)
 {
     loadParticleSystems(v.data, currentLevel(v), file, v.particleSystems);
+    // The glint of the items (FUN_004155b8: "BLINK" of the level's bank)
+    v.blink = FlarePicture();
+    loadNamedTexture(v.data, "levels/" + std::to_string(currentLevel(v)) + "/" + file, "BLINK", v.blink);
     // The weapons' smoke after the level's systems (before any emitter points
     // at them)
     v.weaponSystemsAt.clear();
@@ -1130,6 +1530,31 @@ void loadLevelParticles(Viewer& v, const char* file)
         v.thingEmitters.push_back(std::move(emitter));
         v.thingShown.push_back((thing.flags & 1) ? -1 : 0);
     }
+    loadPropertyAnimations(v.data, currentLevel(v), file, v.propertyAnimations);
+    // The lights of the list +0x3C8: shown at first by their flag 0x01, dark
+    // until function 130 plays their animation
+    v.otherLights.clear();
+    for (const LevelOther& other : v.logic.others) {
+        Viewer::OtherLight light;
+        light.look.shown = (other.flags & 1) != 0;
+        light.starts = other.starts;
+        v.otherLights.push_back(light);
+    }
+    // The actors' effects: the slots of kind 4 are those of another slot
+    v.actorEffects.clear();
+    for (const LevelActor& actor : v.logic.actors) {
+        Viewer::ActorEffects effects;
+        for (int e = 0; e < 24; e++) {
+            int kind = actor.effectKind[e], number = actor.effectNumber[e];
+            if (kind == 4 && number >= 0 && number < 24) {
+                kind = actor.effectKind[number];
+                number = actor.effectNumber[number];
+            }
+            const bool system = kind == 1 && (e & 3) != 3 && number >= 0 && size_t(number) < v.particleSystems.size();
+            effects.emitters.emplace_back(system ? &v.particleSystems[size_t(number)] : nullptr);
+        }
+        v.actorEffects.push_back(std::move(effects));
+    }
     const int rain = v.logic.rainSystem;
     v.rain = ParticleEmitter((v.logic.flags & 2) && rain >= 0 && size_t(rain) < v.particleSystems.size()
                                  ? &v.particleSystems[size_t(rain)]
@@ -1149,6 +1574,10 @@ void loadLogic(Viewer& v)
     files.push_back("Aline01");
     v.logicLoaded = false;
     v.levelModels.clear();
+    // The zones of the level before are gone: the hero is in none of these
+    v.inZone.clear();
+    v.zonesIn.clear();
+    v.actionZone = -1;
     for (const char* file : files)
         if ((v.logicLoaded = loadLevelLogic(v.data, currentLevel(v), file, v.logic))) {
             loadSkeletonModels(v.data, currentLevel(v), file, v.levelModels);
@@ -1157,6 +1586,11 @@ void loadLogic(Viewer& v)
             break;
         }
     showViewerTextures(v);
+    // The actors' life from the start (FUN_00450c42: NpcCarac.csv), for the
+    // scripts that ask it (function 81)
+    for (LevelActor& actor : v.logic.actors)
+        if (actor.kind >= 0 && actor.kind < kNpcKinds && !v.npcs[size_t(actor.kind)].name.empty())
+            actor.life = v.npcs[size_t(actor.kind)].life();
     v.scripts.setLevel(v.logicLoaded ? &v.logic : nullptr, currentLevel(v));
     v.scripts.setWeapons(v.character < v.characters.size() ? &v.characters[v.character].weapons : nullptr);
     v.stepKnown = false;
@@ -1166,6 +1600,23 @@ void loadLogic(Viewer& v)
 // character comes in by the way from the level it leaves
 void leadHero(Viewer& v, bool led);
 int actionVariation(const Character& c, bool flashlightOn);
+bool reloadInventoryItem(Viewer& v, int item);
+void startActorEffects(Viewer& v, size_t actor, int first);
+
+// The fade, the shaking, the bands, the line and the object's model go at
+// a new level (the game's scene and hero are made again)
+void clearScreenEffects(Viewer& v)
+{
+    v.fadeOn = false;
+    v.shakeLeft = 0;
+    v.bandsOn = false;
+    v.bands = 0;
+    v.onPath = false;
+    v.heroObject = -1;
+    setCinemaBands(0);
+    setSceneFade(0, 0);
+    setSceneShake(0, 0);
+}
 
 void goToLevel(Viewer& v, int level)
 {
@@ -1176,7 +1627,7 @@ void goToLevel(Viewer& v, int level)
     v.levelIndex = size_t(found - v.levels.begin());
     v.radio.stop();
     leadHero(v, false);
-    setCinemaBands(0);
+    clearScreenEffects(v);
     v.cameras = cameraNumbers(v.data, currentLevel(v));
     v.cameraIndex = 0;
     showCamera(v);
@@ -1189,6 +1640,8 @@ void goToLevel(Viewer& v, int level)
 // last one gone into that has one (FUN_00466f84, FUN_00467031)
 void changeZone(Viewer& v, int k, bool in)
 {
+    if (k < 0 || size_t(k) >= v.logic.zoneTriggers.size())
+        return;
     const ZoneTrigger& zone = v.logic.zoneTriggers[size_t(k)];
     v.scripts.startScript(in ? zone.enterScript : zone.leaveScript);
     if (in)
@@ -1197,7 +1650,7 @@ void changeZone(Viewer& v, int k, bool in)
         v.zonesIn.erase(std::remove(v.zonesIn.begin(), v.zonesIn.end(), k), v.zonesIn.end());
     v.actionZone = -1;
     for (int z : v.zonesIn)
-        if (v.logic.zoneTriggers[size_t(z)].actionScript != 0)
+        if (size_t(z) < v.logic.zoneTriggers.size() && v.logic.zoneTriggers[size_t(z)].actionScript != 0)
             v.actionZone = z;
 }
 
@@ -1210,7 +1663,7 @@ void doAction(Viewer& v)
 {
     if (!v.placed || v.still || v.character >= v.characters.size() || v.scripts.question() || v.scripts.message())
         return;
-    if (v.actionZone < 0) {
+    if (v.actionZone < 0 || size_t(v.actionZone) >= v.logic.zoneTriggers.size()) {
         v.scripts.startScript(v.logic.noActionScript);
         return;
     }
@@ -1235,14 +1688,180 @@ void leadHero(Viewer& v, bool led)
     v.heroLed = led;
     v.ledButtons = 0;
     v.ledAnimation = -1;
+    v.ledMove = v.ledTurn = true;
     v.walkMarker = -1;
     v.turning = false;
 }
+
+// A voice of xa\ (FUN_00480e32): its sample read once; the one playing stops
+void playXaVoice(Viewer& v, int voice)
+{
+    auto found = v.voiceSounds.find(voice);
+    if (found == v.voiceSounds.end()) {
+        std::vector<int16_t> samples;
+        int rate = 0;
+        const int sound = v.voices.read(voice, samples, rate) ? loadSoundSamples(samples.data(), int(samples.size()), rate) : -1;
+        found = v.voiceSounds.emplace(voice, sound).first;
+    }
+    if (v.voiceHandle >= 0)
+        stopVoice(v.voiceHandle);
+    v.voiceHandle = found->second >= 0 ? playSound(found->second, 1.0f, 0.5f, 1.0f, false, SoundGroup::Dialogue) : -1;
+}
+
+// The hero turns to face a marked place (or away from it) in some
+// milliseconds (FUN_00438014; at once with 0)
+void turnHeroToMarker(Viewer& v, int marker, int milliseconds, bool away)
+{
+    if (marker < 0 || size_t(marker) >= v.logic.markers.size())
+        return;
+    const LevelMarker& m = v.logic.markers[size_t(marker)];
+    // Facing the place: at heading 0 the hero looks along +y, more is left
+    float target = std::atan2(-(m.place[0] - v.mover.x), m.place[1] - v.mover.y);
+    if (away)
+        target += 3.14159265f;
+    const float by = std::remainder(target - v.mover.heading, 2.0f * 3.14159265f);
+    v.turnFrom = v.mover.heading;
+    v.turnTo = v.mover.heading + by;
+    v.turnTime = 0;
+    v.turnDuration = float(milliseconds);
+    v.turning = milliseconds > 0;
+    if (!v.turning)
+        v.mover.heading = v.turnTo;
+}
+
+void openBook(Viewer& v, const std::string& file, bool notebook);
+void goToTitle(Viewer& v);
+bool equipInventoryItem(Viewer& v, int item);
+
+// The right hand by the number of its weapon (weapon\<hero>\weaponN; -1 the
+// empty hand, righthd), or the one held if none
+size_t rightHandNumber(const Character& c, int number)
+{
+    const std::string end = number < 0 ? "/righthd" : "/weapon" + std::to_string(number);
+    for (size_t k = 0; k < c.rightHands.size(); k++) {
+        const std::string& name = c.rightHands[k].name;
+        if (name.size() >= end.size() && name.compare(name.size() - end.size(), end.size(), end) == 0)
+            return k;
+    }
+    return c.rightHand;
+}
+
+// What the functions of the scripts ask of the game, for the viewer
+class ViewerWorld : public ScriptWorld {
+public:
+    explicit ViewerWorld(Viewer& v) : v_(v) {}
+    void fadeScene(bool black, int from, int to, int milliseconds) override
+    {
+        v_.fadeOn = milliseconds > 0;
+        v_.fadeBlack = black;
+        v_.fadeFrom = from;
+        v_.fadeTo = to;
+        v_.fadeTime = 0;
+        v_.fadeDuration = float(milliseconds);
+    }
+    void shakeScreen(int amplitude, int milliseconds) override
+    {
+        v_.shakeAmplitude = amplitude;
+        v_.shakeLeft = float(milliseconds);
+    }
+    void setCinemaBands(bool on) override { v_.bandsOn = on; }
+    void rumble(int strength, int milliseconds) override { rumblePad(float(std::clamp(strength, 0, 255)) / 255.0f, milliseconds); }
+    void playVoice(int voice) override { playXaVoice(v_, voice); }
+    bool voicePlaying() const override { return v_.voiceHandle >= 0 && ::voicePlaying(v_.voiceHandle); }
+    void openBook(const std::string& name) override
+    {
+        std::string file = name;
+        while (!file.empty() && (file.front() == '\\' || file.front() == '/'))
+            file.erase(file.begin());
+        for (char& ch : file)
+            if (ch == '\\')
+                ch = '/';
+        v_.bookFromScript = true;
+        ::openBook(v_, file, false);
+    }
+    void endGame(int how) override { v_.endGameAsked = how; }
+    void heroAnimation(int identifier, bool moveAlong, bool turnAlong) override
+    {
+        v_.ledAnimation = identifier;
+        v_.ledMove = moveAlong;
+        v_.ledTurn = turnAlong;
+    }
+    bool heroAnimating() const override { return v_.ledAnimation >= 0; }
+    void turnHeroTo(int marker, int milliseconds, bool away) override { turnHeroToMarker(v_, marker, milliseconds, away); }
+    void heroOnPath(int from, int to, int idle, int forward, int back, uint32_t forwardMask, uint32_t backMask,
+                    float start) override
+    {
+        const auto& markers = v_.logic.markers;
+        if (from < 0 || to < 0 || size_t(from) >= markers.size() || size_t(to) >= markers.size())
+            return;
+        const float* a = markers[size_t(from)].place;
+        const float* b = markers[size_t(to)].place;
+        v_.onPath = true;
+        v_.pathFrom = from;
+        v_.pathTo = to;
+        v_.pathIdle = idle;
+        v_.pathForward = forward;
+        v_.pathBack = back;
+        v_.pathForwardMask = forwardMask;
+        v_.pathBackMask = backMask;
+        v_.pathLength = std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+        v_.pathAt = std::clamp(start, 0.0f, v_.pathLength);
+    }
+    void heroOffPath() override { v_.onPath = false; }
+    bool markerLit(int marker) const override
+    {
+        if (!v_.beamOn || marker < 0 || size_t(marker) >= v_.logic.markers.size())
+            return false;
+        return flashlightStrength(v_.beamPlace, v_.beamAim, v_.logic.markers[size_t(marker)].place) > 0.0f;
+    }
+    bool heroAimsAt(int marker, int degrees) const override
+    {
+        if (!aimingState(v_.mover.state) || marker < 0 || size_t(marker) >= v_.logic.markers.size())
+            return false;
+        const float* m = v_.logic.markers[size_t(marker)].place;
+        const float wanted = std::atan2(-(m[0] - v_.mover.x), m[1] - v_.mover.y);
+        const float off = std::fabs(std::remainder(wanted - v_.mover.heading, 2.0f * 3.14159265f));
+        return off * 180.0f / 3.14159265f <= float(degrees);
+    }
+    int heroHeading() const override
+    {
+        // As the zones that need the hero to face a way measure it
+        const float forwardX = -std::sin(v_.mover.heading), forwardY = std::cos(v_.mover.heading);
+        int degrees = int(std::lround(std::atan2(forwardY, forwardX) * 180.0f / 3.14159265f));
+        return (degrees % 360 + 360) % 360;
+    }
+    int leftHand() const override
+    {
+        if (v_.character >= v_.characters.size())
+            return -1;
+        const Character& c = v_.characters[v_.character];
+        if (c.leftHand >= c.leftHands.size())
+            return -1;
+        const std::string& name = c.leftHands[c.leftHand].name;
+        const size_t at = name.rfind("hand");
+        return at != std::string::npos ? std::atoi(name.c_str() + at + 4) : -1;
+    }
+    uint32_t inputBits(bool pressed) const override { return pressed ? v_.inputPressed : v_.inputHeld; }
+
+private:
+    Viewer& v_;
+};
 
 // What the orders of a scene of the radio do, for the viewer
 class ViewerRadio : public RadioActions {
 public:
     explicit ViewerRadio(Viewer& v) : v_(v) {}
+    void animateObject(int object, int animation) override
+    {
+        if (object >= 0 && size_t(object) < v_.logic.objects.size()) {
+            v_.logic.objects[size_t(object)].animation = animation;
+            v_.logic.objects[size_t(object)].animating = true;
+        }
+    }
+    bool objectAnimating(int object) const override
+    {
+        return object >= 0 && size_t(object) < v_.logic.objects.size() && v_.logic.objects[size_t(object)].animating;
+    }
     void requestCamera(int camera) override { showCameraNumber(v_, camera); }
     int shownCamera() const override { return v_.cameras.empty() ? -1 : v_.cameras[v_.cameraIndex]; }
     void leadHero(bool byScene) override { ::leadHero(v_, byScene); }
@@ -1258,40 +1877,16 @@ public:
         v_.walkFrom[1] = v_.mover.y;
     }
     bool heroWalking() const override { return v_.walkMarker >= 0; }
-    void turnHeroTo(int marker, int milliseconds) override
-    {
-        if (marker < 0 || size_t(marker) >= v_.logic.markers.size())
-            return;
-        const LevelMarker& m = v_.logic.markers[size_t(marker)];
-        // Facing the place: at heading 0 the hero looks along +y, more is left
-        const float target = std::atan2(-(m.place[0] - v_.mover.x), m.place[1] - v_.mover.y);
-        float by = std::remainder(target - v_.mover.heading, 2.0f * 3.14159265f);
-        v_.turnFrom = v_.mover.heading;
-        v_.turnTo = v_.mover.heading + by;
-        v_.turnTime = 0;
-        v_.turnDuration = float(milliseconds);
-        v_.turning = milliseconds > 0;
-        if (!v_.turning)
-            v_.mover.heading = v_.turnTo;
-    }
+    void turnHeroTo(int marker, int milliseconds) override { turnHeroToMarker(v_, marker, milliseconds, false); }
     bool heroTurning() const override { return v_.turning; }
-    void playHeroAnimation(int identifier, bool, bool) override { v_.ledAnimation = identifier; }
-    bool heroAnimationPlaying() const override { return v_.ledAnimation >= 0; }
-    void playVoice(int voice) override
+    void playHeroAnimation(int identifier, bool moveAlong, bool turnAlong) override
     {
-        auto found = v_.voiceSounds.find(voice);
-        if (found == v_.voiceSounds.end()) {
-            std::vector<int16_t> samples;
-            int rate = 0;
-            const int sound = v_.voices.read(voice, samples, rate)
-                                  ? loadSoundSamples(samples.data(), int(samples.size()), rate)
-                                  : -1;
-            found = v_.voiceSounds.emplace(voice, sound).first;
-        }
-        if (v_.voiceHandle >= 0)
-            stopVoice(v_.voiceHandle);
-        v_.voiceHandle = found->second >= 0 ? playSound(found->second, 1.0f, 0.5f, 1.0f, false, SoundGroup::Dialogue) : -1;
+        v_.ledAnimation = identifier;
+        v_.ledMove = moveAlong;
+        v_.ledTurn = turnAlong;
     }
+    bool heroAnimationPlaying() const override { return v_.ledAnimation >= 0; }
+    void playVoice(int voice) override { playXaVoice(v_, voice); }
     bool voicePlaying() const override { return v_.voiceHandle >= 0 && ::voicePlaying(v_.voiceHandle); }
     void giveItem(int item) override
     {
@@ -1305,11 +1900,220 @@ public:
             v_.flashlightOn = on;
     }
     void putHeroAt(int marker) override { v_.scripts.requestMarker(marker); }
-    void setCinemaBands(bool on) override { ::setCinemaBands(on ? 40.0f : 0.0f); }
+    void setCinemaBands(bool on) override { v_.bandsOn = on; }
     void showThing(int thing, int milliseconds) override
     {
         if (thing >= 0 && size_t(thing) < v_.thingShown.size())
             v_.thingShown[size_t(thing)] = milliseconds;
+    }
+    void playSound(int slot, int note, int left, int right) override
+    {
+        LevelScripts::SoundRequest r;
+        r.kind = LevelScripts::SoundRequest::Play;
+        r.handle = v_.scripts.nextSoundChannel();
+        r.slot = slot;
+        r.note = note & 0x7F;
+        r.left = left;
+        r.right = right;
+        v_.scripts.requestSound(r);
+    }
+    void giveItemTold(int item) override { giveItem(item); }
+    bool textBoxShown() const override { return !v_.notice.empty() || v_.pickupOn; }
+    void setOther(int other, bool on) override
+    {
+        if (other >= 0 && size_t(other) < v_.logic.others.size()) {
+            LevelOther& o = v_.logic.others[size_t(other)];
+            o.on = on;
+            if (on)
+                o.starts++;
+        }
+    }
+    LevelMover* mover(int k) const
+    {
+        return k >= 0 && size_t(k) < v_.logic.movers.size() ? &v_.logic.movers[size_t(k)] : nullptr;
+    }
+    const LevelMarker* marker(int k) const
+    {
+        return k >= 0 && size_t(k) < v_.logic.markers.size() ? &v_.logic.markers[size_t(k)] : nullptr;
+    }
+    void setMoverState(int k, int state) override
+    {
+        if (LevelMover* m = mover(k))
+            m->state = state;
+    }
+    void moverAnimation(int k, int animation) override
+    {
+        if (LevelMover* m = mover(k)) {
+            m->animation = animation;
+            m->state = 4;
+        }
+    }
+    bool moverAnimating(int k, int animation) const override
+    {
+        const LevelMover* m = mover(k);
+        return m && m->state == 4 && m->animation == animation;
+    }
+    void moverGoesTo(int k, int at) override
+    {
+        LevelMover* m = mover(k);
+        const LevelMarker* place = marker(at);
+        if (!m || !place)
+            return;
+        m->going = true;
+        m->arrived = false;
+        m->goingFrom[0] = m->body.x;
+        m->goingFrom[1] = m->body.y;
+        m->goingFrom[2] = m->body.z;
+        std::copy(place->place, place->place + 3, m->goingTo);
+    }
+    bool moverGoing(int k) const override
+    {
+        const LevelMover* m = mover(k);
+        return m && !m->arrived && m->going;
+    }
+    void moverTurnsTo(int k, int at, int milliseconds) override
+    {
+        LevelMover* m = mover(k);
+        const LevelMarker* place = marker(at);
+        if (!m || !place)
+            return;
+        const float target = std::atan2(-(place->place[0] - m->body.x), place->place[1] - m->body.y);
+        m->turnFrom = m->body.heading;
+        m->turnTo = m->body.heading + std::remainder(target - m->body.heading, 2.0f * 3.14159265f);
+        m->turnTime = 0;
+        m->turnDuration = float(milliseconds);
+        m->turning = milliseconds > 0;
+        if (!m->turning)
+            m->body.heading = m->turnTo;
+    }
+    bool moverTurning(int k) const override
+    {
+        const LevelMover* m = mover(k);
+        return m && m->turning;
+    }
+    void moverAt(int k, int at) override
+    {
+        LevelMover* m = mover(k);
+        const LevelMarker* place = marker(at);
+        if (!m || !place)
+            return;
+        m->body.x = place->place[0];
+        m->body.y = place->place[1];
+        m->body.z = place->place[2];
+        m->body.heading = place->angles[2];
+        if (v_.logic.hasCollision)
+            standOnFloor(m->body, v_.logic.collision);
+    }
+    LevelActor* actor(int k) const
+    {
+        return k >= 0 && size_t(k) < v_.logic.actors.size() ? &v_.logic.actors[size_t(k)] : nullptr;
+    }
+    void setActorBehaviour(int k, int behaviour) override
+    {
+        if (LevelActor* a = actor(k)) {
+            a->behaviour = behaviour;
+            a->behaviourFresh = true;
+        }
+    }
+    void actorGoesTo(int k, int at) override
+    {
+        LevelActor* a = actor(k);
+        const LevelMarker* place = marker(at);
+        if (!a || !place)
+            return;
+        a->goalMarker = at;
+        a->goalScript = -1;
+        std::copy(place->place, place->place + 3, a->goal);
+        a->behaviour = 5;
+        a->behaviourFresh = true;
+    }
+    bool actorGoing(int k) const override
+    {
+        const LevelActor* a = actor(k);
+        return a && a->behaviour == 5;
+    }
+    void actorAt(int k, int at) override
+    {
+        LevelActor* a = actor(k);
+        const LevelMarker* place = marker(at);
+        if (!a || !place)
+            return;
+        a->body.x = place->place[0];
+        a->body.y = place->place[1];
+        a->body.z = place->place[2];
+        a->body.heading = place->angles[2];
+    }
+    void actorAppears(int k, bool) override
+    {
+        if (LevelActor* a = actor(k))
+            if (a->presence == ActorPresence::Away) {
+                a->presence = ActorPresence::Here;
+                a->shown = true;
+            }
+    }
+    void actorLeaves(int k, bool) override
+    {
+        if (LevelActor* a = actor(k))
+            if (a->presence == ActorPresence::Here) {
+                a->presence = ActorPresence::Away;
+                a->shown = false;
+            }
+    }
+    void fadeOut(int milliseconds) override
+    {
+        v_.fadeOn = milliseconds > 0;
+        v_.fadeBlack = true;
+        v_.fadeFrom = 0;
+        v_.fadeTo = 255;
+        v_.fadeTime = 0;
+        v_.fadeDuration = float(milliseconds);
+    }
+    void flash(int strength, int milliseconds) override
+    {
+        // FUN_004194b5: its strength, fading over the lightning's time
+        (void)milliseconds;
+        v_.flashStrength = float(std::clamp(strength, 0, 255)) / 255.0f;
+        v_.flashLeft = kFlashMilliseconds;
+    }
+    void shakeScreen(int amplitude, int milliseconds) override
+    {
+        v_.shakeAmplitude = amplitude;
+        v_.shakeLeft = float(milliseconds);
+    }
+    void keepWeapon() override
+    {
+        if (v_.character < v_.characters.size())
+            v_.keptWeapon = int(v_.characters[v_.character].rightHand);
+    }
+    void weaponBack() override
+    {
+        if (v_.character < v_.characters.size() && v_.keptWeapon >= 0)
+            v_.characters[v_.character].rightHand = size_t(v_.keptWeapon);
+        v_.heldWeaponShown = Viewer::ShownItem();
+    }
+    void holdWeapon(int weapon) override
+    {
+        if (v_.character >= v_.characters.size())
+            return;
+        Character& c = v_.characters[v_.character];
+        c.rightHand = rightHandNumber(c, weapon);
+        v_.heldWeaponShown = Viewer::ShownItem();
+    }
+    void heroTakesObjectModel(int object) override
+    {
+        if (object < 0 || size_t(object) >= v_.logic.objects.size())
+            return;
+        v_.heroObject = object;
+        v_.heroObjectBack = false;
+        v_.heroObjectClock = 0;
+        v_.heroObjectBody = CharacterMover();
+    }
+    void heroOwnModel() override
+    {
+        if (v_.heroObject < 0)
+            return;
+        v_.heroObjectBack = true;
+        v_.heroObjectClock = 0;
     }
 
 private:
@@ -1362,6 +2166,80 @@ void rainSquare(const Viewer& v, float out[3])
 // things shown (FUN_0044f695), the particles of every emitter, the rain's
 // new drops (FUN_00415dd7: one every 10 milliseconds somewhere in its
 // square), and the flash
+// How long the lightning of function 174 lasts (FUN_00465f85 -> FUN_00423059)
+
+// The actors' effects a frame on: their particles come out of their bone 1
+// or 3 (FUN_00454472, +0x334), turned as they are, and their models' animations
+// go on
+void stepActorEffects(Viewer& v, int milliseconds)
+{
+    for (size_t k = 0; k < v.actorEffects.size() && k < v.logic.actors.size(); k++) {
+        Viewer::ActorEffects& effects = v.actorEffects[k];
+        LevelActor& actor = v.logic.actors[k];
+        // Dying sets off its group 4 (+0x38 of its class); the orders to
+        // appear or go away with their effect, theirs
+        const bool startsDying = actor.presence == ActorPresence::Dying && effects.was != ActorPresence::Dying;
+        if (startsDying)
+            actor.effectGroup = 4;
+        effects.was = actor.presence;
+        if (actor.effectGroup >= 0) {
+            startActorEffects(v, k, actor.effectGroup);
+            actor.effectGroup = -1;
+        }
+        effects.player.step(effects.look, milliseconds);
+        if (effects.flashShown) {
+            effects.flashTime += float(milliseconds);
+            effects.flashPlayer.step(effects.flashLook, milliseconds);
+            const bool known = size_t(5) < v.levelModels.size() && !v.levelModels[5].animations.empty();
+            if (!known || effects.flashTime >= float(v.levelModels[5].animations[0].length))
+                effects.flashShown = false;
+        }
+        bool any = startsDying && actor.deathFlash >= 0;
+        for (const ParticleEmitter& e : effects.emitters)
+            any = any || e.system();
+        if (!any)
+            continue;
+        float place[3] = { actor.body.x, actor.body.y, actor.body.z + 100 };
+        if (actor.shown && actor.model >= 0 && size_t(actor.model) < v.levelModels.size()
+            && !actor.body.pose.place.empty()) {
+            std::vector<BoneMatrix> bones;
+            buildSkeleton(v.levelModels[size_t(actor.model)], actor.body.pose, bones);
+            // The bone of its effects (+0x334): 1, the dogs' class 3
+            // (FUN_00462646: TYNDALOS, ROTWEILER, ROTWEILER_ZOMBIE)
+            const size_t bone = actor.kind == 6 || actor.kind == 11 || actor.kind == 14 ? 3 : 1;
+            if (bones.size() > bone) {
+                float turn[9];
+                turnAboutZ(actor.body.heading, turn);
+                const float* b = bones[bone].m[3];
+                for (int i = 0; i < 3; i++)
+                    place[i] = turn[3 * i] * b[0] + turn[3 * i + 1] * b[1] + turn[3 * i + 2] * b[2];
+                place[0] += actor.body.x;
+                place[1] += actor.body.y;
+                place[2] += actor.body.z;
+            }
+        }
+        // The OPHTALMICIDE's light as it dies, where its bone 1 is
+        if (startsDying && actor.deathFlash >= 0) {
+            effects.flashShown = true;
+            effects.flashTime = 0;
+            std::memcpy(effects.flashPlace, place, sizeof(place));
+            effects.flashHeading = actor.body.heading;
+            effects.flashLook = ModelLook();
+            effects.flashPlayer.start(size_t(actor.deathFlash) < v.propertyAnimations.size()
+                                          ? &v.propertyAnimations[size_t(actor.deathFlash)]
+                                          : nullptr);
+            effects.flashPlayer.step(effects.flashLook, 1);
+        }
+        for (ParticleEmitter& e : effects.emitters) {
+            if (!e.system())
+                continue;
+            std::memcpy(e.place, place, sizeof(place));
+            e.turn = actor.body.heading;
+            e.step(milliseconds);
+        }
+    }
+}
+
 void stepEffects(Viewer& v, int milliseconds)
 {
     for (const LevelScripts::EffectRequest& r : v.scripts.takeEffectRequests()) {
@@ -1373,13 +2251,14 @@ void stepEffects(Viewer& v, int milliseconds)
                 v.rainOn = r.a != 0;
         } else {
             v.flashStrength = float(r.a) / 255.0f;
-            v.flashLeft = 100;
+            v.flashLeft = kFlashMilliseconds;
         }
     }
     for (ParticleEmitter& e : v.weaponEmitters) {
         std::memcpy(e.place, v.muzzle, sizeof(v.muzzle));
         e.step(milliseconds);
     }
+    stepActorEffects(v, milliseconds);
     v.muzzleFlash = std::max(0, v.muzzleFlash - milliseconds);
     for (size_t k = 0; k < v.thingEmitters.size(); k++) {
         int& shown = v.thingShown[k];
@@ -1389,6 +2268,26 @@ void stepEffects(Viewer& v, int milliseconds)
             v.thingEmitters[k].keepEmitting();
         }
         v.thingEmitters[k].step(milliseconds);
+    }
+    // The lights of the list +0x3C8: function 130 shows one and plays its
+    // animation from the start (FUN_0044fa60: the one playing ends first), 131
+    // hides it (FUN_0044faa5)
+    for (size_t k = 0; k < v.otherLights.size() && k < v.logic.others.size(); k++) {
+        const LevelOther& other = v.logic.others[k];
+        Viewer::OtherLight& light = v.otherLights[k];
+        if (!other.on) {
+            light.look.shown = false;
+            light.player.start(nullptr);
+        } else if (light.starts != other.starts) {
+            light.starts = other.starts;
+            light.player.finish(light.look);
+            const int a = other.animation;
+            light.player.start(a >= 0 && size_t(a) < v.propertyAnimations.size() ? &v.propertyAnimations[size_t(a)]
+                                                                                  : nullptr,
+                               light.look);
+            light.look.shown = true;
+        }
+        light.player.step(light.look, milliseconds);
     }
     if (v.rainOn && v.rain.system() && v.sceneShown) {
         float box[3];
@@ -1441,7 +2340,7 @@ void stepLevel(Viewer& v, float frameMilliseconds)
             }
         }
         // Zones: in and out (just put there: from out of all)
-        if (!v.stepKnown) {
+        if (!v.stepKnown || v.inZone.size() != v.logic.zoneTriggers.size()) {
             v.inZone.assign(v.logic.zoneTriggers.size(), false);
             v.zonesIn.clear();
             v.actionZone = -1;
@@ -1465,6 +2364,11 @@ void stepLevel(Viewer& v, float frameMilliseconds)
             leadHero(v, r.kind == LevelScripts::HeroRequest::Lead);
     }
     stepRadio(v, frameMilliseconds);
+    stepLevelObjects(v, frameMilliseconds);
+    stepMovers(v, frameMilliseconds);
+    if (v.pickupOn)
+        v.pickupClock += frameMilliseconds;
+    v.blinkClock += frameMilliseconds;
     stepEffects(v, int(frameMilliseconds));
     const int camera = v.scripts.takeCameraRequest();
     if (camera >= 0)
@@ -1556,7 +2460,7 @@ void addAimingScreen(Viewer& v, std::vector<OverlayRect>& rects, int millisecond
         if (p.name != name)
             continue;
         auto found = v.clip.find(weapon->number);
-        const int bullets = found != v.clip.end() ? found->second : weapon->shotsPerClip;
+        const int bullets = found != v.clip.end() ? found->second : weapon->clipBullets;
         const float u0 = float(p.x) / float(v.menu.atlasWidth), u1 = float(p.x + p.width) / float(v.menu.atlasWidth);
         const float v0 = float(p.y) / float(v.menu.atlasHeight), v1 = float(p.y + p.height) / float(v.menu.atlasHeight);
         for (int k = 0; k < std::min(bullets, 40); k++)
@@ -1579,6 +2483,44 @@ void addAimingScreen(Viewer& v, std::vector<OverlayRect>& rects, int millisecond
     }
 }
 
+// Whether the text a script shows is a subtitle waiting for the use button
+// (function 154)
+bool messageIsSubtitle(const Viewer& v)
+{
+    return !v.scripts.question() && v.scripts.message()
+           && v.scripts.messageStyle() == LevelScripts::MessageStyle::Subtitle;
+}
+
+// The use button on the text the game shows (FUN_0043ce5f, FUN_0043d661):
+// the letters not shown yet all come; then the next line if more follow; then
+// it closes (a question: answered). False if nothing is shown
+bool useOnText(Viewer& v)
+{
+    const LevelScripts::Question* question = v.scripts.question();
+    const std::string* message = v.scripts.message();
+    if (!question && !message && v.notice.empty())
+        return false;
+    const std::string& text = question ? question->text : message ? *message : v.notice;
+    if (v.menuLoaded && v.textBoxOf == text) {
+        if (v.textBox.shown < text.size()) {
+            v.textBox.shown = text.size();
+            return true;
+        }
+        if (!messageIsSubtitle(v) && v.textBox.firstLine + 2 < gameTextBoxLines(v.menu, text)) {
+            v.textBox.firstLine++;
+            return true;
+        }
+    }
+    if (question)
+        v.scripts.answer(v.chosenAnswer);
+    else if (message)
+        v.scripts.closeMessage();
+    else
+        v.notice.clear();
+    v.textBoxOf.clear();
+    return true;
+}
+
 void showQuestion(Viewer& v)
 {
     const LevelScripts::Question* question = v.scripts.question();
@@ -1586,9 +2528,46 @@ void showQuestion(Viewer& v)
     if (!question && !message && !v.notice.empty())
         message = &v.notice;
     std::vector<OverlayRect> rects;
+    // The letters: one a frame of 30 a second
+    const uint64_t clockNow = milliseconds();
+    static uint64_t clockBefore = clockNow;
+    v.textClock += float(std::min<uint64_t>(clockNow - clockBefore, 100));
+    clockBefore = clockNow;
+    int letters = 0;
+    for (; v.textClock >= 1000.0f / 30.0f; v.textClock -= 1000.0f / 30.0f)
+        letters++;
+    // The quick save's message goes after 5 seconds, if it is still shown
+    if (!v.quickSaveMessage.empty() && milliseconds() - v.quickSavedAt > 5000) {
+        if (v.scripts.subtitle() == v.quickSaveMessage)
+            v.scripts.setSubtitle(std::string());
+        v.quickSaveMessage.clear();
+    }
+    // The subtitle of the scripts (function 110)
+    const std::string& subtitle = v.scripts.subtitle();
+    if (subtitle != v.subtitleOf) {
+        v.subtitleOf = subtitle;
+        v.subtitleShown = 0;
+    }
+    v.subtitleShown = std::min(v.subtitleShown + size_t(letters), subtitle.size());
+    if (v.menuLoaded && !subtitle.empty()) {
+        const std::vector<OverlayRect> sub = gameSubtitleRects(v.menu, subtitle, v.subtitleShown);
+        rects.insert(rects.end(), sub.begin(), sub.end());
+    }
     if ((question || message) && v.menuLoaded) {
-        rects = textBoxRects(v.menu, question ? question->text : *message,
-                             question ? question->answers : std::vector<std::string>(), v.chosenAnswer);
+        const std::string& text = question ? question->text : *message;
+        if (v.textBoxOf != text) {
+            v.textBoxOf = text;
+            v.textBox = GameTextBox();
+            v.textBox.text = text;
+            if (question)
+                v.textBox.answers = question->answers;
+        }
+        v.textBox.chosen = v.chosenAnswer;
+        v.textBox.shown = std::min(v.textBox.shown + size_t(letters), text.size());
+        v.textBox.frame += letters;
+        const std::vector<OverlayRect> box = messageIsSubtitle(v) ? gameSubtitleRects(v.menu, text, v.textBox.shown)
+                                                                  : gameTextBoxRects(v.menu, v.textBox);
+        rects.insert(rects.end(), box.begin(), box.end());
     } else if ((question || message) && !v.font.rgba.empty()) {
         constexpr float kScale = 2.0f, kLine = kGlyphSize * kScale + 6.0f;
         const std::vector<std::string> lines = wrapText(question ? question->text : *message, 36);
@@ -1647,11 +2626,26 @@ const WeaponCharacteristics* heldWeapon(const Character& c)
 // the game yet)
 constexpr float kShotRange = 2000.0f, kShotCone = 0.5f;
 
-// While aiming with a weapon that locks onto targets, the hero turns towards
-// the nearest actor ahead (FUN_00438920 looks for one)
-void lockOn(Viewer& v, const WeaponCharacteristics& weapon, float frameMilliseconds)
+// The weights of the hero's mixes from where it looks across (x) and up (y),
+// 0..1 each, 0.5 straight ahead (FUN_00434b62): 0 (1-x)y, 1 xy, 2 x(1-y),
+// 3 (1-x)(1-y)
+void setLookWeights(CharacterMover& mover, float x, float y)
 {
-    if (!weapon.autolock || !aimingState(v.mover.state) || !v.logicLoaded)
+    mover.mixWeights[0] = (1 - x) * y;
+    mover.mixWeights[1] = x * y;
+    mover.mixWeights[2] = x * (1 - y);
+    mover.mixWeights[3] = (1 - x) * (1 - y);
+}
+
+// While aiming with a weapon that locks onto targets, the hero turns towards
+// the nearest actor ahead (FUN_00438920 looks for one), and its aim follows it
+// up and down: from 145 cm over its feet to the target's aim height (+0x262),
+// each of its side and up axes gives (1 + its share of the way) / 2. With no
+// target, straight ahead
+void lockOn(Viewer& v, const WeaponCharacteristics* weapon, float frameMilliseconds)
+{
+    setLookWeights(v.mover, 0.5f, 0.5f);
+    if (!weapon || !weapon->autolock || !aimingState(v.mover.state) || !v.logicLoaded)
         return;
     const int target = aimedActor(v.logic.actors, v.mover, kShotRange, kShotCone);
     if (target < 0)
@@ -1661,6 +2655,55 @@ void lockOn(Viewer& v, const WeaponCharacteristics& weapon, float frameMilliseco
     const float left = std::remainder(wanted - v.mover.heading, 2.0f * 3.14159265f);
     const float part = std::min(1.0f, frameMilliseconds * 0.01f);
     v.mover.heading += left * part;
+    const float way[3] = { a.body.x - v.mover.x, a.body.y - v.mover.y, a.body.z + aimHeight(a.kind) - (v.mover.z + 145.0f) };
+    const float length = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+    if (length < 1.0f)
+        return;
+    // At heading 0 the hero looks along +y: its side (x) axis is +x
+    const float side = (way[0] * std::cos(v.mover.heading) + way[1] * std::sin(v.mover.heading)) / length;
+    const float up = way[2] / length;
+    setLookWeights(v.mover, std::clamp((side + 1) / 2, 0.0f, 1.0f), std::clamp((up + 1) / 2, 0.0f, 1.0f));
+}
+
+// A shot hits an actor: the effects of its weapon's impact go off
+// (FUN_00454007, the actor's +0x34 from its +0x28): what its model was playing
+// ends, and the three slots of the impact's group (0: 0 to 2, 1: 16 to 18,
+// 2: 20 to 22) start: their particle systems let particles out (FUN_0041f41a)
+// and the property animation on its model starts again (FUN_0041d9be). The
+// light's animations (kind 3) are not done
+void startActorEffects(Viewer& v, size_t actor, int first);
+void actorHit(Viewer& v, size_t actor, int impact)
+{
+    if (actor >= v.actorEffects.size() || actor >= v.logic.actors.size())
+        return;
+    Viewer::ActorEffects& effects = v.actorEffects[actor];
+    effects.player.finish(effects.look);
+    startActorEffects(v, actor, impact == 1 ? 16 : impact == 2 ? 20 : 0);
+}
+
+// A group of an actor's effects goes off (its three slots from the first;
+// FUN_00454007, FUN_004540bd, FUN_00454111, FUN_00454165): particle systems
+// let particles out, a property animation starts again on its model. The
+// light's animations (kind 3) are not done
+void startActorEffects(Viewer& v, size_t actor, int first)
+{
+    if (actor >= v.actorEffects.size() || actor >= v.logic.actors.size() || first < 0 || first + 3 > 24)
+        return;
+    Viewer::ActorEffects& effects = v.actorEffects[actor];
+    const LevelActor& a = v.logic.actors[actor];
+    for (int e = first; e < first + 3; e++) {
+        int kind = a.effectKind[e], number = a.effectNumber[e];
+        if (kind == 4 && number >= 0 && number < 24) {
+            kind = a.effectKind[number];
+            number = a.effectNumber[number];
+        }
+        if (kind == 1 && effects.emitters[size_t(e)].system())
+            effects.emitters[size_t(e)].keepEmitting();
+        else if (kind == 2 && number >= 0 && size_t(number) < v.propertyAnimations.size()) {
+            effects.player.finish(effects.look);
+            effects.player.start(&v.propertyAnimations[size_t(number)]);
+        }
+    }
 }
 
 // A shot leaves the weapon: it hits the actor aimed at, if there is one
@@ -1673,7 +2716,8 @@ void shoot(Viewer& v, const WeaponCharacteristics& weapon)
         return;
     LevelActor& a = v.logic.actors[size_t(target)];
     const NpcCharacteristics* npc = a.kind >= 0 && a.kind < kNpcKinds ? &v.npcs[size_t(a.kind)] : nullptr;
-    hurtActor(a, weapon.damage, npc);
+    if (hurtActor(a, weapon.damage, npc, std::hypot(a.body.x - v.mover.x, a.body.y - v.mover.y), weapon.number))
+        actorHit(v, size_t(target), weapon.impact);
 }
 
 // The variation of the actions (FUN_0043a286): 1 with the flashlight on and
@@ -1690,6 +2734,7 @@ int actionVariation(const Character& c, bool flashlightOn)
 // camera space) and the light everywhere, by the viewer's light mode
 std::vector<GlowQuad> particleQuads(const Viewer& v);
 void useFlareHand(Viewer& v, const HandLight& light);
+void addBlinkQuads(const Viewer& v, std::vector<GlowQuad>& out);
 
 void showLight(Viewer& v)
 {
@@ -1701,15 +2746,44 @@ void showLight(Viewer& v)
         worldDirectionToCamera(v.scene, v.beamAim, aim);
     }
     setFlashlight(on, place, aim, kFlashlightReach);
+    // The lights of type 2 that reach the camera's scene: those of the list
+    // +0x3C8 (their field +0x40 at 0; FUN_0041c6d0, FUN_00419e50)
+    std::vector<SceneLight> sceneLights;
+    // The lightning (FUN_00423059) is one of them too: a light of type 2 at
+    // the world's origin reaching 100000 cm (its +0x40 at 0: it lights the
+    // scene), its strength going down to nothing along its time (FUN_004227df).
+    // Lit in the same image as the flashlight's beam, they meet without an edge
+    if (v.sceneShown && v.light == LightMode::Flashlight && v.flashLeft > 0) {
+        SceneLight light;
+        const float origin[3] = { 0, 0, 0 };
+        worldToCamera(v.scene, origin, light.place);
+        light.reach = 100000.0f;
+        for (float& c : light.colour)
+            c = v.flashStrength * float(v.flashLeft) / float(kFlashMilliseconds);
+        sceneLights.push_back(light);
+    }
+    if (v.sceneShown && v.light == LightMode::Flashlight)
+        for (size_t k = 0; k < v.otherLights.size() && k < v.logic.others.size(); k++) {
+            const LightLook& look = v.otherLights[k].look;
+            if (!look.shown || !look.lightsScene || look.reach <= 0
+                || look.colour[0] + look.colour[1] + look.colour[2] == 0)
+                continue;
+            SceneLight light;
+            worldToCamera(v.scene, v.logic.others[k].place, light.place);
+            light.reach = look.reach;
+            for (int i = 0; i < 3; i++)
+                light.colour[i] = float(look.colour[i]) / 255.0f;
+            sceneLights.push_back(light);
+        }
+    setSceneLights(sceneLights);
     setGlows(on ? v.flareRects : std::vector<OverlayRect>());
     // The glows' image, with the textures of the level's particle systems
     static const HandLight noLight;
     const Character* hero = v.character < v.characters.size() ? &v.characters[v.character] : nullptr;
     useFlareHand(v, hero && hero->leftHand < hero->leftHands.size() ? hero->leftHands[hero->leftHand].light : noLight);
-    // A flash of lightning lights the whole scene a moment (FUN_00423059)
-    if (v.flashLeft > 0 && v.light == LightMode::Flashlight)
-        setLight(v.flashStrength);
-    setGlowQuads(particleQuads(v));
+    std::vector<GlowQuad> glows = particleQuads(v);
+    addBlinkQuads(v, glows);
+    setGlowQuads(glows);
 }
 
 // The places of the flare's pictures in the image of the glows: FLARE and
@@ -1761,7 +2835,70 @@ void useFlareHand(Viewer& v, const HandLight& light)
         x += texture.width + 8;
         row = std::max(row, texture.height);
     }
+    // The items' glint after them
+    v.blinkPlace = { -1, -1 };
+    if (!v.blink.rgba.empty()) {
+        if (x + v.blink.width > kGlowWidth) {
+            x = 0;
+            y += row + 8;
+        }
+        if (y + v.blink.height <= kGlowHeight) {
+            put(v.blink, x, y);
+            v.blinkPlace = { x, y };
+        }
+    }
     setGlowImage(kGlowWidth, kGlowHeight, image.data());
+}
+
+// The glints of the items to take (FUN_00422cde, FUN_004157d5): each shown
+// object of the level with the flag 0x10 (0x100 sets it, FUN_0046850c) has
+// one at its place, turning (5 degrees a millisecond) and beating (up and
+// down in 1.6 seconds), added as light, 80 cm wide up to 70 pixels; with the
+// flag 0x40 only where the flashlight lights it and as much (FUN_00422e76),
+// else always at 128
+void addBlinkQuads(const Viewer& v, std::vector<GlowQuad>& out)
+{
+    if (!v.sceneShown || !v.logicLoaded || v.blinkPlace[0] < 0)
+        return;
+    const int clock = int(v.blinkClock);
+    int beat = ((clock >> 5) % 50) * 512 / 50;
+    if (beat > 0x100)
+        beat = 0x200 - beat;
+    beat = std::min(beat, 0xFF);
+    const float angle = std::fmod(float(clock) * 5.0f, 360.0f) * 3.14159265f / 180.0f;
+    for (const LevelObject& object : v.logic.objects) {
+        if (!object.visible || (object.flags & (0x10 | 0x100)) == 0)
+            continue;
+        float light = 128;
+        if (object.flags & 0x40) {
+            if (!v.beamOn)
+                continue;
+            light = 255.0f * flashlightStrength(v.beamPlace, v.beamAim, object.place);
+            if (light <= 0)
+                continue;
+        }
+        float c[3];
+        worldToCamera(v.scene, object.place, c);
+        if (c[1] <= 1.0f)
+            continue;
+        float x, y;
+        projectToPicture(v.scene, c, x, y);
+        const float half = std::min(v.scene.focal * 80.0f / c[1], 35.0f);
+        const uint32_t grey = uint32_t(std::clamp(light * float(beat) / 256.0f, 0.0f, 255.0f));
+        GlowQuad q;
+        q.colour = grey | grey << 8 | grey << 16 | 0xFF000000u;
+        q.depth = c[1];
+        const float cs = std::cos(angle) * half, sn = std::sin(angle) * half;
+        const float dx[4] = { -cs + sn, cs + sn, -cs - sn, cs - sn }, dy[4] = { -sn - cs, sn - cs, -sn + cs, sn + cs };
+        const float us[4] = { 0, 1, 0, 1 }, vs[4] = { 0, 0, 1, 1 };
+        for (int k = 0; k < 4; k++) {
+            q.x[k] = x + dx[k];
+            q.y[k] = y + dy[k];
+            q.u[k] = (float(v.blinkPlace[0]) + us[k] * float(v.blink.width)) / float(kGlowWidth);
+            q.v[k] = (float(v.blinkPlace[1]) + vs[k] * float(v.blink.height)) / float(kGlowHeight);
+        }
+        out.push_back(q);
+    }
 }
 
 // The particles to draw this frame, as the game draws them (FUN_0041e6df):
@@ -1795,12 +2932,15 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
         for (const Particle& p : emitter.particles()) {
             if (!emitter.drawn(p))
                 continue;
-            const int blend = s->shape == ParticleShape::Streak ? 3 : p.blend;
-            const float strength = blend == 0 ? 0.5f : blend == 3 ? 0.25f : 1.0f;
+            // Its way of blending (the streaks always 3, grey; FUN_0041e6df)
+            // and the alpha of that way (DAT_005258a8: 0x7F, 0xFF, 0xFF, 0x3F)
+            const int blend = s->shape == ParticleShape::Streak ? 3 : std::clamp(p.blend, 0, 3);
+            static const uint32_t kAlphas[4] = { 0x7F, 0xFF, 0xFF, 0x3F };
             const float grey = s->shape == ParticleShape::Streak ? 0.5f : 1.0f;
-            auto part = [&](uint8_t c) { return uint32_t(std::clamp(float(c) * grey * strength, 0.0f, 255.0f)); };
+            auto part = [&](uint8_t c) { return uint32_t(std::clamp(float(c) * grey, 0.0f, 255.0f)); };
             GlowQuad q;
-            q.colour = part(p.colour[0]) | part(p.colour[1]) << 8 | part(p.colour[2]) << 16 | 0xFF000000u;
+            q.blend = blend;
+            q.colour = part(p.colour[0]) | part(p.colour[1]) << 8 | part(p.colour[2]) << 16 | kAlphas[blend] << 24;
             const float us[4] = { p.u0, p.u1, p.u0, p.u1 }, vs[4] = { p.v0, p.v0, p.v1, p.v1 };
             for (int k = 0; k < 4; k++) {
                 q.u[k] = (ax + us[k] * tw) / float(kGlowWidth);
@@ -1849,6 +2989,10 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
         draw(e);
     for (const ParticleEmitter& e : v.weaponEmitters)
         draw(e);
+    for (const Viewer::ActorEffects& effects : v.actorEffects)
+        for (const ParticleEmitter& e : effects.emitters)
+            if (e.system())
+                draw(e);
     if (v.rainOn)
         draw(v.rain);
     return out;
@@ -2005,15 +3149,63 @@ void aimFlashlight(Viewer& v, const Character& c, const std::vector<BoneMatrix>&
 // flashlight on, the free look key and the arrows, or the left mouse button
 // and the mouse, turn the flashlight; let go, it comes back. Clears the
 // arrows it uses
+// The left stick moves the hero freely (ours; the game has only its tank
+// controls, which the directional pad keeps): the hero turns towards where
+// the stick points as seen from the camera and walks that way, running with
+// the stick pushed fully (or with run). The camera of when the stick was
+// pushed stays the reference until it is let go, so that a change of camera
+// does not turn the way round
+void freeStick(Viewer& v, CharacterKeys& keys, float frameMilliseconds)
+{
+    float x, y;
+    padStick(true, x, y);
+    const float push = std::sqrt(x * x + y * y);
+    if (push <= 0 || !v.placed || v.still || v.heroLed || v.onPath || keys.aim || !v.sceneShown
+        || v.mover.state == CharacterState::Dead) {
+        v.stickHeld = false;
+        return;
+    }
+    if (!v.stickHeld) {
+        v.stickScene = v.scene;
+        v.stickHeld = true;
+    }
+    const float origin[3] = { 0, 0, 0 }, ahead[3] = { 0, 1, 0 }, side[3] = { 1, 0, 0 };
+    float o[3], f[3], r[3];
+    cameraToWorld(v.stickScene, origin, o);
+    cameraToWorld(v.stickScene, ahead, f);
+    cameraToWorld(v.stickScene, side, r);
+    float fx = f[0] - o[0], fy = f[1] - o[1], rx = r[0] - o[0], ry = r[1] - o[1];
+    const float fl = std::max(std::sqrt(fx * fx + fy * fy), 1e-4f), rl = std::max(std::sqrt(rx * rx + ry * ry), 1e-4f);
+    fx /= fl;
+    fy /= fl;
+    rx /= rl;
+    ry /= rl;
+    const float dx = rx * x + fx * y, dy = ry * x + fy * y;
+    const float wanted = std::atan2(-dx, dy);  // at heading 0 the hero looks along +y, more is left
+    const float off = std::remainder(wanted - v.mover.heading, 2.0f * 3.14159265f);
+    const float most = 7.0f * frameMilliseconds / 1000.0f;  // radians it turns in this frame
+    v.mover.heading += std::clamp(off, -most, most);
+    keys.left = keys.right = keys.back = false;
+    keys.forward = keys.forward || std::fabs(off) < 1.2f;
+    keys.run = keys.run || push > 0.9f;
+}
+
 void freeLook(Viewer& v, CharacterKeys& keys, float frameMilliseconds)
 {
     const bool standing = v.mover.state == CharacterState::Idle && !keys.aim;
+    float padX, padY;
+    padStick(false, padX, padY);
+    const bool withPad = padX != 0 || padY != 0;
     const bool withKeys = controlHeld(v.gameKeys, kActionFreeLook);
     const bool withMouse = mouseButtonHeld(false);
     const float seconds = frameMilliseconds / 1000.0f;
     float mouseX, mouseY;
     mousePixelPosition(mouseX, mouseY);
-    if (v.flashlightOn && standing && (withKeys || withMouse)) {
+    if (v.flashlightOn && standing && (withKeys || withMouse || withPad)) {
+        if (withPad) {
+            v.lookYaw -= padX * kLookSpeed * seconds;
+            v.lookPitch += padY * kLookSpeed * seconds;
+        }
         if (withKeys) {
             v.lookYaw += ((keys.left ? 1.0f : 0.0f) - (keys.right ? 1.0f : 0.0f)) * kLookSpeed * seconds;
             v.lookPitch += ((keys.forward ? 1.0f : 0.0f) - (keys.back ? 1.0f : 0.0f)) * kLookSpeed * seconds;
@@ -2071,6 +3263,27 @@ std::vector<PointLight> levelLights(const Viewer& v)
             light.reach = l.reach;
             lights.push_back(light);
         }
+    // The lightning (FUN_00423059): a light of type 2 at the world's origin
+    // reaching 100000 cm, its strength going down along its time
+    if (v.flashLeft > 0) {
+        PointLight light;
+        for (float& c : light.colour)
+            c = v.flashStrength * float(v.flashLeft) / float(kFlashMilliseconds);
+        light.reach = 100000.0f;
+        lights.push_back(light);
+    }
+    // The lights of the list +0x3C8 (type 2; FUN_0044f99f)
+    for (size_t k = 0; k < v.otherLights.size() && k < v.logic.others.size(); k++) {
+        const LightLook& look = v.otherLights[k].look;
+        if (!look.shown || look.reach <= 0)
+            continue;
+        PointLight light;
+        std::memcpy(light.place, v.logic.others[k].place, sizeof(light.place));
+        for (int i = 0; i < 3; i++)
+            light.colour[i] = float(look.colour[i]) / 255.0f;
+        light.reach = look.reach;
+        lights.push_back(light);
+    }
     if (v.heroLightOn) {
         PointLight light;
         std::memcpy(light.place, v.heroLight, sizeof(light.place));
@@ -2118,6 +3331,124 @@ void stepLedHero(Viewer& v, float frameMilliseconds)
     }
 }
 
+void posePickup(const Viewer& v, std::vector<PosedPiece>& out);
+
+// A frame of the hero on its line (FUN_004379da): with the buttons of its
+// forward mask held it plays its forward animation and goes on by as much as
+// the animation moves it, with the back mask its back one and goes back, else
+// its still one; it stands on the line where it has got (between its ends)
+// turned as the places at both ends say, in between
+void stepPath(Viewer& v, const SkeletonModel& model, float milliseconds)
+{
+    const bool on = (v.inputHeld & v.pathForwardMask) != 0, back = !on && (v.inputHeld & v.pathBackMask) != 0;
+    const int identifier = on ? v.pathForward : back ? v.pathBack : v.pathIdle;
+    int asked = animationWithIdentifier(model, identifier);
+    if (asked < 0)
+        asked = animationWithIdentifier(model, v.pathIdle);
+    if (asked >= 0) {
+        CharacterMover body = v.mover;
+        body.x = body.y = body.z = 0;
+        body.heading = 0;
+        moveBody(body, model, asked, milliseconds, 0, nullptr);
+        const float moved = std::sqrt(body.x * body.x + body.y * body.y + body.z * body.z);
+        body.x = v.mover.x;
+        body.y = v.mover.y;
+        body.z = v.mover.z;
+        body.heading = v.mover.heading;
+        v.mover = body;
+        if (on)
+            v.pathAt += moved;
+        else if (back)
+            v.pathAt -= moved;
+    }
+    v.pathAt = std::clamp(v.pathAt, 0.0f, v.pathLength);
+    if (v.pathFrom < 0 || v.pathTo < 0 || size_t(std::max(v.pathFrom, v.pathTo)) >= v.logic.markers.size())
+        return;
+    const LevelMarker& a = v.logic.markers[size_t(v.pathFrom)];
+    const LevelMarker& b = v.logic.markers[size_t(v.pathTo)];
+    const float t = v.pathLength > 0 ? v.pathAt / v.pathLength : 0.0f;
+    v.mover.x = a.place[0] + (b.place[0] - a.place[0]) * t;
+    v.mover.y = a.place[1] + (b.place[1] - a.place[1]) * t;
+    v.mover.z = a.place[2] + (b.place[2] - a.place[2]) * t;
+    v.mover.heading = a.angles[2] + std::remainder(b.angles[2] - a.angles[2], 2.0f * 3.14159265f) * t;
+}
+
+// The object whose model the hero is drawn with (scene orders 49, 50): its
+// model playing the hero's animation asked for, where the hero is; the hero's
+// own is hidden 2 s after taking it, the object's 2 s after giving it back
+// (FUN_00438520)
+void poseHeroObject(Viewer& v, std::vector<PosedPiece>& out)
+{
+    if (v.heroObject < 0 || size_t(v.heroObject) >= v.logic.objects.size())
+        return;
+    const LevelObject& object = v.logic.objects[size_t(v.heroObject)];
+    if (object.model < 0 || size_t(object.model) >= v.levelModels.size())
+        return;
+    if (v.heroObjectBack && v.heroObjectClock >= 2000) {
+        v.heroObject = -1;
+        return;
+    }
+    const SkeletonModel& model = v.levelModels[size_t(object.model)];
+    int asked = v.ledAnimation >= 0 ? animationWithIdentifier(model, v.ledAnimation) : -1;
+    if (asked < 0 && !model.animations.empty())
+        asked = v.heroObjectBody.animation >= 0 ? v.heroObjectBody.animation : 0;
+    CharacterMover& body = v.heroObjectBody;
+    if (asked >= 0) {
+        body.x = body.y = body.z = 0;
+        body.heading = 0;
+        moveBody(body, model, asked, 16.0f, 0, nullptr);
+    }
+    std::vector<BoneMatrix> bones;
+    if (!body.pose.place.empty())
+        buildSkeleton(model, body.pose, bones);
+    else
+        poseSkeleton(model, model.animations.size(), 0, bones);
+    PosedPiece piece{ &model, {} };
+    skinVertices(model, bones, piece.vertices);
+    turnAboutZ(v.mover.heading, piece.turn);
+    piece.place[0] = v.mover.x;
+    piece.place[1] = v.mover.y;
+    piece.place[2] = v.mover.z;
+    piece.firstTexture = firstTextureOf(v, &model);
+    piece.shadow = true;
+    piece.shadowFloor = v.mover.z;
+    out.push_back(std::move(piece));
+}
+
+// Whether the hero's own model is drawn (not while it has an object's, 2 s
+// after taking it)
+bool heroOwnModelShown(const Viewer& v)
+{
+    return v.heroObject < 0 || v.heroObjectBack || v.heroObjectClock < 2000;
+}
+
+// The screen's effects of a frame: the fade of the scene, the shaking and the
+// cinema bands
+void stepScreenEffects(Viewer& v, float milliseconds)
+{
+    if (v.fadeOn) {
+        v.fadeTime += milliseconds;
+        if (v.fadeTime >= v.fadeDuration)
+            v.fadeOn = false;  // the game stops drawing it (+0x7D1)
+    }
+    if (v.fadeOn) {
+        const float value = (float(v.fadeFrom) + float(v.fadeTo - v.fadeFrom) * v.fadeTime / std::max(v.fadeDuration, 1.0f)) / 255.0f;
+        setSceneFade(v.fadeBlack ? value : 0.0f, v.fadeBlack ? 0.0f : value);
+    } else
+        setSceneFade(0, 0);
+    if (v.shakeLeft > 0 && v.shakeAmplitude > 0) {
+        v.shakeLeft -= milliseconds;
+        const int a = v.shakeAmplitude;
+        setSceneShake(float(std::clamp(std::rand() % a - a / 2, -100, 100)), float(std::clamp(std::rand() % a - a / 2, -40, 40)));
+    } else
+        setSceneShake(0, 0);
+    const float by = 3.0f * milliseconds * 60.0f / 1000.0f;
+    v.bands = std::clamp(v.bands + (v.bandsOn ? by : -by), 0.0f, 40.0f);
+    setCinemaBands(v.bands);
+    if (v.heroObject >= 0)
+        v.heroObjectClock += milliseconds;
+}
+
 // One frame of the chosen character: led by the keys, or the animation looked
 // at standing still. Shows it (or nothing)
 void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
@@ -2129,6 +3460,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         if (v.sceneShown) {
             poseLevelObjects(v, pieces);
             poseLevelActors(v, pieces);
+            poseMovers(v, pieces);
         }
         placePieces(pieces, v.scene, levelLit(v) ? 1 : 0);
         return;
@@ -2142,6 +3474,15 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         const int before = v.mover.animation;
         const WeaponCharacteristics* weapon = heldWeapon(character);
         v.mover.armed = weapon != nullptr;
+        // The clip and the box of the weapon held: a shot with an empty clip
+        // reloads if there are bullets in the box
+        v.mover.clipEmpty = v.mover.canReload = false;
+        if (weapon) {
+            const auto found = v.clip.find(weapon->number);
+            const int bullets = found != v.clip.end() ? found->second : weapon->clipBullets;
+            v.mover.clipEmpty = bullets < std::max(weapon->bulletsPerShot, 1);
+            v.mover.canReload = itemCount(v.scripts.state().inventory, weapon->ammunitionItem) > 0;
+        }
         const CollisionMap* collision = v.logic.hasCollision ? &v.logic.collision : nullptr;
         const int asked = v.ledAnimation >= 0 ? animationWithIdentifier(character.model, v.ledAnimation) : -1;
         if (v.ledAnimation >= 0 && asked < 0)
@@ -2151,24 +3492,45 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
             // once it plays itself (not the one before it waiting for a window
             // of its transition, nor the blend into it) and reaches its end;
             // a looping one plays on until another is asked for
+            const float was[4] = { v.mover.x, v.mover.y, v.mover.z, v.mover.heading };
             const AnimationClock clock = moveBody(v.mover, character.model, asked, frameMilliseconds, 0, collision);
+            if (!v.ledMove) {
+                v.mover.x = was[0];
+                v.mover.y = was[1];
+                v.mover.z = was[2];
+            }
+            if (!v.ledTurn)
+                v.mover.heading = was[3];
             if (!v.mover.blending && v.mover.animation == asked && clock == AnimationClock::Ended)
                 v.ledAnimation = -1;
-        } else if (actions)
+        } else if (v.onPath)
+            stepPath(v, character.model, frameMilliseconds);
+        else if (actions)
             moveCharacter(v.mover, character.model, *actions, actionVariation(character, v.flashlightOn),
                           v.heroLed ? v.ledButtons : buttons, frameMilliseconds, collision);
         stepLedHero(v, frameMilliseconds);
-        if (weapon) {
-            lockOn(v, *weapon, frameMilliseconds);
-            if (v.mover.fired) {
-                // The shot: +0xC (FUN_0046a0e2; +0xF is the empty click, with no bullets)
+        lockOn(v, weapon, frameMilliseconds);
+        if (weapon && v.mover.reloaded)
+            reloadInventoryItem(v, weapon->item);
+        if (weapon && v.mover.fired) {
+            // The clip, in bullets: a shot takes its bullets (FUN_004490fa);
+            // with too few, the empty click (+0xF) and no shot (FUN_0046a0e2)
+            auto found = v.clip.find(weapon->number);
+            int& bullets = found != v.clip.end() ? found->second : (v.clip[weapon->number] = weapon->clipBullets);
+            const int used = std::max(weapon->bulletsPerShot, 1);
+            if (bullets < used)
+                playWeaponSound(v, 3);
+            else {
+                bullets -= used;
+                // The pad shakes and the level's script for shots starts with
+                // the weapon (FUN_004346c0)
+                rumblePad(float(0x80) / 255.0f, 10 * 1000 / 60);
+                if (v.scripts.shotScript() >= 0)
+                    v.scripts.startEvent(v.scripts.shotScript(), { weapon->number, 0, 0 });
+                // The shot: +0xC (FUN_0046a0e2)
                 playWeaponSound(v, 0);
                 shoot(v, *weapon);
                 weaponFired(v, character);
-                // The clip (ours until reloading is done: full again when empty)
-                auto found = v.clip.find(weapon->number);
-                int& bullets = found != v.clip.end() ? found->second : (v.clip[weapon->number] = weapon->shotsPerClip);
-                bullets = bullets > 1 ? bullets - 1 : std::max(weapon->shotsPerClip, 1);
             }
         }
         heroSounds(v);
@@ -2195,6 +3557,8 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     // The character turns about z by its heading and stands with its feet at
     // its place
     std::vector<PosedPiece> pieces = poseCharacter(character, bones, v.muzzleFlash > 0);
+    if (!heroOwnModelShown(v))
+        pieces.clear();
     for (PosedPiece& piece : pieces) {
         turnAboutZ(v.mover.heading, piece.turn);
         piece.place[0] = v.mover.x;
@@ -2221,6 +3585,9 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     }
     poseLevelObjects(v, pieces);
     poseLevelActors(v, pieces);
+    poseMovers(v, pieces);
+    poseHeroObject(v, pieces);
+    posePickup(v, pieces);
     placePieces(pieces, v.scene, levelLit(v) ? 1 : 0, levelLights(v));
 }
 
@@ -2376,22 +3743,98 @@ const ItemInfo& itemInfo(Viewer& v, int item)
 
 // What the scripts gave the hero with the game telling it (function 23):
 // "You take..." until the use key closes it
+void showItemModel(Viewer& v, Viewer::ShownItem& shown, int item);
+void showViewerTextures(const Viewer& v);
+
 void showPickups(Viewer& v)
 {
-    for (const InventoryItem& taken : v.scripts.takePickups())
+    for (const InventoryItem& taken : v.scripts.takePickups()) {
         v.notice = takenText(itemInfo(v, taken.item), taken.count);
+        // Its model comes (FUN_00456dad: \ITEM\IT3D_N)
+        showItemModel(v, v.pickupShown, taken.item);
+        v.pickupOn = v.pickupShown.loaded;
+        v.pickupClock = 0;
+        showViewerTextures(v);
+    }
+    // Gone with its text
+    if (v.pickupOn && v.notice.empty()) {
+        v.pickupOn = false;
+        showViewerTextures(v);
+    }
+}
+
+// The item taken in front of the camera (FUN_0045767e, FUN_004572cc): it
+// comes near from farther away, then turns about the screen's up 2 degrees a
+// frame of 30 a second; lit by its own light
+void posePickup(const Viewer& v, std::vector<PosedPiece>& out)
+{
+    if (!v.pickupOn || !v.pickupShown.loaded || !v.sceneShown)
+        return;
+    const SkeletonModel& model = v.pickupShown.model;
+    // Its size: the farthest of its points from its middle
+    float low[3] = { 1e9f, 1e9f, 1e9f }, high[3] = { -1e9f, -1e9f, -1e9f };
+    for (const ModelVertex& p : model.vertices) {
+        const float q[3] = { p.x, p.y, p.z };
+        for (int i = 0; i < 3; i++) {
+            low[i] = std::min(low[i], q[i]);
+            high[i] = std::max(high[i], q[i]);
+        }
+    }
+    const float middle[3] = { (low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2 };
+    float radius = 1;
+    for (const ModelVertex& p : model.vertices) {
+        const float d[3] = { p.x - middle[0], p.y - middle[1], p.z - middle[2] };
+        radius = std::max(radius, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+    }
+    // Near: its size a fifth of the picture's width; it comes from three
+    // times as far in half a second
+    const float closest = v.scene.focal * radius / 128.0f;
+    const float coming = std::clamp(v.pickupClock / 500.0f, 0.0f, 1.0f);
+    const float depth = closest * (3.0f - 2.0f * coming * (2.0f - coming));
+    const float spin = v.pickupClock / 1000.0f * 60.0f * 3.14159265f / 180.0f;
+    // In camera space (x right, y depth, z up): flat items stood up to the
+    // eye, then turned about up
+    const float cs = std::cos(spin), sn = std::sin(spin);
+    const float stand[9] = { 1, 0, 0, 0, 0, -1, 0, 1, 0 };
+    const float turnUp[9] = { cs, -sn, 0, sn, cs, 0, 0, 0, 1 };
+    float inCamera[9] = {};
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            for (int k = 0; k < 3; k++)
+                inCamera[3 * r + c] += turnUp[3 * r + k] * stand[3 * k + c];
+    PosedPiece piece{ &model, {} };
+    piece.vertices = model.vertices;
+    for (ModelVertex& p : piece.vertices) {
+        p.x -= middle[0];
+        p.y -= middle[1];
+        p.z -= middle[2];
+    }
+    // To the world: the camera's turn after it
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++) {
+            float sum = 0;
+            for (int k = 0; k < 3; k++)
+                sum += v.scene.toWorld[r][k] * inCamera[3 * k + c];
+            piece.turn[3 * r + c] = sum;
+        }
+    const float at[3] = { 0, depth, 0 };
+    cameraToWorld(v.scene, at, piece.place);
+    piece.firstTexture = firstTextureOf(v, &model);
+    piece.ownLight = float(0x80) / 255.0f;
+    out.push_back(std::move(piece));
 }
 
 // The inventory screen (FUN_004438e5 and the ones after it)
 void showMenuScreen(Viewer& v, MenuScreen screen);
 void playMenuSound(Viewer& v, const char* bank, int slot);
 
-// A sound of the inventory: the bank of menu\ingame2 (the file's DSND is its
-// bank 2; FUN_00471870 of its page): 0 choosing, 1 done, 2 cannot, 3
-// moving, 4 back, 5 closing, 6 the heart
+// A sound of the inventory: the bank of its own file, INT\invent2 (Carnby)
+// or invent1 (Aline) (FUN_00471870 of its page): 0 choosing, 1 done, 2
+// cannot, 3 moving, 4 back, 5 closing, 6 the heart (5205_a; menu\ingame2's
+// bank has only the first five)
 void inventorySound(Viewer& v, int slot)
 {
-    playMenuSound(v, "menu\\ingame2.", slot);
+    playMenuSound(v, v.inventory.hero == 1 ? "int\\invent1." : "int\\invent2.", slot);
 }
 
 // The items of a part of the inventory, by item number (FUN_004449e7,
@@ -2461,6 +3904,11 @@ int heldWeaponItem(const Viewer& v)
 // the panel, as the arrows turn it and Ctrl and Shift bring it nearer
 void showInventoryModels(Viewer& v, float milliseconds)
 {
+    // The save page shows no model (FUN_0044632b leaves before it)
+    if (v.inventory.step == InventoryStep::Save) {
+        setModel({}, {});
+        return;
+    }
     const bool examining = v.inventory.step == InventoryStep::Examine;
     Viewer::ShownItem& shown = examining ? v.examinedShown : v.heldWeaponShown;
     if (!examining)
@@ -2509,12 +3957,20 @@ void showInventoryModels(Viewer& v, float milliseconds)
         const float nx1 = p.nx * cy - p.ny * sy, ny1 = p.nx * sy + p.ny * cy;
         const float ny2 = ny1 * cp - p.nz * sp, nz2 = ny1 * sp + p.nz * cp;
         const float depth = kDepth + y2;
-        points.push_back({ x1 + (centreX - 320.0f) * depth / kFocal, depth, z2 - (centreY - 240.0f) * depth / kFocal,
-                           nx1, ny2, nz2, p.u, p.v });
+        const float place[3] = { x1 + (centreX - 320.0f) * depth / kFocal, depth, z2 - (centreY - 240.0f) * depth / kFocal };
+        // Lit as the game lights its items (FUN_00457002): a grey light of
+        // 0x80 from the eye on the sides facing it
+        const float length = std::max(std::sqrt(place[0] * place[0] + place[1] * place[1] + place[2] * place[2]), 1e-3f);
+        const float facing = std::max(-(nx1 * place[0] + ny2 * place[1] + nz2 * place[2]) / length, 0.0f);
+        const float lit = float(0x80) / 255.0f * facing;
+        points.push_back({ place[0], place[1], place[2], nx1, ny2, nz2, p.u, p.v, lit, lit, lit });
     }
     std::vector<ModelPart> parts;
     for (const ModelMaterial& material : model.materials)
         parts.push_back({ material.texture, material.triangles });
+    // And its ambient of 0x20
+    const float ambient[3] = { float(0x20) / 255.0f, float(0x20) / 255.0f, float(0x20) / 255.0f };
+    setModelLight(ambient);
     setModel(points, parts);
 }
 
@@ -2547,8 +4003,12 @@ void openInventory(Viewer& v)
     s.combining = false;
     s.message.clear();
     s.life = v.scripts.state().life;
+    // The beat starts with it, with the heart (heard in the game as it opens)
+    s.beat = 0;
+    s.clock = 0;
     showInventoryStep(v, InventoryStep::Menu);
     showMenuScreen(v, MenuScreen::Inventory);
+    inventorySound(v, 6);
     setPictures(640, 480, s.backdrop.data(), s.backdrop.data());
     setLight(1.0f);
     setFlashlight(false, std::array<float, 3>{}.data(), std::array<float, 3>{}.data(), kFlashlightReach);
@@ -2591,6 +4051,8 @@ bool useInventoryItem(Viewer& v, int item)
         return true;
     }
     for (auto z = v.zonesIn.rbegin(); z != v.zonesIn.rend(); ++z) {
+        if (size_t(*z) >= v.logic.zoneTriggers.size())
+            continue;
         const ZoneTrigger& zone = v.logic.zoneTriggers[size_t(*z)];
         if (zone.useScript == 0)
             continue;
@@ -2648,7 +4110,7 @@ bool reloadInventoryItem(Viewer& v, int item)
             continue;
         int& clip = v.clip[w.number];
         const int box = itemCount(inventory, w.ammunitionItem);
-        const int moved = std::min(std::max(w.shotsPerClip - clip, 0), box);
+        const int moved = std::min(std::max(w.clipBullets - clip, 0), box);
         if (moved <= 0)
             return false;
         clip += moved;
@@ -2758,6 +4220,13 @@ void bookKey(Viewer& v, int code, bool confirm, bool back)
         b.page += right ? 1 : -1;
         inventorySound(v, 0);
         showBookPage(v);
+    } else if ((back || confirm || isControl(game, kActionInventory, code)) && v.bookFromScript) {
+        // A book a script opened (function 111): back to the game
+        v.bookFromScript = false;
+        inventorySound(v, 4);
+        setPictures(640, 480, nullptr, nullptr);
+        showCamera(v);
+        showMenuScreen(v, MenuScreen::Playing);
     } else if (back || confirm || isControl(game, kActionInventory, code)) {
         inventorySound(v, 4);
         InventoryScreen& s = v.inventory;
@@ -2772,6 +4241,121 @@ void bookKey(Viewer& v, int code, bool confirm, bool back)
 // A key of the inventory (FUN_0044632b): the menu chooses a part, a part an
 // item, an item an action; back goes a step back and closes it from the
 // menu (FUN_00447a88)
+bool saveGameTo(Viewer& v, const std::string& name);
+
+// Saving with the charm (FUN_004470b1 -> FUN_0044202b, the game's saving
+// box FUN_0049ebb3 and FUN_0049eff7): the page of the games saved and four
+// free rows ("-- FREE --"; the game shows what its memory card has room for),
+// with "Select a block to save into". The inventory's texts are the game's
+// number + 0x14
+void openSavePage(Viewer& v)
+{
+    InventoryScreen& s = v.inventory;
+    InventorySavePage& page = s.save;
+    page = InventorySavePage();
+    const auto text = [&](int game) {
+        const size_t k = size_t(game + 0x14);
+        return k < s.file.texts.size() ? s.file.texts[k] : std::string();
+    };
+    page.title = text(0x27);  // "Save game"
+    SaveGame g;
+    std::vector<int> free;
+    for (int slot = 0; slot < kSaveSlots; slot++) {
+        if (readSaveGame(saveSlotName(slot), g)) {
+            page.rows.push_back(g.label);
+            page.slots.push_back(slot);
+        } else
+            free.push_back(slot);
+    }
+    page.saved = int(page.rows.size());
+    for (size_t k = 0; k < free.size() && k < 4; k++) {
+        page.rows.push_back(text(0x18));  // "-- FREE --"
+        page.slots.push_back(free[k]);
+    }
+    page.lines[0] = text(5);  // "Select a block to save into"
+    page.lines[1] = text(6);
+    inventorySound(v, 1);
+    showInventoryStep(v, InventoryStep::Save);
+}
+
+// Leaves the save page: saved, the charm has a use less (FUN_0044632b); back
+// to the items
+void closeSavePage(Viewer& v, bool saved)
+{
+    InventoryScreen& s = v.inventory;
+    if (saved) {
+        Inventory& inventory = v.scripts.state().inventory;
+        const int count = itemCount(inventory, 0x7E) - 1;
+        if (count > 0)
+            setItemCount(inventory, 0x7E, count);
+        else
+            dropItem(inventory, 0x7E);
+    }
+    s.entries = inventoryEntries(v, s.part);
+    s.entry = std::min(s.entry, std::max(int(s.entries.size()) - 1, 0));
+    showInventoryStep(v, InventoryStep::Items);
+}
+
+// The keys of the save page (FUN_0049eff7): up and down choose; on the
+// rows, use saves in a free one, or asks first for one saved ("Overwrite
+// this file ?" No / Yes); saved, "Save completed. OK." until use; back leaves
+void saveKey(Viewer& v, bool up, bool down, bool use, bool back)
+{
+    InventoryScreen& s = v.inventory;
+    InventorySavePage& page = s.save;
+    const auto text = [&](int game) {
+        const size_t k = size_t(game + 0x14);
+        return k < s.file.texts.size() ? s.file.texts[k] : std::string();
+    };
+    const int rows = int(page.rows.size());
+    if ((up || down) && rows > 0 && page.stage != InventorySavePage::Stage::Saved) {
+        page.chosen = (page.chosen + (down ? 1 : rows - 1)) % rows;
+        inventorySound(v, 3);
+        return;
+    }
+    const auto save = [&](int slot) {
+        const bool done = saveGameTo(v, saveSlotName(slot));
+        page.rows.clear();
+        page.lines[0] = done ? text(0x10) : text(0x29);  // "Save completed. OK." / "Save could not complete correctly"
+        page.lines[1] = done ? text(0x11) : std::string();
+        page.stage = InventorySavePage::Stage::Saved;
+        page.slot = done ? slot : -1;
+    };
+    switch (page.stage) {
+    case InventorySavePage::Stage::Slots:
+        if (back) {
+            inventorySound(v, 4);
+            closeSavePage(v, false);
+        } else if (use && page.chosen < rows) {
+            inventorySound(v, 0);
+            const int slot = page.slots[size_t(page.chosen)];
+            if (page.chosen < page.saved) {
+                page.slot = slot;
+                page.lines[0] = text(0xF);  // "Overwrite this file ?"
+                page.lines[1].clear();
+                page.rows = { text(0x1D), text(0x1E) };  // No, Yes
+                page.chosen = 0;
+                page.stage = InventorySavePage::Stage::Overwrite;
+            } else
+                save(slot);
+        }
+        break;
+    case InventorySavePage::Stage::Overwrite:
+        if (back || (use && page.chosen == 0)) {
+            inventorySound(v, 4);
+            closeSavePage(v, false);
+        } else if (use)
+            save(page.slot);
+        break;
+    case InventorySavePage::Stage::Saved:
+        if (use || back) {
+            inventorySound(v, 1);
+            closeSavePage(v, page.slot >= 0);
+        }
+        break;
+    }
+}
+
 void inventoryKey(Viewer& v, int code, bool confirm, bool back)
 {
     const GameControls& game = v.gameKeys;
@@ -2787,6 +4371,9 @@ void inventoryKey(Viewer& v, int code, bool confirm, bool back)
         s.messageMilliseconds = 5000;
     };
     switch (s.step) {
+    case InventoryStep::Save:
+        saveKey(v, up, down, use, back);
+        break;
     case InventoryStep::Menu:
         if ((up && s.part > 0) || (down && s.part + 1 < kInventoryParts)) {
             s.part += down ? 1 : -1;
@@ -2872,18 +4459,7 @@ void inventoryKey(Viewer& v, int code, bool confirm, bool back)
             }
             case kDoUse:
                 if (item == 0x7E) {
-                    // The charm of saving: the game's list of saved games
-                    // (FUN_0044202b); ours, the quick save, one charm fewer
-                    saveGame(v);
-                    Inventory& inventory = v.scripts.state().inventory;
-                    const int count = itemCount(inventory, item) - 1;
-                    if (count > 0)
-                        setItemCount(inventory, item, count);
-                    else
-                        dropItem(inventory, item);
-                    inventorySound(v, 1);
-                    s.entries = inventoryEntries(v, s.part);
-                    showInventoryStep(v, InventoryStep::Items);
+                    openSavePage(v);
                 } else if (!useInventoryItem(v, item)) {
                     fail(v.inventory.file.texts.size() > 20 ? v.inventory.file.texts[20] : std::string());
                 } else if (item == 0x72 || item == 0x1A || item == 0x97) {
@@ -2934,15 +4510,25 @@ void inventoryKey(Viewer& v, int code, bool confirm, bool back)
     }
 }
 
-// The name of the saved game (as the game's quick save, F5 and F8)
-constexpr const char* kQuickSave = "quick";
+// The name of the place of a level, as the saved games' rows show it: the
+// text level + 0x44 of the inventory's file (FUN_00441d09: 1 "GREENHOUSE")
+std::string placeName(const Viewer& v, int level)
+{
+    const size_t k = size_t(level + 0x44);
+    return v.inventory.loaded && level >= 0 && k < v.inventory.file.texts.size() ? v.inventory.file.texts[k]
+                                                                                    : "Level " + std::to_string(level);
+}
 
-// Saves the game being played (F5), and says so
-void saveGame(Viewer& v)
+// Writes the game being played to a save (quick, or a slot of the charm),
+// named as the game names them: "[Quicksave]" or "Carnby GREENHOUSE"
+// (FUN_004500a6). False if it could not
+bool saveGameTo(Viewer& v, const std::string& name)
 {
     if (v.character >= v.characters.size() || !v.placed)
-        return;
+        return false;
     SaveGame g;
+    g.label = name == kQuickSave ? "[Quicksave]"
+                                 : std::string(v.character == 1 ? "Aline" : "Carnby") + " " + placeName(v, currentLevel(v));
     g.hero = int(v.character);
     g.level = currentLevel(v);
     g.camera = v.cameraIndex < v.cameras.size() ? v.cameras[v.cameraIndex] : -1;
@@ -2955,18 +4541,72 @@ void saveGame(Viewer& v)
     g.rightHand = int(v.characters[v.character].rightHand);
     g.state = v.scripts.state();
     g.variables = v.scripts.variables();
-    const bool saved = writeSaveGame(kQuickSave, g);
-    v.notice = saved ? "Game saved." : "The game could not be saved.";
+    g.musicFiles = v.musicFiles;
+    for (const SavedMusicChannel& c : v.musicChannels)
+        if (!c.sequence.empty())
+            g.musicChannels.push_back(c);
+    return writeSaveGame(name, g);
+}
+
+// The quick save (F5; FUN_0044ebdb): not again within 6 seconds; it takes an
+// amulet (a use of the charm, 0x7E), and says how many are left as a
+// subtitle for 5 seconds; without any, it says one is needed
+void saveGame(Viewer& v)
+{
+    const uint64_t now = milliseconds();
+    if (v.quickSavedOnce && now - v.quickSavedAt <= 6000)
+        return;
+    v.quickSavedOnce = true;
+    v.quickSavedAt = now;
+    const auto message = [&](size_t k) { return k < v.amuletMessages.size() ? v.amuletMessages[k] : std::string(); };
+    Inventory& inventory = v.scripts.state().inventory;
+    const int amulets = itemCount(inventory, 0x7E);
+    std::string said;
+    if (amulets <= 0)
+        said = message(3);
+    else {
+        if (amulets == 1)
+            dropItem(inventory, 0x7E);
+        else
+            setItemCount(inventory, 0x7E, amulets - 1);
+        saveGameTo(v, kQuickSave);
+        if (amulets == 2)
+            said = message(0);
+        else if (amulets == 1)
+            said = message(1);
+        else {
+            said = message(2);
+            const size_t at = said.find("%i");
+            if (at != std::string::npos)
+                said.replace(at, 2, std::to_string(amulets - 1));
+        }
+    }
+    v.quickSaveMessage = said;
+    v.scripts.setSubtitle(said);
 }
 
 // Loads the saved game (F8, or the title's Load Saved Game): the hero in
 // its level where it was, with what the scripts remembered; the level's
 // script sets its things again. False if there is none
-bool loadGame(Viewer& v)
+// The game starting (new or loaded): "LOADING..." on black, shown while the
+// level loads (FUN_0044d29f)
+void showLoading(Viewer& v)
+{
+    setGlows({});
+    setGlowQuads({});
+    setShadows({}, 0);
+    setOverlay(loadingRects(v.menu));
+    int width = 0, height = 0;
+    windowPixelSize(width, height);
+    drawFrame(width, height);
+}
+
+bool loadGame(Viewer& v, const std::string& name = kQuickSave)
 {
     SaveGame g;
-    if (!readSaveGame(kQuickSave, g) || size_t(g.hero) >= v.characters.size())
+    if (!readSaveGame(name, g) || size_t(g.hero) >= v.characters.size())
         return false;
+    showLoading(v);
     const auto found = std::find(v.levels.begin(), v.levels.end(), g.level);
     if (found == v.levels.end())
         return false;
@@ -3002,6 +4642,19 @@ bool loadGame(Viewer& v)
     v.cameraIndex = camera != v.cameras.end() ? size_t(camera - v.cameras.begin()) : 0;
     showCamera(v);
     showViewerTextures(v);
+    // The music that played, again (the game's state keeps it; FUN_0044e938
+    // mode 3), before the level's script sets its volumes
+    v.musicFiles.clear();
+    v.musicChannels.clear();
+    for (const std::string& file : g.musicFiles) {
+        v.music.loadFile(v.data, file);
+        v.musicFiles.push_back(file);
+    }
+    for (const SavedMusicChannel& saved : g.musicChannels) {
+        v.music.play(saved.channel, saved.sequence, saved.left, saved.right, saved.section, saved.repeats);
+        v.scripts.setMusicChannel(saved.channel, saved.sequence);
+        v.musicChannels.push_back(saved);
+    }
     if (v.logicLoaded)
         v.scripts.startScript(v.logic.levelScript);
     showTitle(v);
@@ -3041,7 +4694,7 @@ void giveStartingItems(Viewer& v, int hero)
         equipInventoryItem(v, 0x5E);
         for (const WeaponCharacteristics& w : c.weapons)
             if (w.item == 0x5E)
-                v.clip[w.number] = w.shotsPerClip;  // ours: its clip full
+                v.clip[w.number] = w.clipBullets;  // full (FUN_004490d1: +4 of its table)
     }
     showViewerTextures(v);
 }
@@ -3063,6 +4716,8 @@ void startNewGame(Viewer& v, int hero)
     v.scripts.state() = GameState();  // a new game: nothing carried, nothing happened
     v.music.stopAll();
     v.scripts.freeMusicChannels();
+    v.musicFiles.clear();
+    v.musicChannels.clear();
     v.scripts.setWeapons(&v.characters[v.character].weapons);
     giveStartingItems(v, hero);
     v.notice.clear();
@@ -3075,6 +4730,7 @@ void startNewGame(Viewer& v, int hero)
 void showMenuScreen(Viewer& v, MenuScreen screen)
 {
     v.menu.screen = screen;
+    v.menu.leaving = -1;
     v.titleIdleSince = milliseconds();
     v.menuShownAt = milliseconds();
     v.useBlocked = true;
@@ -3159,7 +4815,7 @@ bool menuMouse(Viewer& v)
     } else if (v.menu.screen != MenuScreen::ChooseHero) {
         if (item != wheelItem(v.menu) && chooseWheelItem(v.menu, item))
             playMenuSound(v, "menu\\menu2.", 2);  // the wheel turns: slot 2 (FUN_0047b7d1)
-    } else if (v.menu.hero != item) {
+    } else if (v.menu.leaving < 0 && v.menu.hero != item) {
         v.menu.hero = item;
         v.menu.cardLetters = -1;
         playMenuSound(v, "menu\\select2.", 1);  // another hero: slot 1 (FUN_0047f8b9)
@@ -3249,9 +4905,17 @@ void openSavedGames(Viewer& v)
 {
     TitleMenu& m = v.menu;
     m.savedGames.clear();
+    m.savedGameFiles.clear();
     SaveGame g;
-    if (readSaveGame(kQuickSave, g))
+    if (readSaveGame(kQuickSave, g)) {
         m.savedGames.push_back("[Quicksave]");
+        m.savedGameFiles.push_back(kQuickSave);
+    }
+    for (int slot = 0; slot < kSaveSlots; slot++)
+        if (readSaveGame(saveSlotName(slot), g)) {
+            m.savedGames.push_back(g.label.empty() ? saveSlotName(slot) : g.label);
+            m.savedGameFiles.push_back(saveSlotName(slot));
+        }
     m.loadHeader = m.savedGames.empty() ? "No savegames were found" : "Select a savegame";
     openMenu(v, MenuScreen::LoadList, kSavedGame);
 }
@@ -3265,6 +4929,145 @@ int& volumeOf(GameSettings& s, int item)
 // A key of the menu pressed: the game's arrows choose, its use key or Enter
 // confirm, Esc goes back. Sounds of menu2's bank (FUN_0047b7d1): 2 the wheel
 // turns, 1 back, 3 confirming, 4 a volume changed. False to quit the program
+// The keys of the game's pause (FUN_0045b4ed, FUN_00459f51, FUN_0045ac32,
+// FUN_0045997e; the sounds of menu\ingame2: 3 moving, 0 accepted, 2 not
+// possible, 4 back, 1 done): up and down choose (round), Enter accepts, Esc
+// goes back (on the main screen it only sounds), left and right change a
+// volume by 16. False to quit the program
+bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, bool left, bool right)
+{
+    TitleMenu& m = v.menu;
+    PauseMenu& p = m.pause;
+    const char* const sounds = "menu\\ingame2.";
+    if (p.target != p.screen || p.panel < 640 - 128)
+        return true;  // changing screen
+    // Controller Setup waiting for a key: the key pressed is the action's
+    if (p.waitingKey) {
+        if (code == -1 && !back)
+            return true;
+        p.waitingKey = false;
+        const bool given = !back && giveKey(v, p.chosen, code);
+        playMenuSound(v, sounds, given ? 1 : 2);
+        if (given)
+            keysChanged(v);
+        return true;
+    }
+    const int rows = pauseRows(m);
+    if (up || down) {
+        p.chosen = (p.chosen + (down ? 1 : rows - 1)) % std::max(rows, 1);
+        playMenuSound(v, sounds, 3);
+        return true;
+    }
+    if (p.screen == PauseScreen::Options && p.chosen < 3 && (left || right)) {
+        static const int items[3] = { kEffectsVolume, kMusicVolume, kDialogueVolume };
+        int& volume = volumeOf(v.settings, items[p.chosen]);
+        const int changed = std::clamp(volume + (right ? 16 : -16), 0, 127);
+        if (changed == volume)
+            playMenuSound(v, sounds, 2);
+        else {
+            volume = changed;
+            applySoundSettings(v.settings);
+            saveSettings(v.settings);
+            playMenuSound(v, sounds, 3);
+        }
+        return true;
+    }
+    if (back) {
+        if (p.screen == PauseScreen::Main)
+            playMenuSound(v, sounds, 2);
+        else {
+            playMenuSound(v, sounds, 4);
+            p.target = p.screen == PauseScreen::Controls ? PauseScreen::Options : PauseScreen::Main;
+            p.header = pauseText(m, p.target == PauseScreen::Options ? 0x15 : 5);
+        }
+        return true;
+    }
+    if (!accept)
+        return true;
+    const int chosen = p.chosen;
+    switch (p.screen) {
+    case PauseScreen::Main:
+        playMenuSound(v, sounds, 0);
+        if (chosen == 0) {
+            // Resume Game: back to the game (FUN_00459854)
+            p.open = false;
+            showMenuScreen(v, MenuScreen::Playing);
+        } else {
+            p.header = chosen == 1 ? pauseText(m, 0x13) : pauseText(m, 0x15);
+            p.target = chosen == 1 ? PauseScreen::Quit : PauseScreen::Options;
+        }
+        break;
+    case PauseScreen::Options:
+        playMenuSound(v, sounds, 0);
+        if (chosen == 3) {
+            p.header = m.controlNames.empty() ? std::string() : m.controlNames[0];
+            p.target = PauseScreen::Controls;
+        } else if (chosen == 4) {
+            p.header = pauseText(m, 5);
+            p.target = PauseScreen::Main;
+        }
+        break;
+    case PauseScreen::Quit:
+        playMenuSound(v, sounds, 0);
+        if (chosen == 0) {
+            p.header = pauseText(m, 5);
+            p.target = PauseScreen::Main;
+        } else {
+            // Yes: the game ends, back to the title
+            p.open = false;
+            goToTitle(v);
+        }
+        break;
+    case PauseScreen::Controls:
+        if (chosen < kGameActions) {
+            playMenuSound(v, sounds, 0);
+            p.waitingKey = true;  // "???" until a key
+        } else if (chosen == kGameActions) {
+            // Restore Defaults (FUN_0048c1bf)
+            v.settings.controls = defaultGameControls();
+            keysChanged(v);
+            playMenuSound(v, sounds, 1);
+        } else {
+            playMenuSound(v, sounds, 4);
+            p.header = pauseText(m, 0x15);
+            p.target = PauseScreen::Options;
+        }
+        break;
+    }
+    return true;
+}
+
+// The game ends and the title comes back (FUN_0044d344 with 3)
+void goToTitle(Viewer& v)
+{
+    v.music.stopAll();
+    stopAllVoices();
+    clearScreenEffects(v);
+    v.menu.playing = false;
+    openMenu(v, MenuScreen::Title, kTitleNewGame);
+}
+
+// The game ended by a script (function 17; the program's loop, FUN_004798c9):
+// its end plays the last video (1) and then the title, lost shows the picture
+// \DOC\GAMEOVER until a key, else the title
+void endGameAsked(Viewer& v)
+{
+    const int how = v.endGameAsked;
+    if (how < 0)
+        return;
+    v.endGameAsked = -1;
+    if (how == 0) {
+        v.music.stopAll();
+        stopAllVoices();
+        clearScreenEffects(v);
+        v.menu.playing = false;
+        playMovies(v, { { 1, false } }, Viewer::AfterMovies::Title);
+    } else if (how == 1)
+        v.gameOver = true;
+    else
+        goToTitle(v);
+}
+
 bool menuKey(Viewer& v, int code, bool confirm, bool back)
 {
     const GameControls& game = v.gameKeys;
@@ -3369,6 +5172,8 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
             saveSettings(v.settings);
             openMenu(v, MenuScreen::Options, m.volumeItem);
         }
+    } else if (m.screen == MenuScreen::Pause) {
+        return pauseKey(v, code, use, back, up, down, left, right);
     } else if (m.screen == MenuScreen::Controls) {
         if (m.waitingKey) {
             // The key pressed is the action's (slot 3 of the bank; 4 if not)
@@ -3405,7 +5210,8 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
             playMenuSound(v, sounds, 3);
             if (!m.playing)
                 v.music.stop(0);
-            if (loadGame(v)) {
+            const size_t chosen = size_t(std::max(wheelItem(m) - kSavedGame, 0));
+            if (loadGame(v, chosen < m.savedGameFiles.size() ? m.savedGameFiles[chosen] : std::string(kQuickSave))) {
                 m.playing = true;
                 showMenuScreen(v, MenuScreen::Playing);
             }
@@ -3418,6 +5224,8 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
         inventoryKey(v, code, confirm, back);
     } else if (m.screen == MenuScreen::Book) {
         bookKey(v, code, confirm, back);
+    } else if (m.screen == MenuScreen::ChooseHero && m.leaving >= 0) {
+        // Chosen: nothing more until the hero's video (FUN_0047fc4b)
     } else if (m.screen == MenuScreen::ChooseHero) {
         // Left chooses Aline (her picture is on the left), right Carnby (FUN_0047f8b9)
         if ((isControl(game, kActionLeft, code) || isControl(game, kActionRight, code)) && m.hero != (isControl(game, kActionLeft, code) ? 1 : 0)) {
@@ -3431,7 +5239,7 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
         } else if (use) {
             playMenuSound(v, "menu\\select2.", 2);
             playMenuSound(v, "menu\\select2.", 3);
-            showMenuScreen(v, MenuScreen::Loading);  // "LOADING...", then the game
+            m.leaving = 0x80;  // the other's picture goes, a flash, then the hero's video
         }
     }
     return true;
@@ -3498,8 +5306,15 @@ bool startNextMovie(Viewer& v)
             setFlashlight(false, std::array<float, 3>{}.data(), std::array<float, 3>{}.data(), kFlashlightReach);
             setOverlay({});
             setGlows({});
-            v.music.stopAll();
-            stopAllVoices();
+            // A video of the game's scripts: its sounds and music wait and go
+            // on after it (FUN_0049dc40: FUN_0049972e with 0, then as it was);
+            // the others (title, intro, the heroes') leave nothing playing
+            if (v.afterMovies == Viewer::AfterMovies::Script)
+                pauseVoices(true);
+            else {
+                v.music.stopAll();
+                stopAllVoices();
+            }
             return true;
         }
         v.movieQueue.erase(v.movieQueue.begin());
@@ -3533,9 +5348,18 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
             v.scripts.closeMovie();
         return false;
     }
-    // Nothing of the menu or the scene over the video (the title's logo)
+    // Nothing of the menu or the scene over the video: the title's logo, the
+    // glows, the hero and its shadow, the camera's foreground, the bands...
     setGlows({});
     setGlowQuads({});
+    setShadows({}, 0);
+    setModel({}, {});
+    setForegroundMesh({}, {}, 0, 0, 0, nullptr);
+    setOverlay({});
+    setCinemaBands(0);
+    setSceneFade(0, 0);
+    setSceneShake(0, 0);
+    setLight(1.0f);
     int width = 0, height = 0;
     std::vector<uint32_t> picture;
     if (videoPicture(double(milliseconds() - v.movieSince), width, height, picture) && width <= 640 && height <= 480) {
@@ -3567,6 +5391,7 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     if (!v.movieQueue.empty())
         return true;
     // The queue is over
+    pauseVoices(false);
     switch (v.afterMovies) {
     case Viewer::AfterMovies::Title:
         openMenu(v, MenuScreen::Title, kTitleNewGame);
@@ -3583,6 +5408,7 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         showMenuScreen(v, MenuScreen::Playing);
         break;
     case Viewer::AfterMovies::NewGame:
+        showLoading(v);
         showMenuScreen(v, MenuScreen::Playing);
         startNewGame(v, v.menu.hero);
         break;
@@ -3607,6 +5433,8 @@ int main(int argc, char* argv[])
     Viewer viewer;
     RendererChoice renderer = RendererChoice::Auto;
     int startLevel = -1, startCamera = -1;
+    float startAt[2] = {};
+    bool startAtGiven = false;
     bool originalKeys = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc)
@@ -3620,6 +5448,8 @@ int main(int argc, char* argv[])
             startLevel = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--camera") == 0 && i + 1 < argc)
             startCamera = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--at") == 0 && i + 1 < argc)
+            startAtGiven = std::sscanf(argv[++i], "%f,%f", &startAt[0], &startAt[1]) == 2;
 #endif
     }
 
@@ -3627,6 +5457,7 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "SDL: %s\n", lastWindowError().c_str());
         return 1;
     }
+    openGamepads();
     // The game's folder: the one given (--data), the one found before, the
     // program's, GOG's; else the player chooses it once. It is kept
     viewer.settings = loadSettings();
@@ -3684,6 +5515,8 @@ int main(int argc, char* argv[])
         setOverlayImage(viewer.font.width, viewer.font.height, viewer.font.rgba.data());
     // Without a level asked for, the game starts at its title
     viewer.menuLoaded = loadTitleMenu(viewer.data, viewer.menu);
+    viewer.menu.controlNames = readControlNames(viewer.data);
+    viewer.amuletMessages = readAmuletMessages(viewer.data);
     loadBulletPictures(viewer);
     {
         std::vector<SkeletonModel> logo;
@@ -3702,6 +5535,13 @@ int main(int argc, char* argv[])
     showCamera(viewer);
     loadLogic(viewer);
     placeCharacterAtStart(viewer, camera != viewer.cameras.end());  // a camera asked for stays
+    if (startAtGiven && viewer.placed) {
+        // To test: the hero at a place of the world (x, y), on its floor
+        viewer.mover.x = startAt[0];
+        viewer.mover.y = startAt[1];
+        if (viewer.logic.hasCollision)
+            standOnFloor(viewer.mover, viewer.logic.collision);
+    }
     if (startLevel >= 0 && viewer.character < viewer.characters.size()) {
         viewer.scripts.setWeapons(&viewer.characters[viewer.character].weapons);
         giveStartingItems(viewer, int(viewer.character));  // as a new game, to test
@@ -3722,7 +5562,10 @@ int main(int argc, char* argv[])
     std::vector<KeyPress> keys;
     std::vector<int> codes;  // keys of the game pressed (DirectInput codes)
     uint64_t lastFrame = milliseconds();
+    ViewerWorld world(viewer);
+    viewer.scripts.setWorld(&world);
     while (pollWindowEvents(keys, codes)) {
+        padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing, codes, keys);
         // A video: only its keys
         if (movieFrame(viewer, codes, keys)) {
             viewer.titleIdleSince = milliseconds();  // the two minutes count only on the title
@@ -3767,7 +5610,17 @@ int main(int argc, char* argv[])
             quit = quit || !menuMouse(viewer);
             if (quit)
                 break;
-            if (viewer.menu.screen == MenuScreen::ChooseHero) {
+            if (viewer.menu.screen == MenuScreen::ChooseHero && viewer.menu.leaving >= 0) {
+                // Chosen: the hero's video first, not skipped (FUN_004798c9:
+                // select_c 5 for Carnby, select_a 4 for Aline), then the game
+                const uint64_t now = milliseconds();
+                if (stepHeroLeaving(viewer.menu, float(std::min<uint64_t>(now - lastFrame, 100)))) {
+                    viewer.menu.leaving = -1;
+                    viewer.menu.playing = true;
+                    playMovies(viewer, { { viewer.menu.hero == 0 ? 5 : 4, false } }, Viewer::AfterMovies::NewGame);
+                }
+                lastFrame = now;
+            } else if (viewer.menu.screen == MenuScreen::ChooseHero) {
                 const uint64_t now = milliseconds();
                 const int typed = stepHeroCard(viewer.menu, float(std::min<uint64_t>(now - lastFrame, 100)));
                 lastFrame = now;
@@ -3789,13 +5642,6 @@ int main(int argc, char* argv[])
                 viewer.titleIdleSince = milliseconds();
             }
             stepMenuWheel(viewer.menu, float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
-            // "LOADING..." a moment, so that the change is seen, then the game
-            if (viewer.menu.screen == MenuScreen::Loading && milliseconds() - viewer.menuShownAt > 1200) {
-                viewer.menu.playing = true;
-                // The hero's video first, not skipped (FUN_004798c9: select_c 5
-                // for Carnby, select_a 4 for Aline), then the game starts
-                playMovies(viewer, { { viewer.menu.hero == 0 ? 5 : 4, false } }, Viewer::AfterMovies::NewGame);
-            }
             if (viewer.menu.screen == MenuScreen::Inventory) {
                 const float elapsed = float(std::min<uint64_t>(milliseconds() - lastFrame, 100));
                 if (stepInventoryScreen(viewer.inventory, elapsed))
@@ -3821,10 +5667,20 @@ int main(int argc, char* argv[])
                 }
             } else if (viewer.menu.screen == MenuScreen::Book) {
                 // The page is set when turned (showBookPage)
+            } else if (viewer.menu.screen == MenuScreen::Pause) {
+                // Over the game, which waits
+                stepPause(viewer.menu, float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+                const int volumes[3] = { viewer.settings.effectsVolume, viewer.settings.musicVolume,
+                                         viewer.settings.dialogueVolume };
+                showControlKeys(viewer);
+                setOverlay(pauseRects(viewer.menu, volumes, viewer.menu.controlKeys));
             } else if (viewer.menu.screen != MenuScreen::Playing)
                 setOverlay(titleMenuRects(viewer.menu, float(milliseconds() - viewer.menuShownAt) / 1000.0f));
             windowPixelSize(width, height);
-            viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            // The game's music waits in its pause (FUN_00499828)
+            if (viewer.menu.screen != MenuScreen::Pause)
+                viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
             drawFrame(width, height);
             continue;
@@ -3835,6 +5691,7 @@ int main(int argc, char* argv[])
             keys.clear();
             windowPixelSize(width, height);
             viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
             drawFrame(width, height);
             continue;
@@ -3846,13 +5703,8 @@ int main(int argc, char* argv[])
             const GameControls& game = viewer.gameKeys;
             const LevelScripts::Question* question = viewer.scripts.question();
             if (isControl(game, kActionUse, code)) {
-                if (question)
-                    viewer.scripts.answer(viewer.chosenAnswer);
-                else if (viewer.scripts.message())
-                    viewer.scripts.closeMessage();
-                else if (!viewer.notice.empty())
-                    viewer.notice.clear();
-                else if (!aimingState(viewer.mover.state) && !controlHeld(game, kActionAim))
+                if (useOnText(viewer)) {
+                } else if (!aimingState(viewer.mover.state) && !controlHeld(game, kActionAim))
                     doAction(viewer);  // aiming, it shoots instead
             } else if (question && (isControl(game, kActionLeft, code) || isControl(game, kActionRight, code))) {
                 const int n = int(question->answers.size());
@@ -4005,15 +5857,15 @@ int main(int argc, char* argv[])
                 saveGame(viewer);
                 break;
             case KeyPress::QuickLoad:
-                if (!loadGame(viewer))
-                    viewer.notice = "There is no saved game.";
+                loadGame(viewer);  // without a quick save, nothing (FUN_0044ebdb)
                 break;
             case KeyPress::Quit:
-                // Esc: the title, as the game's pause (without the game's
+                // Esc: the game's pause (FUN_004598ad; without the game's
                 // menu files, it quits)
                 if (viewer.menuLoaded) {
                     viewer.menu.playing = true;
-                    openMenu(viewer, MenuScreen::Title, kTitleNewGame);
+                    openPause(viewer.menu);
+                    showMenuScreen(viewer, MenuScreen::Pause);
                 } else
                     quit = true;
                 break;
@@ -4039,6 +5891,21 @@ int main(int argc, char* argv[])
         if (viewer.useBlocked && !controlHeld(game, kActionUse) && !keyHeld(0x1C))
             viewer.useBlocked = false;
         keysHeld.action = controlHeld(game, kActionUse) && !viewer.useBlocked;
+        freeStick(viewer, keysHeld, frameMilliseconds);
+        // The game's input (scripts' function 79, the hero's line): its bits
+        {
+            uint32_t held = 0;
+            held |= keysHeld.right ? 0x01u : 0u;
+            held |= keysHeld.left ? 0x02u : 0u;
+            held |= keysHeld.forward ? 0x04u : 0u;
+            held |= keysHeld.back ? 0x08u : 0u;
+            held |= keysHeld.action ? 0x10u : 0u;
+            held |= keysHeld.run ? 0x20u : 0u;
+            held |= controlHeld(game, kActionFlashlight) ? 0x80u : 0u;
+            held |= keysHeld.aim ? 0x100u : 0u;
+            viewer.inputPressed = held & ~viewer.inputHeld;
+            viewer.inputHeld = held;
+        }
         freeLook(viewer, keysHeld, frameMilliseconds);
         // While a script asks or says something, the character waits (the
         // arrows choose)
@@ -4052,10 +5919,28 @@ int main(int argc, char* argv[])
             showTitle(viewer);
         }
         updateCharacter(viewer, buttons, frameMilliseconds);
+        stepScreenEffects(viewer, frameMilliseconds);
+        endGameAsked(viewer);
+        // Lost (function 17 with 1): the picture \DOC\GAMEOVER, then the title
+        if (viewer.gameOver) {
+            if (!viewer.gameOverShown) {
+                viewer.scripts.viewDocument("\\DOC\\GAMEOVER", -1);
+                viewer.gameOverShown = true;
+            } else if (!viewer.scripts.document()) {
+                viewer.scripts.viewDocument("", -1);  // over: the scripts' picture is free again
+                viewer.gameOver = viewer.gameOverShown = false;
+                goToTitle(viewer);
+            }
+        }
         showLight(viewer);
         showModelLight(viewer);
         playScriptSounds(viewer);
         viewer.music.update(frameMilliseconds);
+        // The signals of the music start the level's numbered scripts
+        // 32000 + number with the value (FUN_0044b6dc: the thunder lights
+        // the scene)
+        for (const auto& signal : viewer.music.takeSignals())
+            viewer.scripts.startEvent(32000 + signal.first, { signal.second });
         showPickups(viewer);
         showQuestion(viewer);
         drawFrame(width, height);

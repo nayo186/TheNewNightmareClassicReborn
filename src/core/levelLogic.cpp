@@ -187,6 +187,59 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
             }
             out.things.push_back(thing);
         }
+    // The characters of the scenes (FUN_00429510): place, angles, model,
+    // shown or hidden
+    const uint32_t movers = readU32(block + 0x3C0);
+    const size_t moverCount = size_t(out.listSizes[kListMovers]);
+    if (movers != 0 && movers + 0x40 * moverCount <= size)
+        for (size_t k = 0; k < moverCount; k++) {
+            const uint8_t* p = block + movers + 0x40 * k;
+            LevelMover mover;
+            for (int i = 0; i < 3; i++) {
+                mover.place[i] = readFloat(p + 4 * size_t(i));
+                mover.angles[i] = readFloat(p + 12 + 4 * size_t(i));
+            }
+            mover.model = readI16(p + 0x18);
+            std::memcpy(&mover.flags, p + 0x1C, 2);
+            mover.state = (mover.flags & 1) != 0 ? 0 : 5;
+            mover.body.x = mover.place[0];
+            mover.body.y = mover.place[1];
+            mover.body.z = mover.place[2];
+            mover.body.heading = mover.angles[2];
+            out.movers.push_back(mover);
+        }
+    // The lights turned on and off, each with its property animation
+    // (FUN_0044f99f)
+    const uint32_t others = readU32(block + 0x3C8);
+    const size_t otherCount = size_t(out.listSizes[kListOthers]);
+    if (others != 0 && others + 0x10 * otherCount <= size)
+        for (size_t k = 0; k < otherCount; k++) {
+            const uint8_t* p = block + others + 0x10 * k;
+            LevelOther other;
+            other.animation = int8_t(p[1]);
+            std::memcpy(&other.flags, p + 2, 2);
+            for (int i = 0; i < 3; i++)
+                other.place[i] = readFloat(p + 4 + 4 * size_t(i));
+            other.on = (other.flags & 1) != 0;
+            out.others.push_back(other);
+        }
+    // The map of ways (its places)
+    const uint32_t ways = readU32(block + 0x3D0);
+    const size_t wayCount = headerCount(block, 0x3A2, 1024);
+    if (ways != 0 && ways + 0x20 * wayCount <= size)
+        for (size_t k = 0; k < wayCount; k++) {
+            const uint8_t* p = block + ways + 0x20 * k;
+            LevelWay way;
+            for (int i = 0; i < 3; i++)
+                way.place[i] = readFloat(p + 4 * size_t(i));
+            const int count = readI16(p + 0x1A);
+            const uint32_t list = readU32(p + 0x1C);
+            if (count > 0 && list != 0 && list + size_t(count) <= size)
+                for (int i = 0; i < count; i++)
+                    if (block[list + size_t(i)] < wayCount)
+                        way.next.push_back(block[list + size_t(i)]);
+            out.ways.push_back(way);
+        }
     // The level's lights (FUN_0044fba2)
     const uint32_t lights = readU32(block + 0x3CC);
     const size_t lightCount = headerCount(block, 0x3A0, 256);
@@ -244,6 +297,14 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
                 actor.angles[i] = readFloat(p + 0x24 + 4 * size_t(i));
             }
             const int start = readI16(p + 4);
+            if ((uint16_t(readI16(p + 6)) & 2) != 0 && readI16(p + 0xC) >= 1)
+                actor.removeAfter = float(readI16(p + 0xE)) * 100.0f;
+            for (int e = 0; e < 24; e++) {
+                actor.effectKind[e] = int8_t(p[0xA0 + 2 * e]);
+                actor.effectNumber[e] = int8_t(p[0xA1 + 2 * e]);
+            }
+            if (actor.kind == 4 && p[0xAE] != 0)
+                actor.deathFlash = int8_t(p[0xAF]);
             actor.presence = start == 1 || start == 2 ? ActorPresence::Here : ActorPresence::Away;
             actor.shown = actor.presence == ActorPresence::Here;
             actor.behaviour = start == 2 ? 2 : 1;

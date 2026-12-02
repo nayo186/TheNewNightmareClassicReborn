@@ -13,7 +13,7 @@
 //           if the hero is out of reach, 4
 //   3, 9    back to 1
 //   4       faces the hero and goes towards it (animation 2); within reach, 2
-//   5       goes to a place and starts a script (not done: it stands)
+//   5       walks to a marked place (goal), starts its script and goes away
 //   7, 8    hurt (animation 4): with no life left it dies, else 4
 //
 // The animations are identifiers of the model's table (setModelAnimation,
@@ -40,6 +40,7 @@
 // The HYBRIDE's own brain (FUN_0043f8cf: holding the hero, going round
 // it, several attacks...) is not done yet
 
+#include <array>
 #include <vector>
 
 #include "collisionMap.h"
@@ -70,9 +71,13 @@ ActorClass actorClass(int kind);
 // frame (the moments of code 1 of its animations, FUN_00452b31), 0 if none;
 // the sounds it makes (numbers of its kind's sounds) are added to sounds
 // inLight: the flashlight's beam is on it (the PHOTOSAURE flees)
+// heroHeading: where the hero looks; otherAttacks: another actor attacks
+// already (only one at a time); ways: the level's map of ways (the classes'
+// brains, core/monsterBrains)
 int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[3], bool heroAlive,
                 float milliseconds, const CollisionMap* collision, const NpcCharacteristics* npc,
-                std::vector<int>* sounds = nullptr, bool inLight = false);
+                std::vector<int>* sounds = nullptr, bool inLight = false, float heroHeading = 0,
+                bool otherAttacks = false, const std::vector<LevelWay>* ways = nullptr);
 
 // The sounds of its kind an actor makes at a moment of code 201 of its
 // animation, by its value (FUN_00452b31; several pick one at random, some
@@ -84,7 +89,14 @@ void actorEventSounds(int value, std::vector<int>& out);
 // (radians either side of where the hero looks). -1: none
 int aimedActor(const std::vector<LevelActor>& actors, const CharacterMover& hero, float range, float cone);
 
+// The height over its feet (cm) where the hero aims at an actor of a kind
+// (+0x262, set by each class's constructor: the dogs 50, the hybrids 160...)
+float aimHeight(int kind);
+
 // A shot hits an actor (FUN_00452096): it loses the damage from its life and
 // is hurt (behaviour 7); its brain kills it once the hurt is over if it has
 // no life left. npc: its kind's characteristics, for its life if not given yet
-void hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc);
+// distance: how far the shot came from (cm); weapon: its number (the
+// classes' own ways of taking it, core/monsterBrains). False if the shot
+// does nothing to it (not here: dead, away)
+bool hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc, float distance = 0, int weapon = 0);

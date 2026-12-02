@@ -39,6 +39,7 @@ void RadioScene::stop()
     for (Watcher& w : watchers_)
         w = Watcher();
     blocks_.clear();
+    paused_ = false;
     running_ = false;
     scriptAfter_ = -1;
 }
@@ -58,7 +59,12 @@ void RadioScene::startBlock(int block, RadioActions& actions)
 {
     if (block < 0 || size_t(block) >= blocks_.size())
         return;
-    size_t at = 0x10 + blocks_[size_t(block)];
+    runFrom(0x10 + blocks_[size_t(block)], actions);
+}
+
+// The orders of a block from a place on
+void RadioScene::runFrom(size_t at, RadioActions& actions)
+{
     for (;;) {
         uint16_t order = read16(data_, at);
         at += 2;
@@ -84,15 +90,107 @@ void RadioScene::startBlock(int block, RadioActions& actions)
         at += 2;
         if (watcher)
             watcher->arguments = at;
-        startOrder(order, at, actions);
+        const bool goOn = startOrder(order, at, actions);
         at += size;
+        if (!goOn) {
+            paused_ = true;
+            pausedAt_ = at;
+            pauseLeft_ = float(argument(at - size, 1)) / 2.0f;
+            return;
+        }
     }
 }
 
 // The start of each order (the first function of each pair of 0x4C5B68)
-void RadioScene::startOrder(int order, size_t at, RadioActions& actions)
+bool RadioScene::startOrder(int order, size_t at, RadioActions& actions)
 {
     switch (order) {
+    case 14:
+        actions.playSound(argument(at, 1) & 0xFF, argument(at, 2), argument(at, 4), argument(at, 5));
+        break;
+    case 15:
+        actions.giveItemTold(argument(at, 1));
+        break;
+    case 18:  // nothing (FUN_00430003)
+    case 37:  // nothing (FUN_004306b7)
+    case 40:  // nothing (FUN_004307af)
+        break;
+    case 19:
+        actions.showThing(argument(at, 0), 0);
+        break;
+    case 21:
+        actions.setOther(argument(at, 0), true);  // its value is only kept
+        break;
+    case 22:
+        actions.setOther(argument(at, 0), false);
+        break;
+    case 30: {
+        // FUN_0042a16d: the second value runs (2), the third plays its
+        // animation 4 (3), the first walks (1), none stands (0)
+        const int state = argument(at, 2) ? 3 : argument(at, 3) ? 2 : argument(at, 1) ? 1 : 0;
+        actions.setMoverState(argument(at, 0), state);
+        break;
+    }
+    case 31:
+        actions.setMoverState(argument(at, 0), argument(at, 1) ? 0 : 5);
+        break;
+    case 32:
+        actions.moverAnimation(argument(at, 0), argument(at, 1));
+        break;
+    case 33:
+        actions.moverGoesTo(argument(at, 0), argument(at, 1));
+        break;
+    case 34:
+        actions.moverTurnsTo(argument(at, 0), argument(at, 1), argument(at, 2));
+        break;
+    case 35:
+        actions.moverAt(argument(at, 0), argument(at, 1));
+        break;
+    case 36:
+        actions.putHeroAt(argument(at, 1));
+        break;
+    case 38:
+        actions.setActorBehaviour(argument(at, 0), argument(at, 1));
+        break;
+    case 39:
+        actions.actorGoesTo(argument(at, 0), argument(at, 1));
+        break;
+    case 41:
+        actions.actorAt(argument(at, 0), argument(at, 1));
+        break;
+    case 42:
+        actions.fadeOut(argument(at, 1) / 2);
+        return false;
+    case 43:
+        actions.flash(argument(at, 1), argument(at, 2));
+        break;
+    case 44:
+        actions.shakeScreen(argument(at, 1) * 2, argument(at, 2));
+        break;
+    case 45:
+        actions.setMoverState(argument(at, 0), argument(at, 1) ? 6 : 0);
+        break;
+    case 46:
+        actions.keepWeapon();
+        break;
+    case 47:
+        actions.weaponBack();
+        break;
+    case 48:
+        actions.holdWeapon(argument(at, 1));
+        break;
+    case 49:
+        actions.heroTakesObjectModel(argument(at, 1));
+        break;
+    case 50:
+        actions.heroOwnModel();
+        break;
+    case 52:
+        actions.actorAppears(argument(at, 0), argument(at, 1) != 0);
+        break;
+    case 53:
+        actions.actorLeaves(argument(at, 0), argument(at, 1) != 0);
+        break;
     case 3:  // wait (only its "still going?")
         break;
     case 4:
@@ -116,10 +214,10 @@ void RadioScene::startOrder(int order, size_t at, RadioActions& actions)
     case 10:
         actions.playHeroAnimation(argument(at, 1), argument(at, 2) != 0, argument(at, 3) != 0);
         break;
-    case 11:  // a mark of the game's text box (+0xA06, FUN_0043c89f): not known
-        break;
-    case 12:
+    case 11:
         actions.setCinemaBands(argument(at, 1) != 0);
+        break;
+    case 12:  // FUN_00417376: the game builds its picture again
         break;
     case 13:
         actions.playVoice(argument(at, 1));
@@ -127,19 +225,20 @@ void RadioScene::startOrder(int order, size_t at, RadioActions& actions)
     case 16:
         actions.giveItem(argument(at, 1));
         break;
+    case 17:
+        actions.animateObject(argument(at, 0), argument(at, 1));
+        break;
     case 20:
         actions.showThing(argument(at, 0), argument(at, 1));
         break;
     case 28:
         actions.setFlashlight(argument(at, 1) != 0);
         break;
-    case 37:
-        actions.putHeroAt(argument(at, 1));
-        break;
     default:
         noteMissing(order);
         break;
     }
+    return true;
 }
 
 // The second function of each pair: false once it is over (none: over at once)
@@ -158,6 +257,18 @@ bool RadioScene::stillGoing(Watcher& w, RadioActions& actions)
         return actions.heroAnimationPlaying();
     case 13:
         return actions.voicePlaying();
+    case 17:
+        return actions.objectAnimating(argument(w.arguments, 0));
+    case 15:
+        return actions.textBoxShown();
+    case 32:
+        return actions.moverAnimating(argument(w.arguments, 0), argument(w.arguments, 1));
+    case 33:
+        return actions.moverGoing(argument(w.arguments, 0));
+    case 34:
+        return actions.moverTurning(argument(w.arguments, 0));
+    case 39:
+        return actions.actorGoing(argument(w.arguments, 0));
     default:
         return false;
     }
@@ -168,6 +279,14 @@ void RadioScene::step(float milliseconds, RadioActions& actions, int& scriptAfte
     scriptAfter = -1;
     if (!running_)
         return;
+    // A block stopped while the scene goes to black (order 42) goes on
+    if (paused_) {
+        pauseLeft_ -= milliseconds;
+        if (pauseLeft_ > 0)
+            return;
+        paused_ = false;
+        runFrom(pausedAt_, actions);
+    }
     std::vector<int> over;
     for (Watcher& w : watchers_) {
         if (w.order < 0)
@@ -181,7 +300,7 @@ void RadioScene::step(float milliseconds, RadioActions& actions, int& scriptAfte
     for (int block : over)
         startBlock(block, actions);
     // No watcher left: the scene is over
-    if (std::none_of(std::begin(watchers_), std::end(watchers_), [](const Watcher& w) { return w.order >= 0; })) {
+    if (!paused_ && std::none_of(std::begin(watchers_), std::end(watchers_), [](const Watcher& w) { return w.order >= 0; })) {
         scriptAfter = scriptAfter_;
         stop();
     }

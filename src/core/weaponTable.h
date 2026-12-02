@@ -17,6 +17,10 @@ struct WeaponCharacteristics {
     bool gauge = false;
     bool autolock = false;
     int shotsPerClip = 0, shotsPerBox = 0, bulletsPerShot = 0;
+    // The game counts bullets (FUN_0044e466): a full weapon holds shots per
+    // clip x bullets per shot (+4 of its table; the revolver 6 x 2 = 12), a
+    // box brings shots per box x bullets per shot (FUN_00448833: 12 x 2 = 24)
+    int clipBullets = 0, boxBullets = 0;
     int damage = 0;         // per shot
     int delay = -1;         // ms between shots, -1: one a press
     int item = -1, ammunitionItem = -1;

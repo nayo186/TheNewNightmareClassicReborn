@@ -29,6 +29,7 @@ SDL_AudioStream* s_stream = nullptr;
 SDL_AudioStream* s_streamAudio = nullptr;  // a video's sound
 std::vector<Sample> s_sounds;
 Voice s_voices[kVoices];
+bool s_voicesPaused = false;
 int s_serial = 0;
 std::vector<float> s_mix;
 float s_groupVolume[3] = { 1, 1, 1 };  // effects, music, dialogue
@@ -63,6 +64,10 @@ void SDLCALL feed(void*, SDL_AudioStream* stream, int additional, int)
     if (frames <= 0)
         return;
     s_mix.assign(size_t(frames) * 2, 0.0f);
+    if (s_voicesPaused) {
+        SDL_PutAudioStreamData(stream, s_mix.data(), int(s_mix.size() * sizeof(float)));
+        return;
+    }
     for (Voice& v : s_voices) {
         if (v.sound < 0 || size_t(v.sound) >= s_sounds.size()) {
             v.sound = -1;
@@ -252,6 +257,15 @@ void stopVoice(int voice)
     if (Voice* v = voiceOf(voice))
         v->sound = -1;
     SDL_UnlockAudioStream(s_stream);
+}
+
+void pauseVoices(bool paused)
+{
+    if (s_stream)
+        SDL_LockAudioStream(s_stream);
+    s_voicesPaused = paused;
+    if (s_stream)
+        SDL_UnlockAudioStream(s_stream);
 }
 
 void stopAllVoices()

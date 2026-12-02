@@ -15,6 +15,9 @@ SAMPLER2D(s_texture, 0);
 // rgb: the level's ambient colour (0..1); w 1: a glow (its texture as it is,
 // added as light)
 uniform vec4 u_ambient;
+// x 1: lit only by its points' light (the game's flat colour); y: how opaque
+// (for the ways of blending of the game)
+uniform vec4 u_look;
 
 void main()
 {
@@ -25,6 +28,10 @@ void main()
         gl_FragColor = vec4(colour.rgb, 1.0);
         return;
     }
+    if (u_look.x > 0.5) {
+        gl_FragColor = vec4(colour.rgb * v_light, u_look.y);
+        return;
+    }
     vec3 normal = normalize(v_normal);
     // The camera looks along +y: a side facing it has its normal along -y
     float facing = abs(normal.y);
@@ -33,5 +40,5 @@ void main()
     vec3 dark = u_ambient.rgb + v_light;
     float everywhere = 0.35 + 0.25 * facing + 0.6 * facing;
     vec3 light = mix(dark, vec3_splat(everywhere), u_light.w) + vec3_splat(0.9 * beam);
-    gl_FragColor = vec4(colour.rgb * light, 1.0);
+    gl_FragColor = vec4(colour.rgb * light, u_look.y);
 }

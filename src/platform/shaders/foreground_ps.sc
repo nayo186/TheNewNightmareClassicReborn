@@ -26,7 +26,7 @@ void main()
     vec2 picture = (gl_FragCoord.xy - u_frame.xy) / u_frame.zw;
     vec4 dark = texture2D(s_dark, picture);
     vec4 lit = texture2D(s_lit, picture);
-    float beam = texture2D(s_beam, picture).r;
+    vec3 beam = texture2D(s_beam, picture).rgb;
     vec4 colour = litColour(dark, lit, u_light.w, beam);
     colour.rgb = mix(colour.rgb, vec3(1.0, 0.1, 0.1), 0.5 * u_highlight.x);
     gl_FragColor = vec4(colour.rgb, 1.0);

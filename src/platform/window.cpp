@@ -1,5 +1,7 @@
 #include "window.h"
 
+#include "gamepad.h"
+
 #include <SDL3/SDL.h>
 
 namespace {
@@ -76,6 +78,7 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
             return false;
+        gamepadEvent(event);
 #if NEWNIGHTMARE_DEV_TOOLS
         if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
             keys.push_back(KeyPress::PlaceCharacter);

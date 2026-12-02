@@ -1,5 +1,7 @@
 #include "gameControls.h"
 
+#include <algorithm>
+
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -178,4 +180,33 @@ std::string keyName(int code)
         if (k.code == code)
             return k.name;
     return "";
+}
+
+std::vector<std::string> readControlNames(const std::string& dataFolder)
+{
+    std::vector<std::string> names;
+    std::vector<uint8_t> exe;
+    if (!readDataFile((std::filesystem::path(dataFolder) / "alone4.exe").string(), exe))
+        return names;
+    // The texts are kept one after the other (each padded with zeros to 4
+    // bytes), and the format of the keys follows them
+    static const char kAfter[] = "%s,%s\0\0\0%s\0\0???";
+    const std::string after(kAfter, sizeof(kAfter) - 1);
+    const auto found = std::search(exe.begin(), exe.end(), after.begin(), after.end());
+    if (found == exe.end())
+        return names;
+    size_t end = size_t(found - exe.begin());
+    for (int k = 0; k < kGameActions + 2; k++) {
+        size_t last = end;
+        while (last > 0 && exe[last - 1] == 0)
+            last--;
+        size_t first = last;
+        while (first > 0 && exe[first - 1] != 0 && last - first < 64)
+            first--;
+        if (first == last)
+            return {};
+        names.insert(names.begin(), std::string(exe.begin() + long(first), exe.begin() + long(last)));
+        end = first;
+    }
+    return names;
 }

@@ -126,6 +126,25 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - **Al restaurar un shader copiándolo, la copia conserva su fecha** y la compilación no lo vuelve a generar: hay que tocar la fecha del archivo o el programa sigue con el shader de prueba.
 - **Antes de ajustar a ojo lo claro u oscuro de un personaje, buscar todas las luces que lo alumbran:** seguir quién llama a la función que crea luces (con el tipo de luz como argumento) dio aquí las luces propias de cada nivel y una luz pequeña que el héroe lleva encima con la linterna. Una luz que parecía la principal (la de la escena de la cámara) era solo para las sombras: quitándola sin poner las otras, el personaje salía negro.
 - **Los juegos de la época alumbran por hueso, no por vértice:** la distancia y la dirección a una luz se toman desde el hueso y valen para todo lo que mueve. Hacerlo por vértice da manchas de luz distintas a las del original.
+- **Antes de dar algo por hecho, repasar el vídeo entero**, no solo la parte del fallo pedido: en un mismo vídeo había relámpagos, un grito cortado, un menú de pausa y un guardado distintos.
+- **Un efecto que "no pasa nunca" puede depender de otro sistema**: el relámpago lo dispara la música (un aviso escrito en la secuencia del trueno), no un temporizador. Buscar quién arranca el script que lo hace.
+- **Un sonido que se corta al cambiar de sala** puede ser una diferencia de tiempos: el original lo suelta tras sus segundos de carga; con una carga instantánea hay que dejarlo terminar.
+- **Textos que no aparecen en ningún archivo** ("ENTER to accept"): buscar archivos de texto sueltos del juego (aquí `Provider\*.txt`, elegidos por una suma de los textos originales).
+- **Para probar con teclas simuladas**, traer la ventana al frente con el truco de Alt; si una tecla no llega nunca, puede tenerla reservada otro programa (los grabadores usan F5).
+- **Un "comportamiento genérico" puede esconder una clase por tipo**: si los enemigos se crean con una fábrica según su tipo, mirar la tabla de métodos de cada clase; aquí todas tenían su propio cerebro y el genérico solo valía para tipos que el juego no usa.
+- **Comparar tablas de métodos entre clases** (qué entradas cambian respecto a la base) dice enseguida qué hay que leer de cada una.
+- **Analizar el sonido de una grabación sin oírlo**: convertir las muestras del juego y la grabación a la misma frecuencia y comparar sus espectros a lo largo del tiempo (correlación normalizada) dice qué sonido suena y en qué segundo; así se vio que el latido del inventario suena al abrirlo y cada 2,6 s.
+- **Medir velocidades en la grabación del original** (cuántos fotogramas dura un destello, cada cuánto vuelve un barrido) antes de suponer 30 o 60 por segundo: aquí cada pantalla iba a su ritmo.
+- **Una línea del juego no es un rectángulo de un píxel del 640 × 480**: dibujada con `GL_LINES` mide un píxel de la pantalla, y a alta resolución deja huecos que forman parte del aspecto.
+- **Contar antes de arreglar**: un recuento de qué piezas (funciones, órdenes) usa el juego entero y cuáles faltan dice cuánto queda y evita ir descubriendo los fallos sitio por sitio con cada prueba del jugador.
+- **Fiarse de la tabla del ejecutable, no del número que "parece"**: una orden asignada por su efecto en una escena era en realidad la de al lado; leer la tabla de funciones por su índice lo aclara.
+- **Un archivo incluido por los shaders no se vigila solo**: con bgfx y CMake, cambiar un `.sh` incluido no recompila los `.sc` que lo usan; hay que tocarlos (o declarar la dependencia).
+- **Lo que parece una función suelta puede ser otro motor**: las pantallas de puzle son bloques `DRAM` con sus propios scripts; conviene verlo antes de prometerlas como "una función más".
+- **Guardar una partida es guardar también lo que suena**: si la música (y lo que ella dispara) la ponen scripts de entrada o temporizadores, al cargar no vuelve sola; hay que guardar qué secuencia suena en cada canal y ponerla otra vez.
+- **Antes de subir el brillo "a ojo", mirar cómo mezcla el original textura y luz** (aquí OpenGL con `GL_MODULATE`, sin multiplicar por dos): una luz de `0x80` es media luz de verdad.
+- **Una escena no está bien porque arranque:** compararla entera con un vídeo del original (una imagen por segundo de las dos, en hojas de contacto, y el volumen del sonido segundo a segundo) encuentra lo que una captura suelta no: posturas de partida, tomas que faltan, una escena que no acaba.
+- **Un número de animación pedido por un script puede ser un identificador, no una posición:** si un script pide una animación que el modelo no tiene (la 11 de un modelo de 11), es la pista de que pasa por una tabla.
+- **Para probar un suceso de un sitio concreto, una opción de arranque que ponga al personaje en un punto del mundo** (y calcular un punto dentro de la zona proyectando sobre sus planos) ahorra llegar andando; capturar desde que se abre la ventana, porque el suceso puede ocurrir en el primer fotograma.
 - **Las luces de un juego antiguo suelen ir atadas a un hueso:** antes de inventar hacia dónde apunta una linterna, buscar quién coloca la luz cada fotograma; aquí copia la posición y el giro de la mano.
 
 - **Comprobar un formato por su tamaño exacto:** al leer `DR2D` con alineado a 32, el final de la última imagen cae justo en el tamaño del trozo. Si hubiera un byte de más o de menos, el alineado estaría mal.
@@ -226,3 +245,29 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - **Seguir quién crea cada tipo de objeto del dibujo** (llamadas a la función que los crea, con el tipo como primer argumento) lleva a todas las fuentes de efectos: lluvia, cosas del nivel, armas, actores.
 - **Para comprobar un efecto que sale de vez en cuando** (relámpagos): muchas capturas seguidas y medir el brillo medio de cada una; los picos dicen cuáles mirar.
 - **Para saber qué sonido es cada muestra sin oírla**: decodificarla y medir su fuerza cada 50 ms. Un disparo es fuerte y se apaga despacio; un clic es débil y corto; una recarga son varios chasquidos.
+- **Al tapar la escena con otra cosa (vídeo, documento), quitar todas sus capas**, no solo la que se vio fallar: arreglar el logo sobre el vídeo no arregló la sombra, que es otra capa.
+
+## Efectos que viven en los datos, no en el código (2026-12-01)
+
+- Un efecto visual que "no aparece en el código" (la sangre, el destello al herir) puede estar entero en los datos: el código solo dice "suelta el grupo N de efectos de este actor". Buscar quién usa el campo del objeto que se recorre (aquí `+0x2D4`) con un buscador de patrones en el C de todas las funciones llevó en minutos a la función que lo llena y, de ahí, a la tabla del registro del nivel.
+- Volcar esa tabla para todos los niveles antes de escribir nada confirmó el formato (6 grupos de 3, la cuarta pareja siempre vacía) y mostró qué tipos hacían falta de verdad.
+- Para probar un efecto de menos de un segundo, las capturas con espera fija no sirven: hizo falta un guion que mantenga teclas pulsadas (apuntar) y saque varias capturas seguidas justo después del disparo, más un registro temporal para saber a qué actor se dio.
+
+## Buscar el mismo mecanismo con otro nombre (2026-12-01)
+
+- "Apuntar hacia abajo al perro" no estaba en el código de disparar sino en el de la vista libre: el juego usa los mismos dos números (mirar a los lados y arriba/abajo) para el mando y para el blanco fijado. Al buscar una función, seguir los campos que escribe y ver quién más los escribe.
+- Antes de suponer que una columna de una tabla es lo que parece (variantes "apuntar arriba/abajo"), volcarla: las columnas 4–7 eran de las pendientes del suelo, iguales en las filas de apuntar.
+- Un valor que existe en los datos (el "empuje" de cada arma) puede no usarse en el ejecutable: comprobar con referencias a su dirección antes de implementarlo.
+- Para comprobar un movimiento sutil (inclinar el brazo), forzar el valor a sus extremos con una variable de entorno temporal y comparar dos capturas: se ve mucho mejor que en una escena real.
+
+## Seguir las tablas de funciones virtuales (2026-12-01)
+
+- Un efecto que el usuario describe como "se teletransporta en un haz de luz" no estaba en el cerebro del monstruo: estaba en la cola de órdenes de la clase base y en sus funciones virtuales (aparecer, irse, morir), cada clase con las suyas. Volcar la tabla de funciones de la clase base y la de la clase concreta, lado a lado, muestra en seguida qué redefine cada monstruo.
+- Para leer una tabla de funciones sin herramientas: buscar la dirección de una función conocida en el ejecutable (referencias de datos) y leer los punteros alrededor directamente del archivo PE.
+- Para comprobar un efecto de muerte difícil de provocar jugando, forzar la muerte con una variable de entorno temporal y capturar justo después.
+
+## Probar con lo que usa el jugador (2026-12-01)
+
+- Las partidas guardadas del jugador dicen nivel, cámara, personaje y arma: cargarlas en la prueba en lugar de elegir un nivel al azar. Un error del brazo al disparar solo salía con el revólver, y otro de la luz solo en los exteriores.
+- Las marcas de repetir de cada parte de una animación cuentan: una parte corta sin la marca 0x01 se juega una vez, aunque la animación siga.
+- Si un efecto del juego es una luz más (el relámpago), meterlo en el mismo cálculo que las demás luces y no en una capa aparte: dos capas difuminadas de forma distinta dejan un borde donde se juntan.

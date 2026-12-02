@@ -161,7 +161,7 @@ Los scripts la cogen con la función 37 y la cambian con la 38 (mostrar u oculta
 | 0x18 | posición (3 float) |
 | 0x24 | ángulos (3 float; mismo giro que las cosas con modelo) |
 | 0x34, 0x50, 0x6C, 0x88 | 4 puntos (posición y ángulos, 0x1C bytes; ¿recorrido?, sin estudiar) |
-| 0xA0 | parámetros de comportamiento (bytes, sin estudiar) |
+| 0xA0 | **sus efectos** (`FUN_004541e2`): 24 parejas de bytes (tipo, número) en 6 grupos de 3 (la cuarta de cada grupo, sin usar). Tipo 1: un sistema de partículas del banco del nivel; 2: una animación de propiedades (lista `+0x20` del banco) sobre su modelo; 3: una sobre su luz (`+0x48`, una luz del juego de tipo 3 que lleva consigo); 4: lo mismo que la pareja de ese número. El grupo 0 salta con un disparo de impacto 0, el 4 con impacto 1 y el 5 con impacto 2 (`FUN_00454007`); los grupos 1 a 3, con los métodos `+0x38`, `+0x3C` y `+0x40` de las clases (sin estudiar quién los llama). Las partículas salen de su **hueso 1** (`FUN_00454472`, `+0x334`) |
 
 El juego le pone un cilindro de choque (radio 20, alto 100). **Presencia** (`+0x2B2`): 0 ausente, 1 presente, 2 muerto o acabado (lo ponen las clases al terminar la animación 5 del modelo), 3, 4 y 5 de paso. Los scripts no cambian al actor al momento: le dejan **órdenes en una cola** (`+0x2B6`, número en `+0x2B4`) que él atiende en su turno (`FUN_0045126c`): 1 aparecer (si ausente; función 192 con 0), 2 aparecer y actuar (192 con otro valor; pasa a 3), 3 desaparecer (si presente; 193 con 0), 4 (193 con otro valor; pasa a 4 y luego a 0), 5 (195; pasa a 5, ¿morir?), 6 volver a empezar si está en 2 (194, con un comportamiento). Las funciones 196, 197 y 198 preguntan si la presencia es 1, 0 o 2, y la 66 pone el comportamiento (`+0x268`/`+0x26C`, `FUN_00452586`).
 
@@ -499,3 +499,22 @@ Efectos (sobre la edad de la partícula; la clave anterior vale hasta la siguien
 Quién los usa: las "cosas" del nivel (lista `+0x3C4` del `DRAM`, 0x1C bytes: `+1` sistema, `+2` marcas (1 siempre visible), `+4` sitio, `+0x10` giros), que los scripts muestran unos milisegundos (funciones 116 y 117) y las escenas (orden 20); la lluvia, si la cabecera del nivel tiene la marca `0x02` en `+0x10` (sistema en `+0x3F1`; `0x04` llueve desde el principio, función 105 la enciende o apaga); `+0x3F3` salpicaduras bajo los pies (marca `0x08`), `+0x3F5`, `+0x3F7`, `+0x3F9` efectos de actores y del héroe.
 
 - **`BALLES`** (textura con nombre del banco de cada `weapon\<personaje>\weaponN`): la bala de la pantalla de apuntar (8×32, 8×16 o 32×32, 1-5-5-5 con transparencia).
+
+## Textos de PC de los menús (`Provider\<número>.txt`)
+
+La versión inglesa de PC cambia los textos de un archivo de menú por los de `Provider\<suma en hexadecimal>.txt`, donde la suma es la de todas las letras de los textos del archivo tomadas como bytes con signo (`menu\ingame2` → `1e292.txt`, `menu\menu2` → `e274f.txt`). Cada texto va entre una línea `[START]` y otra `[END]`, en orden. Así "<botón> button to accept" de la consola pasa a "ENTER to accept". El motor lo aplica al leer cualquier archivo de menú (`applyProviderTexts`). Habrá que ver qué hacen las versiones en otros idiomas (la española usa `Provider\locale`).
+
+- **"BLINK"**: textura del banco de cada archivo de nivel, el brillo de los objetos que se pueden coger.
+
+## Más listas del `DRAM` (2026-12-01)
+
+- **`0x3C0`, personajes de las escenas** (número en `0x39A`; 0x40 bytes): posición (3 float), ángulos (3 float, `+0x0C`), modelo del banco del nivel (i16, `+0x18`), marcas (u16, `+0x1C`: 0x01 visible al empezar). Ver `ALONE4_EXE.md` (`0x429855`) para lo que hacen.
+- **`0x3C8`, luces animadas** (número en `0x39E`; 0x10 bytes): **animación de propiedades** del banco (byte con signo, `+1`), marcas (u16, `+2`: 0x01 encendida al empezar), posición (3 float, `+4`). No son partículas: `FUN_0044f99f` hace con cada una una **luz de tipo 2** (`FUN_004182cc(2)`, dentro de un soporte de tipo 3, `FUN_00414a7f`) y le pone la animación (tipo 8). La función 130 de los scripts (y la orden 21 de la radio) la muestra y vuelve a empezar su animación; la 131 (orden 22) la apaga. La animación le cambia el color (pista 4, los valores tal cual), si se ve (0), si alumbra el decorado (6: 0 sí) y su alcance (7 y 8: un acumulador en 4096avos de cm que sube valor × ms, la 8 al azar entre ±valor; empieza en el `+4` de la animación). Ejemplo: en el nivel 30 la luz 0 es el **resplandor naranja del cuarto del fondo** con los disparos de la cámara 10 (animación 0: 800 ms, 180 cm de alcance, colores (120,80,50) → (150,100,50) → (50,30,0) → negro).
+
+## Las pantallas de puzle (`int\MGnnn`)
+
+Cada una es un archivo de datos con un bloque `DRAM` propio (sus scripts en el mismo lenguaje que los niveles, con textos de depuración del estudio) y su `.def` al lado con los nombres de sus imágenes y sonidos (`BACKGROUND_IMAGE1_GAUCHE`, `IMAGE_CIBLE`, `SND_VALID`...). Las abre la función 104 (o 113) de los niveles y su resultado vuelve en una variable del juego. Sin estudiar más.
+
+### Animaciones de propiedades de un banco G3DB (2026-12-01)
+
+En el bloque del banco, `+0x1C` cuántas y `+0x20` dónde (justo después de los sistemas de partículas de `+0x14`/`+0x18`), 0x14 bytes cada una (`FUN_004211cd`, objetos de tipo 8 del dibujo, `FUN_0041d956`): `+0` duración (ms), `+4` un valor de partida (para las pistas 7 y 8), `+0xC` cuántas pistas y `+0x10` dónde, 0xC bytes cada una: tipo, cuántas claves y dónde. Claves de 4 bytes (valor y momento, i16), salvo las del color (tipo 4): 3 valores y el momento (i16). Las de encender o apagar cuentan en el momento exacto (`FUN_0041df60`); el color va en línea recta de una clave a otra (`FUN_0041dfd0`, en 256 avos). **Sobre un modelo** (`FUN_0041db04`): 0 se ve, 1 dibujado mezclado (marca 8 de `+0x15C`), 2 cómo se mezcla (`+0xE4`), 3 todo de un color plano (marca 4), 4 ese color (el doble del valor, hasta 255: `FUN_00417511`), 5 la marca 0x10 (sin estudiar); sobre una luz, 4 su color, 6 encendida, 7 y 8 su alcance (que se suma con el tiempo; 8 con azar). En el nivel 1, la 5 es el destello de los perros heridos: color plano blanco azulado, sumado, 2/3 de segundo.

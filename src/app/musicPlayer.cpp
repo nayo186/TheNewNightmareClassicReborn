@@ -189,8 +189,18 @@ void MusicPlayer::apply(int slot, const MusicEvent& e)
             if (v.slot == slot)
                 endVoice(v, true);
         break;
+    case MusicEvent::Signal:
+        signals_.push_back({ e.note, e.program });
+        break;
     }
     (void)p;
+}
+
+std::vector<std::pair<int, int>> MusicPlayer::takeSignals()
+{
+    std::vector<std::pair<int, int>> out;
+    out.swap(signals_);
+    return out;
 }
 
 void MusicPlayer::update(float milliseconds)
