@@ -30,7 +30,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 5 | `462DB1` | 0 | 0 | 0 | — |  | Mensaje de depuración con formato (sprintf) |
 | 6 | `462F8E` | 4 | 5 | 0 | 4 | hecha | Milisegundos que le quedan al temporizador N del banco 0 (0 si se acabó; FUN_0044e335) |
 | 7 | `462FCF` | 0 | 0 | 0 | 4 | hecha | Igual del banco 1 (FUN_0044e3fe) |
-| 8 | `463010` | 12 | 193 | 0,4,136,140 | — | hecha | Imagen a pantalla completa (su nombre, "\doc\101_51_A", en 8; cuánto tiempo en 0x88, ms, −1 hasta una tecla; FUN_00487038 y fundidos FUN_00418845/4a456b): el juego se para y el script espera a que se cierre |
+| 8 | `463010` | 12 | 193 | 0,4,136,140 | — | hecha | Imagen a pantalla completa (su nombre, "\doc\101_51_A", en 8): el juego se para y el script espera hasta que pasan los ms de 0x88 (−1 siempre) o se pulsa uno de los botones de 0x8C (16: usar; 0: ninguno) después de soltarlos (`FUN_004a456b`); sin fundidos |
 | 9 | `4630F2` | 21 | 37 | 0,4,8 | — | hecha | Estado: añadir un número con su rango a la lista ordenada (hasta 16; FUN_00432282) |
 | 10 | `463135` | 23 | 56 | 0,4 | — | hecha | Estado: quitar un número de la lista ordenada (FUN_004323a2) |
 | 11 | `463167` | 0 | 0 | — | — |  | Personaje en modo 3 y algo del juego (FUN_0044e02c): ¿fin de partida? |
@@ -57,14 +57,14 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 32 | `4635AE` | 0 | 0 | 0,4 | 8 | hecha | Estado: leer ese valor |
 | 33 | `4635E3` | 60 | 302 | — | 0 | hecha | El nivel |
 | 34 | `463613` | 11 | 37 | 0 | 4 | hecha | Nivel: ¿está iluminado el nivel actual? |
-| 35 | `463642` | 17 | 31 | 0 | — | en parte | Nivel: encender/apagar la luz del nivel actual (el juego además rehace luces y cámara) |
+| 35 | `463642` | 17 | 31 | 0 | — | ✔ | Nivel: encender/apagar la luz del nivel actual (FUN_0044bd50: además cambia el color de sus luces y redibuja; aquí se leen cada fotograma) |
 | 36 | `463661` | 20 | 146 | 0,4,8 | — | hecha | Nivel: activar/desactivar un grupo del mapa de choques (puertas, rejas) |
 | 37 | `46369C` | 52 | 324 | 0 | 4 | hecha | Nivel: el objeto N de la lista de 0x9C (+0x3BC del DRAM) |
 | 38 | `4636DE` | 50 | 309 | 0,4 | — | hecha | Objeto de 0x9C: mostrar u ocultar (su modelo, su sombra y sus otras partes; FUN_00468ad8, `+0x94`) |
 | 39 | `46370E` | 31 | 60 | 0 | 4 | hecha | Objeto de 0x9C: ¿se ve? (FUN_00468c1b, `+0x94`) |
 | 40 | `46373D` | 8 | 24 | 0,4 | — | hecha | Objeto de 0x9C: poner una animación y animarlo (FUN_00468ca7: `+0x48` y `+0x96`; la animación aún no se reproduce) |
 | 41 | `463767` | 2 | 2 | 0 | — | hecha | "Inserte el CD N" (espera el disco; la versión de GOG no tiene CD): no hace nada |
-| 42 | `463908` | 15 | 22 | 0,4 | — | ✔ | Toca el vídeo número arg0 de `MOVIES.TXT` (marcas arg4) y espera a que acabe; antes fundido y reacción del personaje (`FUN_0043540e`, sin hacer) |
+| 42 | `463908` | 15 | 22 | 0,4 | — | ✔ | Toca el vídeo número arg0 de `MOVIES.TXT` (marcas arg4) y espera a que acabe; sin fundido: el juego deja de dibujar la escena mientras dura (`FUN_004187c0`) y borra `+0x310`, `+0x314`, `+0x320` del héroe (`FUN_0043540e`) |
 | 43 | `4639B3` | 36 | 199 | 0 | — | hecha | Esperar N milisegundos |
 | 44 | `463A01` | 5 | 9 | 0,4 | — | hecha | Un punto y ángulos de la lista +0x3D4 para el dibujo (DAT_00505760), que nada lee: no hace nada |
 | 45 | `463A2B` | 64 | 796 | 0,4,8,12,16 | 20 | hecha | Sonido: tocar (5 argumentos), devuelve su número (FUN_0049a4dd) |
@@ -85,7 +85,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 60 | `463F89` | 22 | 29 | 0 | 4 | ✔ | El objeto usado desde el inventario (`+0xF0` del nivel, lo pone `0x449E10`) |
 | 61 | `463FB3` | 9 | 21 | 4 | — | hecha | Bandas negras de cine: entran o salen 3 píxeles por fotograma hasta 40 (FUN_0043c89f, FUN_0043c908) |
 | 62 | `463FE8` | 0 | 0 | — | 256 |  | Pregunta con textos de la pila (FUN_0043ce5f), resultado |
-| 63 | `464069` | 15 | 136 | 0,4 | — | hecha | Igual hasta una tecla, y el personaje reacciona (FUN_0043540e, sin hacer) |
+| 63 | `464069` | 15 | 136 | 0,4 | — | hecha | Pone la imagen y el script **sigue**: se queda detrás del mensaje siguiente (107, 109) y se va al cerrarlo (`FUN_0043ce5f` llama a `FUN_004870ad`). Antes borra `+0x310`, `+0x314` y `+0x320` del héroe y la entrada (`FUN_0043540e`) |
 | 64 | `464100` | 0 | 0 | 128 | — |  | Mensaje con un texto de la pila |
 | 65 | `464163` | 28 | 260 | 0 | 4 | hecha | Nivel: el actor N (lista de 0xD0, +0x3B8 del DRAM) |
 | 66 | `4641A5` | 27 | 327 | 0,4 | — | hecha | Actor: poner su comportamiento (`+0x268`, FUN_00452586) |
@@ -126,7 +126,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 101 | `464C21` | 0 | 0 | 0 | 4 |  | Actor: leer un ángulo |
 | 102 | `464C5D` | 1 | 2 | 0,4 | — | hecha | Actor: hasta dónde ve (+0x258), dado en grados × 4096 / 360 |
 | 103 | `464C92` | 0 | 0 | 0 | 4 |  | Actor: leerlo |
-| 104 | `464CCE` | 8 | 56 | 0 | 132 | sin hacer (puzles) | Pantalla de puzle int\MGnnn con un número (FUN_00473a1a): bloque DRAM con sus propios scripts |
+| 104 | `464CCE` | 8 | 56 | 0 | 132 | hecha | Pantalla de puzle int\MGnnn con un número (FUN_00473a1a): bloque DRAM con sus propios scripts |
 | 105 | `464D7D` | 9 | 14 | 0,4 | — | ✔ | Lluvia del nivel sí o no (FUN_0044a179) |
 | 106 | `464DAD` | 0 | 0 | 0 | 4 |  | Nivel: leer esa marca |
 | 107 | `464DDC` | 37 | 81 | 0,4 | — | hecha | Mensaje con el texto N del nivel en la caja de textos del juego (`FUN_0043ce5f`, con fundido) hasta que se pulsan los botones del argumento 4 (0x10: usar) |
@@ -135,7 +135,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 110 | `464F4C` | 3 | 4 | 0 | — | hecha | Subtítulo: el texto N del nivel abajo a la izquierda (`+0x1DC0`, `FUN_0044dfea`) mientras los scripts siguen; lo dibuja `FUN_0043d55b` letra a letra |
 | 111 | `464F9D` | 10 | 16 | — | — | hecha | Abre un libro de book\ (FUN_004312be) |
 | 112 | `465008` | 20 | 25 | — | — | hecha | Escena del juego (`\cs\c201_008`, el texto de la pila): el héroe pasa a ser llevado por el juego (estado 3, `FUN_00435b5e`) y la escena arranca como las de la radio, sin script al acabar (`FUN_0044eaa9` con −1) |
-| 113 | `465072` | 1 | 6 | 0,4 | 136 | sin hacer (puzles) | Como la 104 con dos números |
+| 113 | `465072` | 1 | 6 | 0,4 | 136 | hecha | Como la 104 con dos números |
 | 114 | `465136` | 0 | 0 | — | — | hecha | No hace nada |
 | 115 | `46513D` | 4 | 8 | 0,4,8 | — | hecha | Actor camina al punto marcado N, arranca el script numerado M y se va (FUN_004526c9) |
 | 116 | `465172` | 9 | 75 | 0 | 4 | hecha | Nivel: el objeto N de la lista de 0x50 (+0x3C4 del DRAM) |
@@ -147,10 +147,10 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 122 | `465291` | 0 | 0 | 0,4,8,12 | — |  | Personaje: color (3 valores; FUN_00435701) |
 | 123 | `4652D1` | 0 | 0 | 0,4 | — |  | FUN_00418689 (encender/apagar) |
 | 124 | `465301` | 15 | 34 | 0 | — | ✔ | Personaje: estado 3 (lo lleva el script) |
-| 125 | `465320` | 1 | 6 | — | 0 | sin hacer (puzles) | Segundo resultado de la última pantalla de puzle (FUN_00473a10) |
+| 125 | `465320` | 1 | 6 | — | 0 | hecha | Segundo resultado de la última pantalla de puzle (FUN_00473a10) |
 | 126 | `465337` | 1 | 1 | 0,4,8 | — | hecha | Personaje toca la animación N hasta su final; sus movimientos lo colocan o no (FUN_0043838f) |
 | 127 | `465388` | 5 | 18 | 0 | 4 | hecha | ¿Toca todavía esa animación? (+0x3B4) |
-| 128 | `4653B7` | 22 | 27 | 0 | 4 | en parte | Nivel: ¿ningún actor ocupado? (sin actores aún: sí) |
+| 128 | `4653B7` | 22 | 27 | 0 | 4 | ✔ | Nivel: ¿ningún actor presente? (ninguno en estado 1, aquí, o 3, apareciendo; FUN_00452821) |
 | 129 | `4653E6` | 4 | 10 | 0 | 4 | hecha | Nivel: el objeto N de la lista de 0x18 (+0x3C8 del DRAM) |
 | 130 | `465428` | 4 | 8 | 0,4 | — | hecha | Partículas de la lista +0x3C8 encendidas o apagadas (FUN_0044fa60) |
 | 131 | `465458` | 2 | 3 | 0 | — | hecha | Partículas de la lista +0x3C8 apagadas (FUN_0044faa5) |
@@ -193,7 +193,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 168 | `465E46` | 3 | 5 | 0,4 | — | hecha | Personaje de las escenas (0x2AC) visible (de pie) u oculto (FUN_0042a61e) |
 | 169 | `465E80` | 0 | 0 | 0,4 | — |  | Objeto de 0x2AC: estado 4 con un valor |
 | 170 | `465EB2` | 0 | 0 | 0,4,8 | — |  | Objeto de 0x2AC: ir al punto marcado (FUN_0042a271) |
-| 171 | `465EF5` | 3 | 3 | 0,4 | — |  | Objeto de 0x2AC: ponerse en el punto marcado (FUN_0042a526) |
+| 171 | `465EF5` | 3 | 3 | 0,4 | — | ✔ | Personaje de las escenas: ponerse en el punto marcado, girado como él y sobre el suelo (FUN_0042a526) |
 | 172 | `465F27` | 0 | 0 | 0 | 4 |  | Objeto de 0x2AC: ¿estado 4? |
 | 173 | `465F56` | 1 | 1 | 0 | 4 | hecha | ¿Toca el objeto su animación? (+0x96) |
 | 174 | `465F85` | 11 | 82 | 0 | — | ✔ | Relámpago: luz en toda la escena, fuerza arg0 × 2, 100 ms (FUN_00423059) |

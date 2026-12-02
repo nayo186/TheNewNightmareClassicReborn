@@ -3,3 +3,4 @@ build/
 /ghidra/
 __pycache__/
 /ThirdParty/ffmpeg/
+/release/

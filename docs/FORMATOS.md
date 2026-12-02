@@ -142,8 +142,8 @@ Al morir (presencia 5) juega la animación 5 y luego queda en 2 (acabado) y ocul
 | 0x0C | ángulos (3 float, radianes: x, y, z); el juego gira sobre z, luego y, luego x (`FUN_00476ea9`). En los niveles vistos solo z cambia |
 | 0x18 | modelo (i16) del banco del mismo archivo (`Carnby01`, `Aline01`) |
 | 0x1C | animación (i16) que se reproduce si tiene la marca 0x08 (número de animación del modelo) |
-| 0x1E | un número (i16; ¿identificador?, sin estudiar) |
-| 0x20 | **marcas** (u16): 0x02 se ve al empezar, 0x04 tiene modelo, 0x08 se anima, 0x10 tiene sombra (u otra pieza de tipo 5), 0x20 su sombra se ve, 0x40 algo de la sombra, 0x80 tiene piezas más (4 de tipo 7 en `+0x25 + 0x20·k` y 4 de tipo 8 en `+0xA5 + 4·k`, -1 ninguna), 0x100 fuerza 0x10 |
+| 0x1E | con la marca 0x01: su sitio (i16) en la **memoria de las cosas** del estado de la partida (`+0xB0C`, 256 bytes): al salir del nivel y al guardar se escribe ahí si se ve (0x01 guardado, 0x02 se ve, 0x04 su brillo se ve; `FUN_00468a66`) y al entrar en el nivel y al cargar se lee (`FUN_004689de`). Así un objeto cogido (la llave del nivel 31, sitio 181) no vuelve a salir |
+| 0x20 | **marcas** (u16): 0x01 se recuerda (ver 0x1E), 0x02 se ve al empezar, 0x04 tiene modelo, 0x08 se anima, 0x10 tiene sombra (u otra pieza de tipo 5), 0x20 su sombra se ve, 0x40 algo de la sombra, 0x80 tiene piezas más (4 de tipo 7 en `+0x25 + 0x20·k` y 4 de tipo 8 en `+0xA5 + 4·k`, -1 ninguna), 0x100 fuerza 0x10 |
 | 0x22 | un valor (i16) que se pasa al modelo (`FUN_00417924`; sin estudiar) |
 
 Los scripts la cogen con la función 37 y la cambian con la 38 (mostrar u ocultar), la 39 (¿se ve?), la 40 (poner una animación y animarla) y la 97 (mostrar u ocultar la sombra). En todos los niveles de Carnby hay 186; 151 tienen modelo y 7 se animan al empezar. Comprobado en el visor: en el avión del nivel 144 salen una caja de madera, una tela y una herramienta en su sitio.
@@ -243,7 +243,7 @@ Cabecera del bloque: en 0x00 el número de **modelos con esqueleto** y en 0x04 d
 | 0x2C | **vértices** (0x24 bytes) |
 | 0x30 | **materiales** (8 bytes: textura o -1, marcas) |
 | 0x34 | **texturas** (0x30 bytes) |
-| 0x38 | **la sombra**: una copia más sencilla del modelo con su propio esqueleto, para dibujarla como volumen de sombra (`FUN_0048a1a0`; sin estudiar) |
+| 0x38..0x68 | **la malla de sombra** (2026-12-02): una copia sencilla del modelo para su volumen de sombra (`FUN_00426830`, `FUN_00423dc0`, `FUN_0048a1a0`). 0x38 número de huesos (el del modelo; 0: sin sombra), 0x3C de vértices, 0x40 de triángulos, 0x44 y 0x48 de grupos de dos listas; 0x4C los huesos (0x24 bytes como los del modelo: sus vértices en `+0x1C`..`+0x20`), 0x50 los vértices (3 float, **medidos desde su hueso**), 0x54 los triángulos (3 i32, mirando hacia fuera: el volumen de Carnby sale positivo), 0x58 sus vecinos (3 i32: el triángulo al otro lado del lado k → k+1; −1 ninguno; Carnby tiene 427 lados sueltos de 1197), 0x5C/0x60 y 0x64/0x68 los grupos (rangos de 8 bytes y listas) con los que el juego dibuja las tapas. Carnby: 242 vértices y 399 triángulos (frente a 1593 y 2238 del modelo). |
 | 0x6C | **las animaciones** del modelo (0 si no tiene; ver abajo) |
 
 - **Hueso**: desplazamiento desde el padre (3 float), posición en reposo (3 float), padre (i32, -1 ninguno), primer vértice y vértice final (u32). Cada hueso mueve sus vértices enteros, sin mezclas: piezas rígidas.
@@ -261,7 +261,7 @@ En `+0x6C` del modelo: número de pistas (u16), número de animaciones (u16), d�
 - **Animación** (0x30 bytes): en 0x00 la **velocidad** (float, centímetros por fotograma de 30 por segundo; andar 4,44, correr 11,94, andar hacia atrás −4,44), en 0x04 la duración (u16, milisegundos; siempre múltiplos de 33: **30 fotogramas por segundo**), en 0x06 las marcas (0x01 se repite, 0x02 hacia atrás, 0x04 avanza a velocidad fija), en 0x08 el número de pistas y en 0x18 la lista (u16); en 0x0A/0x1C, 0x0C/0x20 y 0x0E/0x24 tres clases de grupos de pistas, en 0x10/0x28 las **transiciones** a otras animaciones (ver abajo), en 0x14 el **ritmo** (u16, 0x1000 = normal: el tiempo avanza milisegundos × ritmo / 4096) y en 0x12/0x2C los eventos (8 bytes cada uno: momento en milisegundos (u16), otro u16 y un valor (u32); `FUN_004270f0` junta los que caen entre un fotograma y el siguiente, sin estudiar qué hacen). Los grupos (`FUN_00427250`, en este orden tras las pistas):
   - **con reloj propio** (0x10 bytes: número de pistas, marcas en +4, duración en +6, lista en +8): unos huesos con su propio tiempo y repetición;
   - **mezclas** (0x10 bytes: número de fuentes, marcas, duración y en +8 una lista: pistas por fuente (i32) y por cada fuente su lista de pistas, la casilla de su peso y otro número): por hueso, la suma de lo que dice cada fuente por su peso. Las usan las animaciones de apuntar: 4 fuentes (¿arriba, abajo, a los lados?) con los pesos que el juego calcula al jugar; al crear el modelo los pone a 0,25 (`FUN_004254d0`): apuntar al frente;
-  - **poses fijas** (0x14 bytes: número de pistas, lista en +8): leídas en el momento 0.
+  - **grupos con peso** (0x14 bytes, en `+0x24`; antes creíamos que eran "poses fijas"): +0 número de pistas, +2 número de momentos, +4 marcas, +6 duración (ms), +8 lista de pistas, +0xC **casilla de su peso** (4 en las del héroe), +0x10 lista de **momentos** (8 bytes, como los de la animación). Son el brazo que dispara encima de las piernas que andan: la animación de disparar andando (acción 8) lleva uno de 462 ms con el momento del disparo (`0x65`, valor 0) en su instante 0 o 33; el cerebro pone su peso a 1 al disparar andando (`0x418239`) y vuelve a apuntar andando cuando acaba. Las de disparar quieto (acción 5) llevan el disparo en una mezcla (`+0x20`, con lista de momentos en su `+0xC` y número en `+2`). Al jugar (`0x4279C0`): con peso 0 su reloj vuelve a 0; con peso distinto de 0 avanzan con su propio reloj, sueltan sus momentos y avisan al acabar (bit 2 de lo que devuelve, con lo que el héroe deja de disparar andando). Hecho en el motor (`sampleBonePose`, `weightedTime`).
 - **Los identificadores de animación** (filas de 10 u16, -1 ninguno; en `Carnby01` del nivel 1, 53 filas desde `0xB7FE8` hasta la lista de modelos): **identificador = fila × 10 + columna** → número de animación. Así se piden las animaciones:
   1. el cerebro del personaje (`FUN_00436236`) quiere una **acción** ("base": quieto, andar, correr, apuntar...) con una **variación** (columna 0 a 9, `FUN_0043a286`: +1 con la linterna encendida, +2, +4 o +6 según otras marcas del personaje, `+0xDC` a `+0xE0`, ¿herido?);
   2. la tabla de acciones del **arma que lleva en la mano derecha** (el trozo `WEAP`, ver abajo; `FUN_00469ff3`) da el identificador;
@@ -282,7 +282,7 @@ En `+0x6C` del modelo: número de pistas (u16), número de animaciones (u16), d�
 **Cuál usa el juego y cuándo** (comprobado en el ejecutable):
 
 - **Mano derecha** (`GE_WeaponManager`, `FUN_0046d4e3`): sin arma carga `\weapon\<personaje>\righthd`; con un arma, `\weapon\<personaje>\weapon%d`. **`righthand` no aparece en el ejecutable**: es un archivo que sobró (una mano abierta en horizontal) y el juego no lo usa.
-- **Mano izquierda** (`GE_LeftHandManager`, `FUN_004493c7`, que carga `\lefthand\<personaje>\hand%d`): la partida empieza con la **1** (la linterna; `FUN_0044eb2f`); **al cerrar el inventario** (`FUN_004433ec`) el juego elige la **3** si se tiene el objeto 0x55 y no el 0x4F, la **4** si se tiene el 0x7F y no el 0x4F, y si no la **1** (¿linternas distintas según lo encontrado?); un **suceso de animación** (código 0x66, `FUN_00434409`) pone la **2** mientras dura (¿coger o usar algo?); la función 159 de los scripts también puede elegirla (ningún script de nivel la usa). La elegida se guarda en el estado de la partida (`+0x50`).
+- **Mano izquierda** (`GE_LeftHandManager`, `FUN_004493c7`, que carga `\lefthand\<personaje>\hand%d`): la partida empieza con la **1** (la linterna; `FUN_0044eb2f`); **al cerrar el inventario** (`FUN_004433ec`) el juego elige la **3** si se tiene el objeto 0x55 y no el 0x4F, la **4** si se tiene el 0x7F y no el 0x4F, y si no la **1** (las linternas: 0x4F la normal, 0x55 con lente azul, 0x7F con tapa metálica); un **suceso de animación** (código 0x66, `FUN_00434409`) pone la **2** mientras dura (¿coger o usar algo?); la función 159 de los scripts también puede elegirla (ningún script de nivel la usa). La elegida se guarda en el estado de la partida (`+0x50`).
 
 Las manos de los personajes no están en su modelo: los huesos de las muñecas (6 y 9 en Carnby y Aline; los dos huesos sin vértices al final de los brazos) llevan una mano que cambia según lo que sostenga. Cada archivo tiene un trozo propio y un banco `G3DB` con un modelo con esqueleto (de 2 o 3 huesos: los dedos), medido desde la muñeca:
 
@@ -292,7 +292,7 @@ Las manos de los personajes no están en su modelo: los huesos de las muñecas (
 | `hand1`, `hand3`, `hand4` | `HAND` | mano izquierda con la linterna; el trozo `HAND` cambia (¿colores de la luz?) |
 | `hand2` | `HAND` | mano izquierda con un aparato |
 | `weapon\carnby\righthand`, `righthd` | `WEAP` | mano derecha vacía: `righthd` es la que usa el juego; `righthand` sobra |
-| `weapon\carnby\weapon0` … `weapon9` | `WEAP` | mano derecha con cada arma; el `+0x04` del `WEAP` dice qué modelo del banco es el fogonazo (−1 ninguno) y sus parejas de `+0x14` qué sistemas de partículas (tipo 1) salen al disparar (el humo) |
+| `weapon\carnby\weapon0` … `weapon9` | `WEAP` | mano derecha con cada arma; el `+0x08` (i16) es su **clase** (`0x46D4E3`): 0 plasma (`GE_PlasmaWeapon`, la pistola de plasma), 1 inmediata (`GE_ImmediateWeapon`: revólver, triple cañón), 2 proyectil (`GE_ProjectileWeapon`: lanzacohetes, pistola paralizante, lanzagranadas), 4 rayos (`GE_LightningWeapon`), 5 pulsar (`GE_PulsarWeapon`, el fotopulsador); 3 (la bengala) no crea arma; el `+0x04` del `WEAP` dice qué modelo del banco es el fogonazo (−1 ninguno) y sus parejas de `+0x14` qué sistemas de partículas (tipo 1) salen al disparar (el humo) |
 | `weapon\carnby\lists` | | 132 bytes, sin estudiar |
 
 - **La tabla de acciones del arma**: el bloque de `WEAP` lleva 0x28 bytes de cabecera y luego **una fila de 10 identificadores de animación por acción** del cerebro del personaje (16 o 17 acciones; columna = variación). Así cada arma tiene sus animaciones de apuntar, disparar, andar apuntando... (la mano vacía `righthand` no tiene tabla; `righthd` sí).
@@ -513,8 +513,39 @@ La versión inglesa de PC cambia los textos de un archivo de menú por los de `P
 
 ## Las pantallas de puzle (`int\MGnnn`)
 
-Cada una es un archivo de datos con un bloque `DRAM` propio (sus scripts en el mismo lenguaje que los niveles, con textos de depuración del estudio) y su `.def` al lado con los nombres de sus imágenes y sonidos (`BACKGROUND_IMAGE1_GAUCHE`, `IMAGE_CIBLE`, `SND_VALID`...). Las abre la función 104 (o 113) de los niveles y su resultado vuelve en una variable del juego. Sin estudiar más.
+Cada una es un archivo de datos con un bloque `DRAM` propio (sus scripts en el mismo lenguaje que los niveles, con textos de depuración del estudio) y su `.def` al lado con los nombres de sus imágenes y sonidos (`BACKGROUND_IMAGE1_GAUCHE`, `IMAGE_CIBLE`, `SND_VALID`...). Las abre la función 104 (o 113) de los niveles y su resultado vuelve en una variable del juego.
+
+El archivo tiene el formato de los menús (`DRAM`, a veces `G3DB` con los modelos de sus objetos 3D, `DR2D` con los dibujos, `DSND`). Cabecera del `DRAM`: números en `+0x00..+0x1C` (i16) y dónde están sus listas en `+0x20..+0x5C` (u32):
+
+| Número | Lista | Registro | Qué |
+|---|---|---|---|
+| `+0x0` | `+0x20` | 0x1C | Imágenes: `+4` x, `+8` y, `+0x10` color (0x808080 = tal cual), `+0x14` modo de mezcla (1 normal, 3 sumada, 4 oscurece), `+0x16` dibujo del `DR2D`, `+0x18` prioridad |
+| `+0x2` | `+0x24` | 0x20 | Textos: `+0` marcas (1 centrado a lo ancho, 2 a lo alto), `+4` x, `+8` y, `+0x10` color, `+0x16` número de texto, `+0x18` fuente, `+0x1A` ancho |
+| `+0x8` | `+0x3C` | 0x20 | Objetos 3D: `+4` posición (3 × i32), `+0x10` ángulos en grados, `+0x1C` modelo del `G3DB` |
+| `+0xA` | `+0x30` | 0x4C | Polígonos: 4 esquinas (x, y, z en i32) desde `+4`, sus colores en `+0x34`, modo `+0x44`, prioridad `+0x48` |
+| `+0xE` | `+0x38` | 0x20 | Luz: `+4` posición, `+0x10` color, `+0x14` y `+0x18` alcances |
+| `+0x10` | `+0x40` | 0x20 | Cámara: `+4` posición, `+0x10` ángulos, `+0x1C` el valor de su ángulo de visión (ver `ALONE4_EXE.md`) |
+| `+0x12` | `+0x48` | | Fuentes |
+| `+0x14` | `+0x4C` | 8 | Scripts: lugar y número |
+| `+0x16` | | | Cuántas variables (0 = 0x400) |
+| | `+0x50` | | Textos |
+
+Qué nivel usa cada una: 3 `MG102`, 6 `MG105` (cuatro mandos 3D), 7 `MG106` (teclado), 13 `MGDICTA` (el dictáfono), 29 `MG128` (telescopio: el valor del nivel es la posición, x = valor % 4096, y = valor / 16384), 30 `MG200_01`/`02` (ruedas 3D de una cerradura), 47 `MG305`, 55 `MG420`; también `MG401` y `MG404`.
+
+### El espejo de una cámara (`view_NN`, 2026-12-02)
+
+En la escena de la cámara (`LightMesh`), `+0xA0` apunta (o 0) a un registro: `+0xC` y `+0x18` dos puntos del mundo (el borde del espejo: misma x e y, distinta altura), `+0x24..+0x30` el rectángulo del espejo en la imagen de 640 × 480 (x, y, ancho, alto, `float`) y `+0x34` una matriz 4 × 4 de mundo a mundo (puntos como filas: p × M, la traslación en la última fila) que es el reflejo. Lo tienen 15 cámaras: niveles 3 (1, 8, 19, 20), 8 (6, 11), 10 (5, 7, 12), 13 (2, 3), 15 (6, 10), 125 (1, 2).
 
 ### Animaciones de propiedades de un banco G3DB (2026-12-01)
 
 En el bloque del banco, `+0x1C` cuántas y `+0x20` dónde (justo después de los sistemas de partículas de `+0x14`/`+0x18`), 0x14 bytes cada una (`FUN_004211cd`, objetos de tipo 8 del dibujo, `FUN_0041d956`): `+0` duración (ms), `+4` un valor de partida (para las pistas 7 y 8), `+0xC` cuántas pistas y `+0x10` dónde, 0xC bytes cada una: tipo, cuántas claves y dónde. Claves de 4 bytes (valor y momento, i16), salvo las del color (tipo 4): 3 valores y el momento (i16). Las de encender o apagar cuentan en el momento exacto (`FUN_0041df60`); el color va en línea recta de una clave a otra (`FUN_0041dfd0`, en 256 avos). **Sobre un modelo** (`FUN_0041db04`): 0 se ve, 1 dibujado mezclado (marca 8 de `+0x15C`), 2 cómo se mezcla (`+0xE4`), 3 todo de un color plano (marca 4), 4 ese color (el doble del valor, hasta 255: `FUN_00417511`), 5 la marca 0x10 (sin estudiar); sobre una luz, 4 su color, 6 encendida, 7 y 8 su alcance (que se suma con el tiempo; 8 con azar). En el nivel 1, la 5 es el destello de los perros heridos: color plano blanco azulado, sumado, 2/3 de segundo.
+
+### Las luces de las manos izquierdas (`HAND`, 2026-12-01)
+
+| Mano | Carnby | Aline |
+|---|---|---|
+| `hand0` | luz roja, haz estrecho (`+0x15` = 1) | sin luz |
+| `hand1` | la linterna: blanca, normal | igual |
+| `hand2` | la radio, sin luz | igual |
+| `hand3` | lente azul: azul (`+8` 0x953A30), alcance largo (`+0x15` = 2) | azul (0x7F0000), alcance largo |
+| `hand4` | tapa metálica: blanca, haz estrecho (`+0x15` = 1) | igual |

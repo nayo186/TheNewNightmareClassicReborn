@@ -271,3 +271,99 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Las partidas guardadas del jugador dicen nivel, cámara, personaje y arma: cargarlas en la prueba en lugar de elegir un nivel al azar. Un error del brazo al disparar solo salía con el revólver, y otro de la luz solo en los exteriores.
 - Las marcas de repetir de cada parte de una animación cuentan: una parte corta sin la marca 0x01 se juega una vez, aunque la animación siga.
 - Si un efecto del juego es una luz más (el relámpago), meterlo en el mismo cálculo que las demás luces y no en una capa aparte: dos capas difuminadas de forma distinta dejan un borde donde se juntan.
+
+## Seguir una variable global hasta sus lectores (2026-12-01)
+
+- Para saber qué hacen dos marcas que una función solo escribe (`0x505730`, `0x505731`), buscar quién las lee (`ReferencesTo`): llevaron a las tres funciones de luz y a las constantes, que se leen directamente del ejecutable como `float`.
+- Una variable que solo se escribe y nunca se lee (aquí `0x4C57D8`) no debe guiar el motor: las constantes que valen son las que leen las funciones de dibujo.
+- Para probar algo que depende del inventario, basta con editar una copia de la partida guardada (la línea de objetos) en vez de jugar hasta conseguirlo.
+
+## Buscar patrones en datos con su propio analizador (2026-12-01)
+
+- Buscar bytes sueltos (`FF 33`) en un archivo de secuencias dio 118 "cambios de tempo" con valores absurdos (3 o 13000 por minuto): eran casualidades dentro de otros eventos. Recorriendo los eventos uno a uno, como el reproductor, salieron 42 de verdad, todos entre 90 y 123 por minuto.
+- Antes de dar por hecho lo que dice una nota vieja del plan ("escaleras: estados 0x10 a 0x12"), comprobarla en el código y en el ejecutable: era una suposición de los primeros días y la función ya estaba hecha por otro camino.
+
+## Pantallas de puzle: un motor pequeño dentro del juego (2026-12-02)
+
+- Para dibujar algo en 2D como el original, buscar la función que da las órdenes a OpenGL: el `glBlendFunc` de cada caso dice el modo exacto. Leer las constantes con cuidado (0x300 es `GL_SRC_COLOR`, 0x301 `GL_ONE_MINUS_SRC_COLOR`): confundirlas invirtió la mira del telescopio.
+- Una unidad desconocida (la "focal" de 1500 de una cámara) se puede adivinar con lo que se ve en pantalla (las flechas que el script pone bajo cada rueda: 80 píxeles entre ruedas de 4 unidades), pero hay que confirmarla en el ejecutable: allí salió la fórmula exacta (2·atan(240 / 2·valor)).
+- El orden de los giros importa: los objetos del nivel giran en un orden y los del puzle en otro. Una rueda que gira en el plano de la pantalla en vez de rodar delata el orden equivocado; la función que construye la matriz lo dice (z, luego y, luego x).
+- Dos funciones de script casi iguales (57 y 60) pueden diferir solo en poner o sumar: mirar la función que llaman por dentro, no solo los argumentos.
+- Para probar pantallas que el jugador tarda en alcanzar, una variable de entorno temporal que las abre al arrancar (con el valor que daría el nivel) y capturas de la ventana con teclas enviadas; quitarla antes del commit.
+
+## Un campo misterioso puede ser una función entera (2026-12-02)
+
+- Dos puntos y una "luz de la cámara" sin explicar llevaban días apuntados como pendientes. Buscar en los datos qué cámaras tenían el campo (15 de cientos) y mirar sus matrices (determinante −1) lo resolvió en minutos: eran espejos. Ante un campo opcional, listar primero dónde aparece y cómo es.
+- Un `glEnable` con una constante (0xC11 = `GL_SCISSOR_TEST`) alrededor de una segunda llamada de dibujo dice mucho de lo que hace esa pasada; conviene tener a mano las constantes de OpenGL al leer el ejecutable.
+- En una copia reflejada, la luz reflejada sobre el modelo reflejado da lo mismo que la luz normal sobre el modelo normal: se pueden reutilizar los colores ya calculados y solo hace falta reflejar lo que el shader calcula por su cuenta (la linterna).
+- Un archivo de pruebas con el nombre de un módulo de Python (`signal.py`, `dis.py`) en la carpeta del script rompe librerías que no tienen nada que ver: nombres propios para los scripts temporales.
+
+## Comprobar las suposiciones viejas del plan en el ejecutable (2026-12-02)
+
+- El plan arrastraba varios "faltan sus fundidos" y "falta la reacción del personaje". Al leer las funciones no había ni fundidos ni reacción: eran el principio y el final de cada fotograma, y una función que borra tres valores. Antes de hacer una tarea heredada de una nota antigua, leer qué hace de verdad la función.
+- Mirar qué viene después de una llamada en los scripts (la función 63 siempre va seguida de un mensaje) dice cómo debe comportarse: si una función "espera una tecla" pero el script pone un texto justo detrás, lo más probable es que no espere.
+
+## Las dos imágenes de un fondo pueden ser una base y una capa que se suma (2026-12-02)
+
+- Ante una imagen "a oscuras" y otra "iluminada", lo primero es ver cómo las junta el ejecutable (`glBlendFunc(GL_ONE, GL_ONE)` = suma). Aquí la iluminada es solo la luz que se añade: mezclar las dos o tomar la más clara obligó a inventar arreglos (difuminar, calentar la oscura) que sobraban al sumarlas.
+- Una prueba rápida con los datos lo confirma sin el ejecutable: si oscura + iluminada casi nunca pasa de 255 y la iluminada es más oscura en muchos píxeles, es una capa para sumar, no una versión completa.
+- Copiar las luces por punto de malla (colores de vértice) en vez de por píxel da el mismo aspecto suave del original sin pasadas de difuminado.
+
+## Volúmenes de sombra de un juego antiguo (2026-12-02)
+
+- Las constantes de OpenGL se confunden fácil: `0x207` es `GL_ALWAYS`, no `GL_NOTEQUAL` (`0x205`); leído al revés, el código de la plantilla no tenía sentido. Tener la tabla delante.
+- Un juego con la profundidad al revés (`GL_GEQUAL`) y la imagen dada la vuelta cambia qué caras son "de delante": no hace falta copiar sus `glCullFace`; basta con un volumen bien orientado y contar delante menos detrás.
+- La "sombra" de un modelo en un banco puede ser una malla aparte con sus vecinos ya calculados: antes de calcular siluetas, mirar si el formato las trae.
+- Un efecto raro en una captura (las piernas "transparentes") era la propia sombra cayendo hacia la cámara: ampliar la imagen antes de buscar un fallo.
+
+## Un formato de consola en un juego de PC puede ser un resto (2026-12-02)
+
+- Que una carpeta de la consola (`xa\`, ADX) esté en la instalación no quiere decir que el juego la use: seguir el texto con el formato del nombre (`%s\DIALOG\%s.wav`) hasta quien lo llama mostró que la versión de PC toca otros archivos, con una tabla de equivalencias en el ejecutable.
+- Las tablas del ejecutable se buscan por su contenido (el primer nombre, el puntero a él, el puntero al puntero): así funciona con ejecutables de distinto idioma. Mejor tener ese lector en un solo sitio (`util/gameExecutable.h`).
+
+## Leer bien los subgrupos de una animación (2026-12-02)
+
+- Un grupo que parecía una "pose fija" era en realidad una animación encima de otra (el brazo que dispara sobre las piernas que andan), con su reloj, su peso y sus propios momentos. Se descubrió buscando dónde estaba el momento del disparo: no estaba en la lista de la animación sino en sus grupos. Cuando un evento "falta", mirar todos los punteros de cada estructura, no solo los que ya se entendían.
+- Un "cono de puntería" provisional se notaba poco en las pruebas, pero el juego no tiene cono: elige por delante y a la vista. Lo provisional hay que marcarlo como tal y volver a él.
+- Las clases de C++ del juego (sus tablas de funciones, sus nombres `GE_...`) se encuentran buscando el texto del nombre, la estructura que lo apunta, la función que devuelve esa estructura y las tablas que tienen esa función: así se tienen todas las variantes de un objeto (aquí, seis clases de arma).
+
+## FPS modernos (2026-12-02)
+
+- Antes de poner un tope de FPS, mirar en el ejecutable cómo marcaba el ritmo el original: aquí era un mínimo de 15 ms por fotograma con `Sleep` (unos 66 FPS), no 30. Se busca por las llamadas a `timeGetTime`/`Sleep`.
+- Si todo el motor avanza por milisegundos reales (no por fotogramas), cambiar el tope de FPS es solo esperar al final del fotograma (`SDL_DelayPrecise` hasta la hora del siguiente, sin intentar recuperar fotogramas lentos) y cambiar la sincronización vertical es un `bgfx::reset` con o sin `BGFX_RESET_VSYNC`. Las animaciones del juego que van "por fotogramas de 30" se llevan con su propio reloj acumulado.
+- Al probar con teclas simuladas, la ventana puede perder el foco y las teclas acaban en otra aplicación: comprobar el foco antes de cada tecla o probar con opciones de línea de órdenes.
+
+## Una escena trabada: mirar qué espera (2026-12-02)
+
+- Cuando una escena guiada se queda parada, registrar qué orden sigue esperando y con qué argumentos lleva al fallo en un minuto (aquí: "esperar a que termine la animación 401").
+- Al insertar líneas con un script de reemplazo de texto tras un `if`/`else` sin llaves, solo la primera queda dentro: revisar el resultado o poner siempre llaves.
+
+## Lo que el juego recuerda de cada nivel (2026-12-02)
+
+- Si un objeto cogido vuelve a aparecer al cargar o al volver a un nivel, buscar en el ejecutable quién escribe en el estado de la partida al salir del nivel y al guardar: aquí cada objeto con una marca guarda un byte en una tabla del estado, en el sitio que dice el propio archivo del nivel.
+- Para encontrarlo sirvió buscar en todo el código decompilado el desplazamiento de esa tabla (`0xB0C`): salen juntos quien la pone a cero, quien la lee y quien la escribe.
+
+## Pantalla completa sin cambiar la resolución (2026-12-02)
+
+- La pantalla completa "de escritorio" (SDL3: `SDL_SetWindowFullscreenMode(w, nullptr)` y luego `SDL_SetWindowFullscreen`) no cambia la resolución del monitor: es lo más seguro con juegos 4:3, que se dibujan centrados con bandas.
+- Los tamaños de ventana ofrecidos se filtran con el área útil de la pantalla (`SDL_GetDisplayUsableBounds`), y un tamaño guardado que ya no cabe se baja al mayor que cabe.
+- Alt+Intro debe tragarse el Intro: si no, además de cambiar de modo, el juego recibe un "aceptar".
+
+## Resolución propia con bgfx (2026-12-02)
+
+- Para dibujar a una resolución elegida (1080, 4K) sin tocar el resto del dibujo: todas las vistas al mismo framebuffer (color + D24S8, para que sigan valiendo la profundidad y el stencil de las sombras), con el tamaño de esa imagen en lugar del de la ventana, y una vista final que la pinta en toda la ventana. La imagen tiene la forma de la ventana, así que las bandas y el ratón no cambian.
+- En OpenGL la imagen sale al revés: mirar `bgfx::getCaps()->originBottomLeft` al pintarla.
+
+## Antialiasing con bgfx (2026-12-02)
+
+- Sobre fondos prerenderizados, el suavizado útil es el multimuestreo (MSAA) del dibujo 3D: los fondos son imágenes y no tienen bordes que suavizar.
+- Con bgfx basta con crear el framebuffer propio con `BGFX_TEXTURE_RT_MSAA_Xn` en el color y también en la profundidad con stencil (`| BGFX_TEXTURE_RT_WRITE_ONLY`): así las sombras por volúmenes en el stencil salen suavizadas, y bgfx resuelve el color solo al usarlo como textura para pintarlo en la ventana. Hay que rehacerlo al cambiar las muestras.
+
+## Launcher pequeño con Dear ImGui (2026-12-02)
+
+- Para un launcher de una sola pantalla basta Dear ImGui con el renderizador de SDL (sin el motor de dibujo del juego): todo dibujado con la lista de dibujo (`AddRectFilled`, `AddImageRounded`, `AddRectFilledMultiColor` para fundir una imagen con el fondo) y botones `InvisibleButton` encima, en unidades del diseño multiplicadas por la escala de Windows.
+- Las imágenes y letras van dentro del exe con un script de CMake (`file(READ ... HEX)` y una expresión regular que hace la lista de bytes), sin herramientas aparte.
+- La comprobación de miles de archivos (1,5 GB) tarda en frío cerca de un minuto: en un hilo, con barra solo si pasa de 0,3 s, y guardando el CRC de cada archivo con su tamaño y fecha; la vez siguiente es casi instantánea.
+- Para varias ediciones de idioma: una tabla con los archivos comunes una vez y los distintos por edición (bits); de una edición que no se tiene, se comprueban los comunes y solo que estén los demás. GOG dice el idioma en `goggame-<id>.info` (`"languages": ["en-US"]`).
+- La portada vertical de GOG Galaxy está en su caché (`C:\ProgramData\GOG.com\Galaxy\webcache\<usuario>\gog\<id>\*_glx_vertical_cover.webp`); la API `api.gog.com/v2/games/<id>` da la imagen de fondo de Galaxy.
+- Un programa de ventana (sin consola) que abre otro con `SDL_CreateProcess` falla: SDL le pasa la entrada y salida propias, que no existen. Pedirlas a nada (`SDL_PROCESS_STDIO_NULL`) con `SDL_CreateProcessWithProperties`.

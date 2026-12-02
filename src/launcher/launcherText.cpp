@@ -1,0 +1,92 @@
+#include "launcherText.h"
+
+#include <SDL3/SDL.h>
+
+#include <cstring>
+
+namespace {
+
+// English, Spanish, French
+const char* const kTexts[][3] = {
+    { "Interface", "Interfaz", "Interface" },
+    { "Shadow Island, 2001. Edward Carnby and Aline Cedrac look for three ancient tablets, and the island is not empty.",
+      "Shadow Island, 2001. Edward Carnby y Aline Cedrac buscan tres tablillas antiguas, y la isla no está vacía.",
+      "Shadow Island, 2001. Edward Carnby et Aline Cedrac cherchent trois tablettes anciennes, et l'île n'est pas déserte." },
+    { "PLAY", "JUGAR", "JOUER" },
+    { "Video, sound and controls: Options inside the game", "Video, sonido y controles: Opciones dentro del juego",
+      "Vidéo, son et commandes : Options dans le jeu" },
+    { "Game data", "Datos del juego", "Données du jeu" },
+    { "Browse...", "Examinar...", "Parcourir..." },
+    { "About", "Acerca de", "À propos" },
+    { "Exit", "Salir", "Quitter" },
+    { "Game not found: choose its folder with Browse...", "Juego no encontrado: elige su carpeta con Examinar...",
+      "Jeu introuvable : choisissez son dossier avec Parcourir..." },
+    { "Alone in the Dark: The New Nightmare is not in that folder",
+      "Alone in the Dark: The New Nightmare no está en esa carpeta",
+      "Alone in the Dark: The New Nightmare n'est pas dans ce dossier" },
+    { "Choose the folder of Alone in the Dark: The New Nightmare",
+      "Elige la carpeta de Alone in the Dark: The New Nightmare",
+      "Choisissez le dossier d'Alone in the Dark: The New Nightmare" },
+    { "Checking the game files...", "Comprobando los archivos del juego...", "Vérification des fichiers du jeu..." },
+    { "%d of %d files", "%d de %d archivos", "%d sur %d fichiers" },
+    { "all files OK", "todos los archivos bien", "tous les fichiers OK" },
+    { "%d files missing", "faltan %d archivos", "%d fichiers manquants" },
+    { "%d files differ from GOG's", "%d archivos distintos a los de GOG", "%d fichiers différents de ceux de GOG" },
+    { "GOG", "GOG", "GOG" },
+    { "Copy", "Copia", "Copie" },
+    { "English", "Inglés", "Anglais" },
+    { "Spanish", "Español", "Espagnol" },
+    { "French", "Francés", "Français" },
+    { "language not known", "idioma desconocido", "langue inconnue" },
+    { "Some game files are missing or differ", "Faltan archivos del juego o son distintos",
+      "Des fichiers du jeu manquent ou sont différents" },
+    { "The game may not work, get stuck or close. Installing it again from GOG fixes it.",
+      "El juego puede no funcionar, trabarse o cerrarse. Se arregla instalándolo de nuevo desde GOG.",
+      "Le jeu peut ne pas fonctionner, se bloquer ou se fermer. Le réinstaller depuis GOG le corrige." },
+    { "Play anyway", "Jugar igualmente", "Jouer quand même" },
+    { "Cancel", "Cancelar", "Annuler" },
+    { "A new engine for Alone in the Dark: The New Nightmare (Darkworks, 2001), to play it well on today's "
+      "computers. It needs your own copy of the game (GOG).\n\nMade by nayo186.\n\nUses SDL, bgfx, Dear ImGui, "
+      "zlib, FFmpeg and the Inter font (SIL Open Font License). The cover and the pictures belong to their owners.",
+      "Un motor nuevo para Alone in the Dark: The New Nightmare (Darkworks, 2001), para jugarlo bien en los equipos "
+      "de hoy. Necesita tu propia copia del juego (GOG).\n\nHecho por nayo186.\n\nUsa SDL, bgfx, Dear ImGui, zlib, "
+      "FFmpeg y la letra Inter (SIL Open Font License). La portada y las imágenes son de sus dueños.",
+      "Un nouveau moteur pour Alone in the Dark: The New Nightmare (Darkworks, 2001), pour y jouer bien sur les "
+      "ordinateurs d'aujourd'hui. Il faut votre propre copie du jeu (GOG).\n\nFait par nayo186.\n\nUtilise SDL, "
+      "bgfx, Dear ImGui, zlib, FFmpeg et la police Inter (SIL Open Font License). La couverture et les images "
+      "appartiennent à leurs propriétaires." },
+    { "Close", "Cerrar", "Fermer" },
+    { "NewNightmare.exe could not be started", "No se pudo abrir NewNightmare.exe",
+      "Impossible de lancer NewNightmare.exe" },
+};
+
+}  // namespace
+
+const char* launcherText(LauncherLanguage language, LauncherText text)
+{
+    return kTexts[int(text)][int(language)];
+}
+
+const char* languageName(LauncherLanguage language)
+{
+    switch (language) {
+    case LauncherLanguage::Spanish: return "Español";
+    case LauncherLanguage::French: return "Français";
+    default: return "English";
+    }
+}
+
+LauncherLanguage systemLanguage()
+{
+    int count = 0;
+    SDL_Locale** locales = SDL_GetPreferredLocales(&count);
+    LauncherLanguage language = LauncherLanguage::English;
+    if (locales && count > 0 && locales[0]->language) {
+        if (std::strcmp(locales[0]->language, "es") == 0)
+            language = LauncherLanguage::Spanish;
+        else if (std::strcmp(locales[0]->language, "fr") == 0)
+            language = LauncherLanguage::French;
+    }
+    SDL_free(locales);
+    return language;
+}

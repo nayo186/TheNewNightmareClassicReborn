@@ -1,6 +1,7 @@
 #include "titleMenu.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace {
@@ -161,6 +162,14 @@ std::string itemName(const TitleMenu& menu, int item)
     case kDialogueVolume: return menuText(menu.title, "Dialogue Volume");
     case kStereo: return menuText(menu.title, menu.stereo == 0 ? "Mono" : menu.stereo == 1 ? "Stereo L/R" : "Stereo R/L");
     case kControllerConfiguration: return menuText(menu.title, "Controller Configuration");
+    case kVideo: return "Video";
+    case kFrameRate:
+        return menu.frameRate > 0 ? "Frame Rate: " + std::to_string(menu.frameRate) + " FPS" : "Frame Rate: Unlimited";
+    case kVerticalSync: return menu.verticalSync ? "Vertical Sync: On" : "Vertical Sync: Off";
+    case kDisplayMode: return menu.fullscreen ? "Display: Fullscreen" : "Display: Window";
+    case kResolution: return "Resolution: " + menu.resolution;
+    case kAntialiasing:
+        return menu.antialiasing > 0 ? "Antialiasing: " + std::to_string(menu.antialiasing) + "x" : "Antialiasing: Off";
     case kTitleQuit: return menuText(menu.title, "Quit");
     default:
         if (item >= kSavedGame && size_t(item - kSavedGame) < menu.savedGames.size())
@@ -287,9 +296,17 @@ void buildWheel(TitleMenu& menu, int chosenItem)
         break;
     case MenuScreen::Options:
         // FUN_0047cc00: the last two above, the first two below
-        menu.wheel = { { kDialogueVolume, true }, { kControllerConfiguration, true }, { kEffectsVolume, false },
-                       { kMusicVolume, false },   { kDialogueVolume, false },         { kStereo, false },
-                       { kControllerConfiguration, false }, { kEffectsVolume, true }, { kMusicVolume, true } };
+        // (ours: Video after Controller Configuration)
+        menu.wheel = { { kControllerConfiguration, true }, { kVideo, true },   { kEffectsVolume, false },
+                       { kMusicVolume, false },            { kDialogueVolume, false }, { kStereo, false },
+                       { kControllerConfiguration, false }, { kVideo, false },  { kEffectsVolume, true },
+                       { kMusicVolume, true } };
+        break;
+    case MenuScreen::Video:
+        // Ours: fullscreen or a window, its resolution, the edges smoothed,
+        // the frame rate and the vertical sync
+        menu.wheel = { { kDisplayMode, false }, { kResolution, false }, { kAntialiasing, false },
+                       { kFrameRate, false },   { kVerticalSync, false } };
         break;
     case MenuScreen::LoadList:
         menu.wheel.clear();
@@ -516,7 +533,8 @@ std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
     }
     const bool wheelScreen = menu.screen == MenuScreen::Title || menu.screen == MenuScreen::QuitConfirm
                              || menu.screen == MenuScreen::Options || menu.screen == MenuScreen::Volume
-                             || menu.screen == MenuScreen::Controls || menu.screen == MenuScreen::LoadList;
+                             || menu.screen == MenuScreen::Controls || menu.screen == MenuScreen::LoadList
+                             || menu.screen == MenuScreen::Video;
     if (wheelScreen) {
         // A glow behind the logo, beating (the shafts of light of its 3D
         // model are drawn as glows, by the viewer). Not under Configure
@@ -777,7 +795,9 @@ std::vector<std::string> pauseItems(const TitleMenu& menu)
     case PauseScreen::Options:  // list 4: three volumes, Controller Setup, Back
         return { pauseText(menu, 0x17), pauseText(menu, 0x18), pauseText(menu, 0x19),
                  menu.controlNames.empty() ? std::string("CONTROLLER SETUP") : menu.controlNames[0],
-                 pauseText(menu, 0x1C) };
+                 "VIDEO", pauseText(menu, 0x1C) };
+    case PauseScreen::Video:  // ours: display, window size, frame rate, vertical sync, Back
+        return { "DISPLAY", "RESOLUTION", "ANTIALIASING", "FRAME RATE", "VERTICAL SYNC", pauseText(menu, 0x1C) };
     case PauseScreen::Quit:  // No, Yes (FUN_0045bd1f case 8)
         return { pauseText(menu, 0x1F), pauseText(menu, 0x1E) };
     case PauseScreen::Controls: {  // list 9: the actions, Restore Defaults, Back
@@ -902,6 +922,30 @@ std::vector<OverlayRect> pauseRects(const TitleMenu& menu, const int volumes[3],
         return rects;
     }
     centred(rects, menu, *font, p.header, 80, doubled(0x806040));
+    if (p.screen == PauseScreen::Video) {
+        // Ours, as Controller Setup: the rows at the left, their values in
+        // green, Back in the middle
+        float y = std::floor((kScreenHeight - line * float(items.size())) / 2);
+        std::string resolution = menu.resolution;
+        for (char& c : resolution)
+            c = char(std::toupper(static_cast<unsigned char>(c)));
+        const std::string values[5] = { menu.fullscreen ? "FULLSCREEN" : "WINDOW", resolution,
+                                        menu.antialiasing > 0 ? std::to_string(menu.antialiasing) + "X" : "OFF",
+                                        menu.frameRate > 0 ? std::to_string(menu.frameRate) + " FPS" : "UNLIMITED",
+                                        menu.verticalSync ? "ON" : "OFF" };
+        for (size_t k = 0; k < items.size(); k++) {
+            const uint32_t colour = doubledGrey(pauseGrey(menu, int(k)));
+            if (k + 1 == items.size())
+                centred(rects, menu, *font, items[k], y + 10, colour);
+            else {
+                addText(rects, menu, *font, items[k], 120, y, colour);
+                addText(rects, menu, *font, values[k], 120 + 260, y, doubled(0x408040));
+            }
+            y += line;
+        }
+        centred(rects, menu, *font, pauseText(menu, 0xB), 360, doubled(0x404040));
+        return rects;
+    }
     if (p.screen == PauseScreen::Options) {
         // FUN_00459f51: the rows at the left of a column, the volumes' bars
         // after them (FUN_0045aa13: nine bars 6 wide, 8 apart, growing)

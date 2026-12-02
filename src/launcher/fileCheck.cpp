@@ -1,0 +1,212 @@
+#include "fileCheck.h"
+
+#include "knownFiles.h"
+#include "userData.h"
+
+#include <zlib.h>
+
+#include <atomic>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include <thread>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+std::thread s_thread;
+std::atomic<bool> s_stop{ false };
+std::atomic<bool> s_finished{ true };
+std::atomic<int> s_done{ 0 };
+std::atomic<int> s_total{ 0 };
+std::atomic<bool> s_reading{ false };
+std::mutex s_mutex;  // guards s_result
+FileCheckState s_result;
+
+const char* const kCacheFile = "fileCheck.cfg";
+
+// What was read before: by name, its size, date and CRC
+struct CacheEntry {
+    uint64_t size = 0;
+    long long date = 0;
+    uint32_t crc = 0;
+};
+
+std::map<std::string, CacheEntry> loadCache(const std::string& folder)
+{
+    std::map<std::string, CacheEntry> cache;
+    std::istringstream in(readUserText(kCacheFile));
+    std::string line;
+    if (!std::getline(in, line) || line != "folder=" + folder)
+        return cache;  // of another folder: read again
+    while (std::getline(in, line)) {
+        const size_t a = line.find('|'), b = line.find('|', a + 1), c = line.find('|', b + 1);
+        if (c == std::string::npos)
+            continue;
+        CacheEntry entry;
+        entry.size = std::strtoull(line.c_str() + a + 1, nullptr, 10);
+        entry.date = std::strtoll(line.c_str() + b + 1, nullptr, 10);
+        entry.crc = uint32_t(std::strtoul(line.c_str() + c + 1, nullptr, 16));
+        cache[line.substr(0, a)] = entry;
+    }
+    return cache;
+}
+
+void saveCache(const std::string& folder, const std::map<std::string, CacheEntry>& cache)
+{
+    std::ostringstream out;
+    out << "folder=" << folder << "\n";
+    char crc[16];
+    for (const auto& [name, entry] : cache) {
+        std::snprintf(crc, sizeof(crc), "%08X", entry.crc);
+        out << name << "|" << entry.size << "|" << entry.date << "|" << crc << "\n";
+    }
+    writeUserText(kCacheFile, out.str());
+}
+
+uint32_t fileCrc(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::vector<char> block(1 << 20);
+    uLong crc = crc32(0, nullptr, 0);
+    while (in) {
+        in.read(block.data(), std::streamsize(block.size()));
+        const std::streamsize got = in.gcount();
+        if (got <= 0)
+            break;
+        crc = crc32(crc, reinterpret_cast<const Bytef*>(block.data()), uInt(got));
+    }
+    return uint32_t(crc);
+}
+
+// GOG's installation: its goggame-1207658874.info names its language
+bool gogLanguage(const fs::path& folder, GameLanguage& language)
+{
+    std::ifstream in(folder / "goggame-1207658874.info", std::ios::binary);
+    if (!in)
+        return false;
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    language = text.find("\"en-US\"") != std::string::npos   ? GameLanguage::English
+               : text.find("\"es-ES\"") != std::string::npos ? GameLanguage::Spanish
+               : text.find("\"fr-FR\"") != std::string::npos ? GameLanguage::French
+                                                             : GameLanguage::Unknown;
+    return true;
+}
+
+void check(const std::string& folderName)
+{
+    const fs::path folder = fs::u8path(folderName);
+    FileCheckState result;
+    result.gog = gogLanguage(folder, result.language);
+    std::error_code error;
+    if (result.language == GameLanguage::Unknown) {
+        // Not GOG (or a language it does not say): by its alone4.exe
+        const uintmax_t size = fs::file_size(folder / "alone4.exe", error);
+        result.language = error ? GameLanguage::Unknown
+                          : size == 1007616 ? GameLanguage::English
+                          : size == 1036288 ? GameLanguage::Spanish
+                                            : GameLanguage::Unknown;
+    }
+    const int edition = result.language == GameLanguage::English   ? kEnglish
+                        : result.language == GameLanguage::Spanish ? kSpanish
+                                                                   : 0;
+    // What to read: the edition's files; for one not known, the files that
+    // are the same in every edition, and only that the others are there
+    size_t count = 0;
+    const KnownFile* files = knownFiles(count);
+    std::vector<const KnownFile*> toRead;
+    std::set<std::string> onlyThere;
+    for (size_t k = 0; k < count; k++) {
+        const KnownFile& file = files[k];
+        if (edition != 0 ? (file.editions & edition) != 0 : file.editions == (kEnglish | kSpanish))
+            toRead.push_back(&file);
+        else if (edition == 0)
+            onlyThere.insert(file.name);
+    }
+    s_total = int(toRead.size() + onlyThere.size());
+    std::map<std::string, CacheEntry> cache = loadCache(folderName);
+    for (const KnownFile* file : toRead) {
+        if (s_stop) {
+            saveCache(folderName, cache);  // what was read is kept for the next time
+            return;
+        }
+        const fs::path path = folder / fs::u8path(file->name);
+        const uintmax_t size = fs::file_size(path, error);
+        if (error)
+            result.missing.push_back(file->name);
+        else if (size != file->size)
+            result.different.push_back(file->name);
+        else {
+            const long long date = (long long)fs::last_write_time(path, error).time_since_epoch().count();
+            auto at = cache.find(file->name);
+            uint32_t crc;
+            if (at != cache.end() && at->second.size == size && at->second.date == date)
+                crc = at->second.crc;
+            else {
+                s_reading = true;
+                crc = fileCrc(path);
+                cache[file->name] = { size, date, crc };
+            }
+            if (crc != file->crc)
+                result.different.push_back(file->name);
+        }
+        s_done++;
+    }
+    for (const std::string& name : onlyThere) {
+        if (s_stop)
+            return;
+        if (!fs::exists(folder / fs::u8path(name), error))
+            result.missing.push_back(name);
+        s_done++;
+    }
+    saveCache(folderName, cache);
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_result = result;
+    s_finished = true;
+}
+
+}  // namespace
+
+void stopFileCheck()
+{
+    s_stop = true;
+    if (s_thread.joinable())
+        s_thread.join();
+    s_finished = true;
+}
+
+void startFileCheck(const std::string& folder)
+{
+    stopFileCheck();
+    s_stop = false;
+    s_finished = false;
+    s_done = 0;
+    s_total = 0;
+    s_reading = false;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_result = FileCheckState();
+    }
+    s_thread = std::thread([folder] { check(folder); });
+}
+
+FileCheckState fileCheckState()
+{
+    FileCheckState state;
+    if (s_finished) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        state = s_result;
+    }
+    state.finished = s_finished;
+    state.done = s_done;
+    state.total = s_total;
+    state.reading = s_reading;
+    return state;
+}

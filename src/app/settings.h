@@ -11,6 +11,22 @@
 struct GameSettings {
     int effectsVolume = 127, musicVolume = 127, dialogueVolume = 127;
     int stereo = 1;  // 0 mono, 1 stereo L/R, 2 stereo R/L
+    // Ours (Video): frames a second at most (0: no limit; the game shows a
+    // frame every 15 ms at least, FUN_00486861, about 60 with the screen)
+    // and the vertical sync
+    int frameRate = 60;
+    bool verticalSync = true;
+    // Ours (Video): on the whole screen or in a window. Its resolution, kept
+    // for each: in a window, the window's width inside (its height 3/4 of
+    // it, as the game's 640 x 480: no black bands); on the whole screen, the
+    // height of the image drawn and scaled to it (0: the screen's own; 1080,
+    // 2160 (4K)...), with black bands at the sides
+    bool fullscreen = false;
+    int windowWidth = 1280;
+    int resolution = 0;
+    // Ours (Video): the 3D's edges smoothed with that many samples a pixel
+    // (2, 4, 8; 0 off)
+    int antialiasing = 4;
     GameControls controls = defaultGameControls();
     std::string gameFolder;  // where the game was found (its folder is only read)
 };
@@ -23,3 +39,25 @@ bool saveSettings(const GameSettings& settings);
 
 // Gives the volumes and the stereo to the sound mixer
 void applySoundSettings(const GameSettings& settings);
+
+// Gives the frame rate and the vertical sync to the renderer
+void applyVideoSettings(const GameSettings& settings);
+
+// The frame rates offered (0: no limit) and the next one after a rate
+// (step 1) or the one before (-1)
+int nextFrameRate(int frameRate, int step);
+
+// The antialiasing offered (0 off, 2, 4, 8) and the next one after it
+// (step 1) or the one before (-1)
+int nextAntialiasing(int samples, int step);
+
+// Puts the window as the settings say: its size, and fullscreen or not
+void applyDisplaySettings(const GameSettings& settings);
+
+// The resolutions offered (heights; 0 the screen's own) and the next one
+// after a height (step 1) or the one before (-1)
+int nextResolution(int height, int step);
+
+// The window sizes offered (4:3 widths that fit on the screen) and the
+// next one after a width (step 1) or the one before (-1)
+int nextWindowWidth(int width, int step);

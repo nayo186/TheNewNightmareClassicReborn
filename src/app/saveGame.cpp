@@ -63,6 +63,7 @@ bool writeSaveGame(const std::string& name, const SaveGame& g)
     out << "levels " << toHex(s.levels, sizeof s.levels) << '\n';
     out << "story " << toHex(s.story, sizeof s.story) << '\n';
     out << "done " << toHex(s.done, sizeof s.done) << '\n';
+    out << "objects " << toHex(s.objects, sizeof s.objects) << '\n';
     out << "pair " << s.pair[0] << ' ' << s.pair[1] << '\n';
     out << "ranked " << s.ranked.size();
     for (const auto& r : s.ranked)
@@ -122,7 +123,7 @@ bool readSaveGame(const std::string& name, SaveGame& out)
             in >> out.leftHand >> out.rightHand;
         else if (key == "life")
             in >> s.life;
-        else if (key == "levels" || key == "story" || key == "done" || key == "variables") {
+        else if (key == "levels" || key == "story" || key == "done" || key == "objects" || key == "variables") {
             std::string hex;
             in >> hex;
             if (key == "levels")
@@ -131,6 +132,8 @@ bool readSaveGame(const std::string& name, SaveGame& out)
                 copyHex(hex, s.story);
             else if (key == "done")
                 copyHex(hex, s.done);
+            else if (key == "objects")
+                copyHex(hex, s.objects);
             else
                 out.variables = fromHex(hex);
         } else if (key == "pair")

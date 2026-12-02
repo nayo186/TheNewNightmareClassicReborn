@@ -99,9 +99,22 @@ bool heroAhead(const CharacterMover& body, const float hero[3])
     return (fx * dx + fy * dy) / d * 4096.0f > float(0xEFF);
 }
 
-void actorEventSounds(int value, std::vector<int>& out)
+void actorEventSounds(LevelActor& actor, const AnimationEvent& e, std::vector<int>& out)
 {
+    const int value = e.value;
     const int r = std::rand();
+    if (e.code == 200) {
+        // Its steps (FUN_0042f1b9, FUN_0044cbaf): 0..3 that slot, 100 the
+        // first two by turns
+        if (value >= 0 && value < 4)
+            out.push_back(kStepSound + value);
+        else if (value == 100)
+            out.push_back(kStepSound + (actor.soundTurns[0]++ & 1));
+        return;
+    }
+    if (e.code != 201)
+        return;
+    uint8_t* turns = actor.soundTurns;
     if (value >= 0 && value <= 0x17)
         out.push_back(value);
     else if (value == 100)
@@ -122,9 +135,10 @@ void actorEventSounds(int value, std::vector<int>& out)
     else if (value >= 0xCA && value <= 0xCC) {
         if (r % 6 == 0)
             out.push_back(value - 0xCA + 0x15);
-    } else if (value == 0xCD)
-        out.push_back(r % 3 + 0x13);  // the game plays it three times in four
-    else if (value == 0xCE)
+    } else if (value == 0xCD) {
+        if ((turns[1]++ & 3) < 3)  // three times in four
+            out.push_back(r % 3 + 0x13);
+    } else if (value == 0xCE)
         out.push_back(r % 3 + 0x15);
     else if (value == 300) {
         if ((r & 4) == 0)
@@ -132,10 +146,51 @@ void actorEventSounds(int value, std::vector<int>& out)
     } else if (value == 0x12D) {
         if ((r & 4) == 0)
             out.push_back(0x11);
-    }
+    } else if (value == 0x12E) {
+        if ((r & 4) == 0)
+            out.push_back(0x12);
+    } else if (value == 0x12F) {
+        if ((r & 7) == 0)
+            out.push_back((std::rand() & 1) ? 0x12 : 0x11);
+    } else if (value == 0x130)
+        out.push_back((r & 3) == 0 ? 0x14 : 0x11);
+    else if (value == 0x136)
+        out.push_back((turns[2]++ & 1) ? 0xF : 0x12);
+    else if (value == 0x140) {
+        if ((r & 7) == 0)
+            out.push_back(0x10);
+    } else if (value == 0x14A)
+        out.push_back((turns[3]++ & 1) ? 0xE : 0xF);
+    else if (value == 0x14B)
+        out.push_back((turns[4]++ & 1) ? 0xB : 0xC);
+    else if (value == 0x14F)
+        out.push_back((r & 1) + 0xD);
+    else if (value == 0x150)
+        out.push_back(r % 3 + 0xD);
+    else if (value == 0x154)
+        out.push_back((r & 3) + 8);
+    else if (value == 0x155)
+        out.push_back((r & 1) + 8);
+    else if (value == 0x156)
+        out.push_back((r & 1) + 10);
+    else if (value == 0x159)
+        out.push_back((r & 1) + 6);
 }
 
 namespace {
+
+// A moment of its animation (FUN_00452b31): its sounds, and code 0x29A,
+// shots do not hurt it (+0x27D) while its value is not 0; code 999, the
+// screen shakes a little (FUN_004194cd(5, 25): 10 pixels for 25 ms)
+void actorMoment(LevelActor& actor, const AnimationEvent& e, std::vector<int>* sounds)
+{
+    if (sounds)
+        actorEventSounds(actor, e, *sounds);
+    if (e.code == 0x29A)
+        actor.invulnerable = e.value != 0;
+    else if (e.code == 999)
+        actor.shakesScreen = true;
+}
 
 // The PHOTOSAURE's distances (its constructor, +0x344 to +0x34A): it leaps
 // from 220 to 250 cm, bites from 80 to 100, and backs away if nearer
@@ -391,8 +446,7 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
             if (actor.blowLanded)
                 damage += npc && !npc->name.empty() ? std::max(npc->firstAttackDamage(), 0) : 0;
         }
-        if (e.code == 201 && sounds)
-            actorEventSounds(e.value, *sounds);
+        actorMoment(actor, e, sounds);
     }
     return heroAlive ? damage : 0;
 }
@@ -435,8 +489,7 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
         }
         if (sounds && dying >= 0)
             for (const AnimationEvent& e : body.events)
-                if (e.code == 201)
-                    actorEventSounds(e.value, *sounds);
+                actorMoment(actor, e, sounds);
         return 0;
     }
 
@@ -518,8 +571,7 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
     for (const AnimationEvent& e : body.events) {
         if (e.code == 1 && heroAlive && distanceTo(body, hero) <= float(e.value) && heroAhead(body, hero))
             damage += npc && !npc->name.empty() ? std::max(npc->firstAttackDamage(), 0) : 0;
-        if (e.code == 201 && sounds)
-            actorEventSounds(e.value, *sounds);
+        actorMoment(actor, e, sounds);
     }
 
     // What waits for the end of an animation
@@ -545,25 +597,39 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
     return damage;
 }
 
-int aimedActor(const std::vector<LevelActor>& actors, const CharacterMover& hero, float range, float cone)
+int aimedActor(const std::vector<LevelActor>& actors, const CharacterMover& hero, const CollisionMap* map)
 {
-    int best = -1;
-    float bestDistance = range;
+    const std::vector<AimedActor> list = aimedActors(actors, hero, map);
+    return list.empty() ? -1 : list[0].actor;
+}
+
+std::vector<AimedActor> aimedActors(const std::vector<LevelActor>& actors, const CharacterMover& hero,
+                                    const CollisionMap* map)
+{
+    std::vector<AimedActor> list;
+    const float eye[3] = { hero.x, hero.y, hero.z + 145.0f };
     for (size_t k = 0; k < actors.size(); k++) {
         const LevelActor& a = actors[k];
-        if (a.presence != ActorPresence::Here)
+        if (a.presence != ActorPresence::Here || !a.shown || a.invulnerable || a.life == 0)
             continue;
-        const float dx = a.body.x - hero.x, dy = a.body.y - hero.y;
-        const float distance = std::sqrt(dx * dx + dy * dy);
-        if (distance > bestDistance)
+        const float at[3] = { a.body.x, a.body.y, a.body.z + aimHeight(a.kind) };
+        const float way[3] = { at[0] - eye[0], at[1] - eye[1], at[2] - eye[2] };
+        // At heading 0 the hero looks along +y
+        const float ahead = -way[0] * std::sin(hero.heading) + way[1] * std::cos(hero.heading);
+        if (ahead <= 15.0f)
             continue;
-        const float towards = std::atan2(-dx, dy);
-        if (std::fabs(std::remainder(towards - hero.heading, 2 * kPi)) > cone)
+        const float distance = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+        if (distance >= 2000.0f || (list.size() == 3 && distance >= list.back().distance))
             continue;
-        best = int(k);
-        bestDistance = distance;
+        float end[3];
+        if (map && moveSphere(*map, eye, at, 5.0f, end))
+            continue;
+        list.push_back({ int(k), distance });
+        std::sort(list.begin(), list.end(), [](const AimedActor& a, const AimedActor& b) { return a.distance < b.distance; });
+        if (list.size() > 3)
+            list.pop_back();
     }
-    return best;
+    return list;
 }
 
 float aimHeight(int kind)

@@ -6,7 +6,17 @@ Classic Reborn is a **new engine written from scratch in C++17**: nothing of the
 
 > **The game data is not included.** You need your own copy of *Alone in the Dark: The New Nightmare* for PC (the GOG edition or the CD). Nothing of the original game is in this repository, and the engine never writes into the game's folder.
 
-> **The engine is in development: there is no download yet.** It can be built from the source (see [Building](#building)). The first version for players will come with its own launcher, like the other Classic Reborn projects.
+**[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases)** for Windows (64-bit): unpack it, run `Launcher.exe` and play with your GOG copy of the game. Nothing else to install.
+
+> **This is an alpha, and we need your help.** Much of the game already plays, but it cannot be finished from start to end yet. **If something does not work, or looks or sounds different from the original, please [open an issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues)** (see [Reporting a problem](#reporting-a-problem)): every report helps to make the game better for everyone.
+
+## Download and play
+
+1. Download `NewNightmareClassicReborn-<version>-windows-x64.zip` from [Releases](https://github.com/nayo186/TheNewNightmareClassicReborn/releases) and unzip it anywhere (nothing is installed).
+2. Start **`Launcher.exe`**. It finds the game by itself: a copy in the package's `UserData\Game` folder, or the folder where GOG installed it; otherwise choose the game's folder with **Browse...**.
+3. The launcher checks the game's files against GOG's (the first time it reads the whole game, up to a minute; then it remembers them) and **Play** starts the game.
+
+The game's options (display, resolution, antialiasing, frame rate, vertical sync, volumes, controls) are in the game's Options, on the title screen and in the pause (Esc).
 
 ## How it was made
 
@@ -27,7 +37,10 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - The radio talks with their voices, the monsters, the music and the sounds, the rain and the lightning.
 - The game's inventory: weapons, objects, documents and the notebook, with Equip, Examine (the item in 3D), Reload, Use, Combine, Split and Consult (the books, page by page).
 - The weapons' muzzle flash and smoke.
-- Quick save and load.
+- Saving and loading: quick save (F5, F8) and the talisman's save slots, keeping the items taken.
+- Video options: fullscreen or window, resolution up to 4K, antialiasing, frame rate and vertical sync.
+- A launcher that finds the game and checks its files, in English, Spanish and French.
+- Modern controllers (Xbox, PlayStation, Switch and others), with the original tank controls or a modern free movement.
 
 Much is still missing before the game can be played from start to end. If something behaves differently from the original, please [report it](#reporting-a-problem).
 
@@ -36,7 +49,7 @@ Much is still missing before the game can be played from start to end. If someth
 - **Windows** 10 or 11, 64-bit, with a graphics card that supports Direct3D 11 (or Direct3D 12 or Vulkan).
 - Your own copy of *Alone in the Dark: The New Nightmare* for PC.
 
-## Running
+## Running without the launcher
 
 ```
 NewNightmare.exe --data "<folder of the game>" [--renderer d3d11|d3d12|vulkan] [--level N --camera N]
@@ -44,7 +57,7 @@ NewNightmare.exe --data "<folder of the game>" [--renderer d3d11|d3d12|vulkan] [
 
 Development builds (the default, see Building) also have viewer keys to test the game: Page Up/Down cameras, Home/End levels, F2 renderer, F3 light, F4 foreground, C character, G/H hands, N/B/K animations, J actors, P sounds, the middle mouse button places the hero; and `--level N` starts directly in that level, without the videos and the title.
 
-The engine finds the game by itself: the folder given with `--data`, the one it found before, its own folder or the one where GOG installed the game; if none, it asks once for the folder and remembers it (in `UserData\settings.ini`).
+The engine finds the game by itself: the folder given with `--data`, the one it found before, the package's `UserData\Game`, its own folder or the one where GOG installed the game; if none, it asks once for the folder and remembers it (in `UserData\settings.ini`).
 
 ## Controls
 
@@ -64,9 +77,32 @@ Modern keys by default; they can be changed in Options → Controller Configurat
 | Skip a video, back to the title | Esc |
 | Quick save, quick load | F5, F8 |
 
+### Controllers
+
+Modern controllers work out of the box (Xbox, PlayStation, Switch Pro and most others, through SDL3), and they vibrate with the shots and the game's events. There are two ways to move:
+
+- **Tank controls**, as in the original, with the **D-pad**: up walks forward, down walks back, left and right turn.
+- **Modern movement** with the **left stick**: the hero walks or runs where the stick points, relative to the camera.
+
+| Action | Controller |
+|---|---|
+| Move | D-pad (tank controls) or left stick (modern) |
+| Look with the flashlight | Right stick |
+| Use, answer | A |
+| Shoot (with a weapon in hand) | Right trigger |
+| Aim | Left trigger (hold) |
+| Run | B (hold) |
+| Flashlight on and off | X |
+| Inventory | Y |
+| Radio | Left bumper |
+| Map | Back |
+| Pause | Start |
+
+In the menus, A accepts and B goes back.
+
 ## Folders
 
-Everything the engine writes (today, the saved game) goes to a `UserData` folder next to the executable. The game's folder is only read.
+Everything the programs write goes to the `UserData` folder next to them: the options (`settings.ini`), the saved games, the launcher's choices (`launcher.ini`) and what its check read (`fileCheck.cfg`). The game's folder is only read. `UserData\Game` may hold a copy of the game.
 
 ## Reporting a problem
 
@@ -77,7 +113,15 @@ Found a bug? Please open an [issue](https://github.com/nayo186/TheNewNightmareCl
 - where your copy comes from (GOG or the CD) and its language;
 - your Windows version and graphics card.
 
-A screenshot or a short video of the problem helps a lot.
+A screenshot or a short video of the problem helps a lot, and so does a save made just before it: the files `save00.sav`...`save15.sav` (the talisman's slots) or `quick.sav` (F5) in the `UserData` folder next to `Launcher.exe`. GitHub does not accept `.sav` files, so put the save in a `.zip` first.
+
+## Planned
+
+What comes next depends on how the work goes:
+
+- Playing the whole game from start to end with Carnby and Aline.
+- Versions for **Android** and **macOS**, as with Alone in the Dark: Classic Reborn.
+- Possibly a **widescreen** view, as in Alone in the Dark: Classic Reborn.
 
 ## Building
 
@@ -92,9 +136,9 @@ You need Visual Studio 2022 or 2026 (Desktop development with C++), CMake 3.21 o
    cmake -G "Visual Studio 18 2026" -A x64 -S . -B build\vs2026 "-DNEWNIGHTMARE_DATA=C:/Games/Alone in the Dark - The New Nightmare"
    ```
    With Visual Studio 2022: `-G "Visual Studio 17 2022"` and `-B build\vs2022`.
-3. Open `build\vs2026\NewNightmare.slnx`, choose **RelWithDebInfo x64** and start `NewNightmare` (F5).
+3. Open `build\vs2026\NewNightmare.slnx`, choose **RelWithDebInfo x64** and start the `Launcher` (F5; it builds the game too), or `NewNightmare` to start the game directly.
 
-For a build to share with players, without the viewer keys and options, add `-DNEWNIGHTMARE_DEV_TOOLS=OFF`.
+For a build to share with players, without the viewer keys and options, add `-DNEWNIGHTMARE_DEV_TOOLS=OFF`. `python tools/makeRelease.py <version>` makes the players' package (in `release/`).
 
 The program is built into `build\vs2026\bin\RelWithDebInfo\`, with the FFmpeg DLLs next to it. The C++ runtime is inside the executable: it needs nothing else installed.
 
@@ -110,9 +154,10 @@ src/
               weapons, inventory, music, sound banks, collisions, triggers, voices, particles, flashlight
   scripts/    the game's script language: its machine, the functions of the levels, the radio scenes
   app/        start and main loop, menus, saved games, music player
+  launcher/   Launcher.exe: finds the game, checks its files against GOG's, starts the game
 tools/        Python tools to read and export the game's files; Ghidra scripts
 docs/         what is known of the executable and of the file formats, bugs fixed, lessons learned (in Spanish)
-ThirdParty/   bgfx, SDL3 and zlib (FFmpeg is downloaded, see Building)
+ThirdParty/   bgfx, SDL3, zlib and Dear ImGui (FFmpeg is downloaded, see Building)
 ```
 
 A layer never uses the ones above it: `util` → `platform` → `core` and `scripts` → `app`.
@@ -120,7 +165,8 @@ A layer never uses the ones above it: `util` → `platform` → `core` and `scri
 ## Credits
 
 - **Alone in the Dark: The New Nightmare** was created by Darkworks and published by Infogrames. This project contains none of its data and is not affiliated with its rights holders.
-- Libraries: [bgfx](https://github.com/bkaradzic/bgfx) and [bgfx.cmake](https://github.com/bkaradzic/bgfx.cmake) (BSD 2-Clause), [SDL3](https://github.com/libsdl-org/SDL) (zlib license), [zlib](https://zlib.net) (zlib license) and [FFmpeg](https://ffmpeg.org) (LGPL 2.1, as DLLs, builds by [BtbN](https://github.com/BtbN/FFmpeg-Builds)). Each keeps its own license in its folder.
+- Libraries: [bgfx](https://github.com/bkaradzic/bgfx) and [bgfx.cmake](https://github.com/bkaradzic/bgfx.cmake) (BSD 2-Clause), [SDL3](https://github.com/libsdl-org/SDL) (zlib license), [zlib](https://zlib.net) (zlib license), [Dear ImGui](https://github.com/ocornut/imgui) (MIT) and [FFmpeg](https://ffmpeg.org) (LGPL, as DLLs, builds by [BtbN](https://github.com/BtbN/FFmpeg-Builds)). Each keeps its own license in its folder, and the package has them in `licenses`.
+- The launcher's font is [Inter](https://rsms.me/inter/) (SIL Open Font License). Its cover and picture are the game's on GOG and belong to their owners.
 
 ## Thanks
 

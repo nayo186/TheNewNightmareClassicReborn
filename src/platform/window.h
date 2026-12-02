@@ -31,10 +31,12 @@ enum class KeyPress {
     QuickSave,        // F5: save the game (as the game's quick save)
     QuickLoad,        // F8: load it
     NextRenderer,   // F2
+    ToggleFullscreen, // F11 or Alt+Enter: fullscreen or a window
     Quit,           // Esc
 };
 
-// Opens the window, resizable, with that size in pixels. False if SDL fails
+// Opens the window, with that size in pixels (not resizable by its edges:
+// the options give its size). False if SDL fails
 // (the reason is in lastWindowError)
 bool openWindow(const std::string& title, int width, int height);
 
@@ -80,3 +82,17 @@ std::string lastWindowError();
 
 // Shows an error in a message box over the window
 void showErrorMessage(const std::string& title, const std::string& message);
+
+// The window on the whole screen (the desktop's size, without borders) or
+// back to a window
+void setFullscreen(bool on);
+
+// Whether the window is on the whole screen
+bool isFullscreen();
+
+// Gives the window (not fullscreen) that size inside, centred on its screen
+void resizeWindow(int width, int height);
+
+// The part of the screen the window is on that a window can use (without
+// the task bar), in window units; false if unknown
+bool usableScreenSize(int& width, int& height);

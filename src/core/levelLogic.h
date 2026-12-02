@@ -73,9 +73,18 @@ struct LevelObject {
     float angles[3] = {};  // radians (x, y, z), turned as the character
     int model = -1;        // in the level's bank (with flag 0x04)
     int animation = 0;     // the one asked for (+0x48 of the game's object; an identifier of its model's table; -1: none)
-    uint16_t flags = 0;    // 0x02 seen, 0x04 has a model, 0x08 animated, 0x10 shadow, 0x20 shadow seen, 0x80 more parts
+    // 0x02 seen, 0x04 has a model, 0x08 animated, 0x10 its glint (a thing to
+    // take; 0x100 too), 0x20 its glint seen, 0x40 the glint only in the
+    // flashlight's beam, 0x80 more parts (FUN_0046850c)
+    uint16_t flags = 0;
     bool visible = false;  // flag 0x02 at first; scripts change it (functions 38, 39)
-    bool shadowVisible = false;  // flag 0x20 at first (function 97)
+    // With flag 0x01, its place in the game's memory of the things (+0x1E):
+    // whether it is seen is kept from one visit of the level to the next and
+    // in the saves (-1: not kept)
+    int memory = -1;
+    // Its glint shown, with the object (flag 0x20 at first; function 97;
+    // FUN_00468c2f)
+    bool shadowVisible = false;
     // Playing its animation (+0x96): flag 0x08 at first; function 40 and the
     // scenes' order 17 start one. It plays once (or for ever if it loops),
     // moving the object along, and the object stays in its last pose
@@ -86,6 +95,14 @@ struct LevelObject {
     // value given to its model (+0x94, functions 190 and 201)
     int partTime[4] = {};
     bool partOn[4] = {};
+    // Those parts (with a model and flag 0x80): a particle system of the
+    // level's bank (+0x25 + 0x20k; -1 none) let out at a bone of its model
+    // (+0x28 + 0x20k) while its time is not 0 (counting down if more than 0),
+    // and a property animation of the bank on its model (+0xA5 + 4k; -1
+    // none) started again when the part is turned on (FUN_00468ede)
+    int partSystem[4] = { -1, -1, -1, -1 };
+    int partBone[4] = {};
+    int partLook[4] = { -1, -1, -1, -1 };
     int modelValue = 0;
     // Its model's animation as the game's model plays it (setModelAnimation,
     // FUN_004287d0: the same as the characters', with the animation's pace
@@ -218,6 +235,12 @@ struct LevelActor {
     // its effect (order 2, +0x3C, FUN_00454111), 12 as it goes away with it
     // (order 4, +0x40, FUN_00454165). The viewer sets them off and clears it
     int effectGroup = -1;
+    // Counters of its moments that play sounds by turns (+0x60 to +0x64 of
+    // the game's actor: steps 100, 0xCD, 0x136, 0x14A, 0x14B; FUN_00452b31)
+    uint8_t soundTurns[5] = {};
+    // A moment of its animation shook the screen (code 999); the viewer
+    // shakes it and clears it
+    bool shakesScreen = false;
     // The property animation of the light it leaves as it dies (the
     // OPHTALMICIDE: model 5 of the level's bank at its bone 1, FUN_00459268;
     // +0xAF of its record when +0xAE is not 0; -1 none)

@@ -34,7 +34,6 @@ add_shader_program(foreground_vs foreground_ps scene.varying.def)
 add_shader_program(model_vs model_ps scene.varying.def)
 add_shader_program(overlay_vs overlay_ps overlay.varying.def)
 add_shader_program(beam_vs beam_ps scene.varying.def)
-add_shader_program(blur_vs blur_ps picture.varying.def)
 # Pieces shared by several shaders
 file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_DIR}/*.sh")
 list(APPEND SOURCES ${SHADER_INCLUDES})
@@ -77,4 +76,45 @@ set_target_properties(NewNightmare PROPERTIES
 set(NEWNIGHTMARE_DATA "" CACHE PATH "Game data folder passed with --data when started from Visual Studio")
 if(NEWNIGHTMARE_DATA)
     set_target_properties(NewNightmare PROPERTIES VS_DEBUGGER_COMMAND_ARGUMENTS "--data \"${NEWNIGHTMARE_DATA}\"")
+endif()
+
+# Launcher.exe: the window before the game (finds the game's folder, checks
+# its files against GOG's, starts NewNightmare.exe). Dear ImGui drawn with
+# SDL's renderer; its pictures and fonts compiled in (launcher/assets)
+set(LAUNCHER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/launcher")
+set(LAUNCHER_ASSETS "${LAUNCHER_DIR}/assets/cover.jpg" "${LAUNCHER_DIR}/assets/banner.jpg"
+                    "${LAUNCHER_DIR}/assets/fonts/Inter-Regular.ttf" "${LAUNCHER_DIR}/assets/fonts/Inter-SemiBold.ttf")
+string(REPLACE ";" "," LAUNCHER_ASSET_LIST "${LAUNCHER_ASSETS}")
+set(LAUNCHER_ASSET_CODE "${CMAKE_CURRENT_BINARY_DIR}/launcherAssets.cpp")
+add_custom_command(
+    OUTPUT "${LAUNCHER_ASSET_CODE}"
+    COMMAND ${CMAKE_COMMAND} "-DFILES=${LAUNCHER_ASSET_LIST}" "-DOUTPUT=${LAUNCHER_ASSET_CODE}"
+            -P "${LAUNCHER_DIR}/embedFiles.cmake"
+    DEPENDS ${LAUNCHER_ASSETS} "${LAUNCHER_DIR}/embedFiles.cmake"
+    COMMENT "Embedding the launcher's pictures and fonts")
+file(GLOB LAUNCHER_SOURCES CONFIGURE_DEPENDS "${LAUNCHER_DIR}/*.cpp" "${LAUNCHER_DIR}/*.h")
+set(IMGUI_DIR "${THIRD_PARTY}/imgui")
+add_executable(Launcher ${LAUNCHER_SOURCES} "${LAUNCHER_DIR}/knownFiles.inc" "${LAUNCHER_ASSET_CODE}"
+    platform/gameFolder.cpp platform/userData.cpp
+    "${IMGUI_DIR}/imgui.cpp" "${IMGUI_DIR}/imgui_draw.cpp" "${IMGUI_DIR}/imgui_tables.cpp"
+    "${IMGUI_DIR}/imgui_widgets.cpp" "${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
+target_include_directories(Launcher PRIVATE launcher platform "${IMGUI_DIR}" "${IMGUI_DIR}/backends"
+    "${THIRD_PARTY}/bgfx.cmake/bimg/3rdparty/stb")
+target_link_libraries(Launcher PRIVATE SDL3-static zlibstatic)
+# The version of this build, shown by the launcher (tools/makeRelease.py sets it)
+set(NEWNIGHTMARE_VERSION "dev" CACHE STRING "Version of this build (release tag without v)")
+target_compile_definitions(Launcher PRIVATE NEWNIGHTMARE_VERSION="${NEWNIGHTMARE_VERSION}")
+if(MSVC)
+    target_compile_options(Launcher PRIVATE /utf-8)
+    target_compile_definitions(Launcher PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+set_target_properties(Launcher PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
+    VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:Launcher>"
+    WIN32_EXECUTABLE TRUE)
+# Building it builds the game next to it, so F5 always starts the game as it is
+add_dependencies(Launcher NewNightmare)
+if(NEWNIGHTMARE_DATA)
+    set_target_properties(Launcher PROPERTIES VS_DEBUGGER_COMMAND_ARGUMENTS "--data \"${NEWNIGHTMARE_DATA}\"")
 endif()

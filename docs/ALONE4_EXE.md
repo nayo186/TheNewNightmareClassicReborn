@@ -130,7 +130,9 @@ Nombres provisionales hasta ponerlos en Ghidra. Formatos que leen: `docs/FORMATO
 | `0x454B20` | fábrica de actores (lista `0x3B8`): la clase según el tipo (`+8` del registro); luego llama a `+0x20` de su tabla (`0x450C42` en todas: lee el registro) |
 | `0x45126C` | el actor atiende su cola de órdenes (`+0x2B6`): aparecer, desaparecer, morir... y cambia su presencia (`+0x2B2`, `0x451251`) |
 | `0x46850C` | crea una cosa con modelo del nivel (lista `0x3BC` del DRAM): posición, ángulos, modelo, animación, sombra y piezas según sus marcas |
+| `0x438920` (escenas) | **Sin mandos durante las escenas**: con una escena en marcha (`0x44EB0C`: la de `+0x1EBC` del juego) o el héroe llevado por el juego (`+0x344` = 3) no abre el inventario (`0x44D52E` → `+0x1EB4` → `0x441D4F`), ni hace la acción de usar, ni enciende la linterna, ni apunta (`+0x92`, `+0x91`), ni abre el menú de guardar; usar solo sigue con los textos. Con el héroe muerto (`+0x4D`) tampoco |
 | `0x468AD8`, `0x468C1B` | mostrar u ocultar una cosa con modelo (`+0x94`), y consultarlo (funciones 38 y 39 de los scripts) |
+| `0x468A66`, `0x4689DE`, `0x432249`, `0x432265` | La memoria de las cosas con modelo (marca 0x01 del DRAM): escribe en el byte `+0xB0C + n` del estado de la partida (n = su `+0x1E`) 0x01, más 0x02 si se ve y 0x04 si su brillo se ve; y lo lee al hacer el nivel (`0x46850C`). Se escribe al salir del nivel (`0x468A48`, hueco 3 de la tabla `0x4BE180`) y al guardar (`0x46938F` con 2, hueco 5); se lee al cargar (`0x46938F` con 3). El estado empieza con esos 256 bytes a 0 (`0x431D29`) |
 | `0x468C2F`, `0x468CA7` | mostrar u ocultar su sombra (`+0x95`, función 97); ponerle una animación y animarla (`+0x48`, `+0x96`, función 40) |
 | `0x476EA9` | matriz de giro por tres ángulos: sobre z, luego y, luego x (`0x47424B` seno, `0x47428A` coseno) |
 | `0x46D4E3` | `GE_WeaponManager`: carga la mano derecha: `\weapon\%s\righthd` sin arma, `\weapon\%s\weapon%d` con ella |
@@ -329,7 +331,7 @@ Cada luz es un objeto con: tipo (+0x00), encendida (+0x08), posición (+0x0C), c
 | `0x44D344`, `0x479D60` | **Fin de la partida** (función 17): el bucle del juego para y devuelve el código: 0 final (vídeo 1), 1 perdida (`\DOC\GAMEOVER`), 3 al título (también Quit Game de la pausa). |
 | `0x463767` | "Inserte el CD N" (función 41): espera el disco. |
 | `DAT_004C809C` | Marcas de prueba (valor inicial `0x11`): la pausa de desarrollo las cambia (bit 4 muestra HERO_POS, bit 3 munición infinita...); la función 186 pone el bit 0. |
-| `0x473A1A` | **Pantallas de puzle** (`int\MGnnn`, funciones 104 y 113): un bloque `DRAM` con sus propios scripts y una tabla de funciones de interfaz (clase de 0x24C, `0x46FA5F`); sin hacer. |
+| `0x473A1A` | **Pantallas de puzle** (`int\MGnnn`, funciones 104 y 113): un bloque `DRAM` con sus propios scripts y una tabla de funciones de interfaz (clase de 0x24C, `0x46FA5F`); hecha (ver abajo). |
 | Tabla `0x4C5B68` | Las órdenes de las escenas: 14 sonido, 15 coger objeto y esperar el texto, 18/37/40 nada, 19 apagar cosa, 21/22 partículas, 30–35 y 45 personajes de las escenas, **36 el héroe a un punto marcado** (no la 37), 38/39/41/52/53 actores, 42 fundido que para, 43 relámpago, 44 temblor, 46–48 armas, 49/50 modelo de objeto. |
 
 ## Los cerebros de los monstruos (2026-12-01)
@@ -356,7 +358,16 @@ Disparos (`+0x28`): la tabla de `NpcCarac.csv` da por arma la distancia del "gol
 
 ## La pantalla de puzle (`0x473A1A`, clase de 0x24C) (2026-12-01)
 
-`0x46FEF9` carga el bloque del archivo `int\MGnnn`: una cabecera con 11 listas (números en `+0x0`, `+0x2`, `+0x4`, `+0x6`, `+0x8`, `+0xA`, `+0xE`, `+0x10`, `+0x12`, `+0x18`, `+0x1C`; sus registros en `+0x20`…`+0x5C`, de 0x1C, 0x20, 0x20, 0x3C, 0x20, 0x4C, 0x20, 0x20, 0x28, 0x2C y 0x20 bytes) y una máquina de scripts propia (`+0x240`, `0x471E2E`). `0x4713F3` lanza los scripts de los botones según los bits pulsados (dos palabras); `0x47149E` los de 8 temporizadores; `0x471722` con 0, 1, 2 entra, sale y dibuja. El valor dado por el nivel va a `+0x230` y vuelve como resultado (`0x471831`; el segundo `+0x234`, función 125); `+0x238` dice que ha terminado. Sin hacer.
+`0x46FEF9` carga el bloque del archivo `int\MGnnn`: una cabecera con 11 listas (números en `+0x0`, `+0x2`, `+0x4`, `+0x6`, `+0x8`, `+0xA`, `+0xE`, `+0x10`, `+0x12`, `+0x18`, `+0x1C`; sus registros en `+0x20`…`+0x5C`, de 0x1C, 0x20, 0x20, 0x3C, 0x20, 0x4C, 0x20, 0x20, 0x28, 0x2C y 0x20 bytes) y una máquina de scripts propia (`+0x240`, `0x471E2E`). `0x4713F3` lanza los scripts de los botones según los bits pulsados (dos palabras); `0x47149E` los de 8 temporizadores; `0x471722` con 0, 1, 2 entra, sale y dibuja. El valor dado por el nivel va a `+0x230` y vuelve como resultado (`0x471831`; el segundo `+0x234`, función 125); `+0x238` dice que ha terminado.
+
+Hecha el 2026-12-02 (`src/scripts/puzzleScripts`, `src/app/puzzleView`):
+
+- **Scripts**: seis máquinas con pila de 0x1000 que comparten las variables de la pantalla (tamaño en `+0x16`; 0 = 0x400). El script 0 corre al abrir (`0x471579`), el 2 en cada fotograma y el 1 al cerrar. Lista de scripts en `+0x4C` (pares lugar, número).
+- **72 funciones** (tabla `0x4C7EE4`): 1/61 un botón pulsado/mantenido lanza un script; 2 lanza uno y lo espera; 3 lo lanza; 4 da el resultado y termina (65: dos resultados); 13/21/44/54 el asa de un texto, imagen, polígono u objeto 3D; 22 color de imagen, 24 posición, 26 qué dibujo, 27 se ve, 28/29 leen x/y; 45 color de una esquina del polígono, 47 posición de una esquina (−1: mueve las esquinas 3..1 respecto a la 0), 48 se ve; 51 temporizador (8, en `+0x1C8`); 52 sonido; 53/66 leen el resultado; **55 pone y 59 suma** la posición de un objeto 3D; **57 pone y 60 suma** sus ángulos (`0x46EEA3`, `0x473E66`); 56/58 los leen; 62–64 textos de depuración (nada); 67/68/69 voz de `xa\` (tocar, ¿suena?, parar); 70/71 la segunda palabra de botones.
+- **Botones** (tras la tabla de `0x4A3C6F`): 1 derecha, 2 izquierda, 4 arriba, 8 abajo, 0x10 usar, 0x20 correr, 0x80 linterna, 0x800000 Intro; 0x20000000 cancelar (Esc, inventario, mapa, radio, vista libre, linterna) y 0x40000000 aceptar (usar o Intro). Un script de botón solo se lanza si está en la tabla de "conocidos" (32, `+0x48`).
+- **Dibujo** (`0x470B1F` hace la lista, `0x4A834C` la recorre): imágenes y polígonos (y otras dos listas que ningún puzle usa) por su prioridad de menor a mayor, a igualdad en el orden de creación; los textos encima. La imagen (`0x487357`, OpenGL) tiene un **modo de mezcla** en `+0x14` del registro: 0 no se dibuja, 1 normal por su alfa, 2 a medias, 3 sumada, 4 `GL_ZERO, GL_ONE_MINUS_SRC_COLOR` (oscurece lo de debajo: la mira del telescopio). Su color: cada canal × 2 hasta 255 (0x80 = tal cual). El polígono se da como tira 0, 3, 1, 2 (`0x4A5658`).
+- **Objetos 3D**: modelos del banco `G3DB` del mismo archivo, no entran en esa lista. Giro como `0x41F891`: primero z, luego y, al final x (x sobre el eje del mundo: las ruedas de `MG200` ruedan sobre él). Cámara (`0x46F0E7`): posición, ángulos y en `+0x1C` un valor del que sale el ángulo de visión 2·atan(240 / (2 × valor)) (`0x4139B4`, constantes `0x4BD5EC` = 240 y `0x4BC4B0` = 2). Luz (`0x46EB00`): posición, color en `+0x10..0x12` (r, g, b) y dos alcances (`+0x14`, `+0x18`).
+- **Sonidos**: banco 2; la tabla de bancos del ejecutable no tiene entradas para `MG`, así que suenan los del inventario leídos antes en ese banco (suposición).
 
 ## Empezar partida, la vida del inventario y las balas (2026-12-01)
 
@@ -422,3 +433,121 @@ El perro herido del nivel 1 (grupo 0: `1:7 1:3 2:5`): sistemas 7 (un resplandor 
 |---|---|
 | `0x465F85` | Función 174 de los scripts: `0x4194B5(argumento × 2, 100)`. |
 | `0x423059` | El relámpago: guarda su fuerza (0–255, `+0x7F4`) y su tiempo (`+0x7EC`) y crea, si no la hay (`+0x7F8`), una **luz de tipo 2** en (0, 0, 0), con el color igual a su fuerza, un alcance de 100000 cm (`0x47C35000`) y `+0x40` a 0 (alumbra el decorado, como las luces de `+0x3C8`). No hay una capa aparte que ilumine la pantalla. |
+
+## Las otras linternas (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x4433EC` | Al cerrar el inventario elige la mano izquierda: la 3 si se tiene el objeto 0x55 (linterna con lente azul) y no el 0x4F (la linterna), si no la 4 si se tiene el 0x7F (linterna con tapa metálica) y no el 0x4F, y si no la 1; con la luz según el interruptor de la linterna (`0x44970B`). |
+| `0x44948D` | Al coger una mano con luz: el color del foco es el de `HAND +8`, `0x418689` guarda el bit 1 de `+0x15` en `0x505731` y el bit 2 va a `0x505730`. |
+| `0x419E50`, `0x41AE91`, `0x422E76` | El foco usa esas marcas: con `0x505730`, alcance 1875 (`0x4BD648`) en vez de 625 (`0x4BD644`); con `0x505731`, cono 1250 (`0x4BD640`) en vez de 10000 (`0x4BD63C`): luz = 2 × (255 − 255 × desvío² / cono − 255 × profundidad / alcance). |
+
+## Sonidos de los monstruos, tempo de la música y piezas de los objetos (2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x452B31` | Los momentos de la animación de un actor: 1 golpe, 2 agarre; **200 sus pasos** (`0x42F1B9` → `0x44CBAF`: el hueco `+0x10 + clase × 8 + valor × 2` de la tabla del suelo que pisa, es decir, tras los 8 del héroe, 4 por clase; con 100, los dos primeros por turnos con el contador `+0x60`); 201 sonidos de su clase (valores 0–0x17, y los de azar o por turnos hasta `0x159`, con los contadores `+0x61` a `+0x64`); `0x29A` sin daño (`+0x27D`) mientras su valor no sea 0; `999` la pantalla tiembla (`0x4194CD(5, 25)`: 10 píxeles, porque esa función dobla); `0x309` un sonido en bucle (sin hacer). |
+| `0x499C1D` | **Otro tempo** (evento `FF 33` de una secuencia, 3 bytes; también la función 56 de los scripts, `0x463DEE`, que ningún script usa): el paso del reloj (`+0xBEC`, la velocidad de `+10` / 200) pasa a paso × tempo viejo / tempo nuevo, y el tempo (`+0xBFC`, `+6` del `DSEQ`) al nuevo. 42 cambios en las secuencias del juego (`Act_C2` de 90 a 120 por minuto, `inv_c2`...). |
+| `0x46850C`, `0x468EDE`, `0x468AD8`, `0x468C2F` | Los objetos con modelo: la marca `0x10` (o `0x100`) es su **destello** (objeto de dibujo de tipo 5), visible solo con el objeto y con su interruptor (`0x20`, función 97). Con `0x80` y modelo, **4 piezas**: un emisor de partículas (tipo 7) del sistema `+0x25 + 0x20k` en el hueso `+0x28 + 0x20k` del modelo, que suelta mientras su tiempo (función 132, `+0x58 + 8k`) no sea 0 (bajando si es positivo); y una animación de propiedades (tipo 8) `+0xA5 + 4k` sobre el modelo, que vuelve a empezar al encenderla (función 133). No tienen choques propios: lo que bloquea son los grupos del mapa de choques. |
+
+## La luz sobre la malla de la escena (estudio en curso, 2026-12-01)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x41C6D0` | Cada fotograma vacía los colores de los puntos de la malla de la escena (16 grupos, dos listas cada uno) y, por cada luz de tipo 1 o 2 encendida, los ilumina con `0x419E50`. Si `0x505B29`, además: con la luz de la cámara (`+0xAC`) los primeros N puntos de cada grupo (`0x41A2C0`), el resto con `0x419E50`, y otra vez la luz con `0x41A2C0` sobre esos N. |
+| `0x41A2C0` | El foco (tipo 1) sobre puntos de la malla: 2 × (255 − 255 × desvío² / cono − 255 × profundidad / alcance) / 255, multiplicado por el color de la luz; **además** recibe dos puntos (`+0xA0 +0xC` del objeto de la escena) que proyecta en la vista del foco, y fuera de la franja entre ellos la luz se divide por max(1, 0,05 × distancia a la franja) (`0x4BD64C`). El tipo 2: color × 2 × (alcance² − distancia²) / alcance². Cada luz **escribe** el color del punto (no suma). Esos dos puntos y `+0xAC` son del **espejo** de la cámara (ver abajo). |
+
+## Los espejos de las cámaras (2026-12-02)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x41BD50` | Al cargar la escena de una cámara (`LightMesh`), si su `+0xA0` apunta a algo, la cámara tiene un **espejo**: `0x4138B3` toma la matriz de `+0xA0 +0x34` (de mundo a mundo, con determinante −1: un reflejo), `DAT_00505B29` = 1 y el rectángulo del espejo en la imagen de 640 × 480: x `+0x24`, y `+0x28`, ancho `+0x2C`, alto `+0x30` (`DAT_00505B2C..38`). Sin espejo, la matriz es la identidad. 15 cámaras lo tienen (niveles 3, 8, 10, 13, 15 y 125). |
+| `0x41C4A0` | Cada fotograma copia la linterna (la primera luz de tipo 1) en `+0xAC` de la escena y la pasa por la matriz del espejo: la linterna vista en el espejo. |
+| `0x426070` | Cada modelo sin la marca `0x40` de `+0x15C` se dibuja **dos veces**: la normal y otra con sus puntos pasados por la matriz del espejo, alumbrada por la linterna del espejo (`lightModelVerticesOnScreen` con los dos puntos de `+0xA0 +0xC`: el borde del espejo) y entre `0x489280` y `0x489310`. |
+| `0x489280` | `glEnable(GL_SCISSOR_TEST)` y `glScissor` con el rectángulo pasado a la ventana (`y` desde abajo: 480 − y final): el reflejo solo se ve dentro del espejo. `0x489310` lo apaga. |
+| `0x41C6D0` | Con espejo, los primeros N puntos de cada grupo de la malla de la escena se alumbran con la linterna del espejo (el mundo reflejado que trae la malla) y el resto con la normal; la luz se debilita fuera de la franja entre los dos puntos del borde. |
+
+Hecho en el motor (`ViewScene::mirror`, `placePieces`, `setMirror` del renderer): la copia reflejada de todos los modelos, recortada al rectángulo, con la linterna reflejada. Faltan: la marca `0x40` (qué modelos no se reflejan), el debilitamiento de la luz fuera del borde, el resplandor de la linterna en el espejo (`0x414FA9` también mira `DAT_00505B29`) y la luz de la malla con la linterna del espejo.
+
+## Las imágenes a pantalla completa y los vídeos de los scripts, sin fundidos (2026-12-02)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x463010` (función 8) | Para el nivel (`0x44C099`), pone la imagen (`0x487038`: apaga el dibujo de la escena con `0x4187C0(0)` y carga el `VRM`), la presenta y espera en `0x4A456B`; luego la quita (`0x4870AD`), sigue el nivel y pone la cámara pedida. |
+| `0x4A456B` | Espera hasta que pasan N ms (`0x4868E7`, reloj en ms con `QueryPerformanceCounter`; N < 0: siempre) o hasta que se pulsa un botón de la máscara **después de haberlos soltado** todos. Los scripts dan N = 1500, 2000, 3000 o **1** (la imagen dura un fotograma) y máscara 16 (usar) o 0. |
+| `0x464069` (función 63) | Borra tres valores del héroe y la entrada (`0x43540E`), para el nivel, pone la imagen y **vuelve sin esperar**: la imagen se queda detrás del mensaje que sigue (`0x43CE5F` la quita al cerrarse, igual que `0x43D514`). |
+| `0x463908` (función 42) | El vídeo: `0x4187C0(0)` (no dibujar la escena), `0x43540E`, el vídeo, `0x4870AD`. **No hay fundidos** en ninguna de las tres: lo que se creía un fundido (`0x418845`, `0x4187DF`) es el principio y el final de cada fotograma. |
+
+## Cómo dibuja el juego el fondo con la linterna (2026-12-02)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x42189A` | Cada fotograma, con escena: coloca las luces (`0x41C4A0`), alumbra la malla (`0x41C6D0`), dibuja la malla (`0x41C0A0` → `0x489990`), suma la imagen oscura (`0x41C0C0` → `0x489C50`) y luego los modelos (`0x426070`). |
+| `0x4061B0` (al cargar la cámara) | La hoja de `S` se queda con la **imagen oscura** (la mitad de arriba de `D`) y la hoja de `D` con la **imagen iluminada** recortada en los trozos de la malla (cada grupo en sus coordenadas de textura); las paletas se cambian entre sí para que cada hoja tenga la suya. |
+| `0x41C6D0` → `0x419E50` | Pone a 0 el color de todos los puntos de la malla y, por cada luz de tipo 1 o 2 encendida, **suma** a cada punto color × fuerza donde la fuerza es mayor que 0, hasta 255 (`0x4BD62C`). Linterna: 2 × (1 − desvío² / cono − profundidad / alcance), sin recortar a 1 (llega a 2). Tipo 2: 2 × (alcance² − distancia²) / alcance². |
+| `0x489990` | Dibuja la malla (16 grupos, dos listas cada uno) con la hoja de la imagen iluminada multiplicada por el color de sus puntos (`glColorPointer`; el color se reparte por el triángulo), sin mezcla, con `glDepthFunc(GL_GEQUAL)` y la prueba de alfa (`glAlphaFunc(GL_GREATER, 0)`) en la primera lista. |
+| `0x489C50` | Encima, la imagen oscura en 6 cuadros (256 × 256; el tercero de 128 de ancho) **sumada** (`glBlendFunc(GL_ONE, GL_ONE)`), sin profundidad. |
+
+Resultado: color = oscura + iluminada × luz del punto (sin pasar de 255). La imagen iluminada es solo **lo que añade la luz**: por eso en el nivel 144 la oscura tiene luz de luna que la iluminada no tiene. No hay difuminado: la luz se reparte entre los puntos de la malla.
+
+## La sombra de los modelos: volumen de sombra (2026-12-02)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x426830` (`moveShadowSkeleton`) | Si el modelo tiene malla de sombra (`+0x38` ≠ 0) y hay plantilla, pasa sus vértices por las matrices de los huesos del modelo (avisa "you've got a shadow with %d pivots" si no tiene los mismos huesos) y llama a `0x423DC0`. Sin plantilla, otra sombra (`0x489320`). |
+| `0x423DC0` | La luz es la de la escena (`+0x20`, o `+0x34` con el nivel iluminado). Si la cámara tiene espejo y el modelo no tiene la marca `0x40` (o `DAT_00505B40`), la sombra va **aplastada** en el suelo (z de los pies) y se dibuja con `0x489F30`. Si no: para cada hueso, el largo del volumen = \|(z del hueso − z de los pies + altura de la luz (`+0x30`/`+0x44`, 20)) × distancia / Δz\| hasta la luz, 1000 si el hueso está por encima de la luz o pasa de 1000 (`0x4BD6B8`); cada vértice se empuja desde la luz ese largo en 3 tramos (`0x4BD604` = 3), recortado para no quedar detrás de la cámara. Un triángulo "mira a la luz" según su giro visto desde la luz. |
+| `0x489E00` | Plantilla: `glStencilFunc(GL_ALWAYS)`, sin color ni profundidad escrita, `glDepthFunc(GL_GEQUAL)` (el juego usa la profundidad al revés); primero las caras de un lado con `GL_DECR` al pasar la profundidad, luego las del otro con `GL_INCR` (`0x48A1A0`); al final `glStencilFunc(GL_ALWAYS, 0x80)` con `GL_REPLACE`: los modelos que se dibujan luego ponen 0x80. |
+| `0x48A1A0` | El volumen: las tapas (los triángulos que miran a la luz, cerca y lejos) y, por cada lado de esos triángulos cuyo vecino no mira a la luz o no existe, el lateral en 3 tramos. |
+| `0x497509` | Al final del fotograma, donde la plantilla quedó por debajo de 0x80 (`glStencilFunc(GL_GREATER, 0x80)`), toda la pantalla multiplicada por gris 0,65 (`glBlendFunc(GL_DST_COLOR, GL_ZERO)`): la sombra. Los modelos no se oscurecen (pusieron 0x80). |
+
+Hecho en el motor (`shadowVolumes` en `main.cpp`, `setShadowVolumes` del renderer): la malla de la escena da la profundidad, los volúmenes cuentan en la plantilla (caras de delante suben, de detrás bajan), los modelos la ponen a 0 y luego se oscurece a 0,65 donde queda algo. Con espejo, la sombra aplastada de antes. La marca `0x40` nunca se pone (ver `0x417283`). El desfase por hueso de `+0x28` (hecho el 2026-12-02): `initSkeletonModel` (`0x4254D0`) le da a cada hueso el lado más ancho de su trozo de la malla de sombra en reposo, y `0x423DC0` lo suma a la z del hueso antes de calcular el largo del volumen.
+
+## Las voces de la versión de PC: `Dialog\` (2026-12-02)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x480E32` | Tocar la voz N: `Xa.txt` da el archivo y la entrada (`XA%02d`, hueco) y llama a `0x4A1600` → `0x49B9F3`. |
+| `0x49B9F3` | Saca el número del nombre ("XAnn") y toma el nombre de la tabla `0x4E7DF8` (español; `0x4E6CA8` en el inglés): 92 archivos, cada uno con 16 punteros a nombres (`CA_ING_12` es el primero). |
+| `0x49BA6C` | Abre `%s\DIALOG\%s.wav` (o sin la barra) como flujo de Miles (`AIL_open_stream`) con el volumen de las voces. Los `.xa` de `xa\` no se usan en PC. |
+
+Los 1459 nombres existen en `Dialog\` (WAV IMA ADPCM, 44100 Hz, mono). En el motor: `XaVoices::dialogFile`; si falta, la voz de `xa\` de antes.
+
+## Las armas: el blanco, las clases y el gatillo (2026-12-02)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x438920` (blanco) | Cada fotograma guarda en `+0xB8` los **3 actores más cercanos** (actor y distancia, 8 bytes cada uno; empiezan a 2000): los que se dibujan (`+0x27C`), se les puede herir (`0x45285F`, sin `+0x27D`), están **más de 15 cm por delante** del héroe (su camino por el suelo · hacia donde mira) y **se ven**: una esfera de 5 cm va de 145 cm sobre los pies del héroe a la altura de apuntar del actor sin chocar con el mapa (`0x403249`). La distancia es de ese punto a ese punto. El primero es el blanco. No hay cono de puntería. |
+| `0x46D4E3` | Carga el arma (`WEAP`) y crea su objeto por su clase (`+8` del `WEAP`): 0 `GE_PlasmaWeapon` (tabla `0x4BE290`), 1 `GE_ImmediateWeapon` (`0x4BE210`), 2 `GE_ProjectileWeapon` (`0x4BE250`), 4 `GE_LightningWeapon` (`0x4BE2D4`), 5 `GE_PulsarWeapon` (`0x4BE314`). `GE_BasicWeapon` (`0x4BE1D0`) es la base. |
+| `0x435B8B` | La máquina del gatillo del héroe (`+0x328` estado, `+0x32C` lo pedido con `0x435B5E`): `readHeroControls` pide 0 con usar y apuntar pulsados y el arma con balas, 2 si no; el momento `0x65`/0 de una animación pide 1 (el disparo: `0x4346C0`, que llama a la entrada `+8` del arma, hace vibrar el mando y arranca el script de disparos). En reposo (4) con 0 llama a `+0x30` (empezar a disparar seguido) y pasa a 5; en 5 con 0 llama a `+0x34`, con 2 a `+0x38` (parar) y vuelve a 4. |
+| `0x436236` estados 2, 5, 10 | Al entrar, si el arma es la 2, 6 u 8 (`DAT_00505C04`), el estado sigue **mientras el gatillo esté en 5**; andar adelante o atrás pasa a 2 o 5 y quieto a 10. Con las demás, la animación (acción 5 quieto, 8 andando, 11 hacia atrás) hasta su final y vuelta a 9, 3 o 6. Al disparar andando pone a 1 el peso 4 de las mezclas del modelo (`0x418239`) y a 0 al acabar. |
+| `0x46B1C9` | Plasma, empezar: toca `+0xC` y deja `+0xE` sonando en bucle (`+0x80`). |
+| `0x46AD72`, `0x46AEF7` | Plasma, cada fotograma disparando (`+0x40` = 2): suma el tiempo (`+0x78`) y cada `retraso` de la tabla (`+0x38`+10, 250 ms) gasta las balas de un tiro (`0x4490FA`; sin balas, para) y cuenta un tic (`+0x88`). Cada actor vivo y dibujado cuyo punto de apuntar esté a menos de su radio (`+0x50`) + 50 de la boca, o + 40 del chorro (la partícula de 400 ms de su sistema, `0x41F930`), recibe daño × tics (`+0x28` del actor). |
+| `0x46BB49` | Rayos: igual con su retraso (100 ms, `+0xC8`/`+0xCC`), y daño × tics a **los 3 blancos** de `+0xB8` que estén a menos de 400 cm, con un rayo (modelo) hasta cada uno. Sin blanco suena `+0x12` en bucle. |
+| `0x46C697` | Fotopulsador: se carga mientras se mantiene (`+0x94`, partículas pasado 1 s) y al soltarlo lanza el pulso (`0x46DA62`, alcance 2000). |
+
+En el motor: `aimedActors` (la lista de 3), `steadyFire` en `main.cpp` (plasma y rayos), `CharacterMover::steadyFire`. Faltan el fotopulsador (sigue como un disparo), los proyectiles que vuelan (cohete, granada, paralizante: hoy dan al momento), los rayos dibujados y el reloj y el peso de los grupos con peso.
+
+## Los proyectiles y el fotopulsador (2026-12-02)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x46A413` | `GE_ProjectileWeapon` al cargarse crea 4 proyectiles según la munición del arma (`+0xD` de su tabla): `'u'` (117, cohetes) y `'Z'` (90, el fotopulsador) la clase cohete (`0x45F688`, tabla `0x4BDFA4`), `'v'` (118) la granada (`0x45EBA3`, tabla `0x4BDF70`). Les da la descripción del `+0x24` del `WEAP` (`0x45E609`): `+0` modelo del banco del arma, `+8` sonido de la explosión, `+9` el del vuelo (en bucle), `+0xA` el golpe de la granada en una pared, desde `+0x10` ocho parejas (1 sistema de partículas: los 4 primeros mientras vuela, los 4 últimos al explotar; 2 y 3 animaciones de propiedades del modelo o de su luz). Esfera de choque de 10 cm. |
+| `0x46A639` | Disparo: gasta las balas, sonido `+0xC`, toma un proyectil libre (`0x46DA62`) y lo lanza desde la boca del arma mirando al primer blanco (a su altura de apuntar), a 1000 (2000 si `'Z'`), con `+0x1C`. |
+| `0x45E893` | Lanzar: estado 1, reloj 0; la esfera va del héroe a la boca del arma: si choca, explota en el acto. |
+| `0x45F8A5` | Cohete, cada fotograma: avanza velocidad / 1000 cm por ms con choques; con pared o actor (`0x45EA52`: a menos de su radio + 50 de 80 cm sobre sus pies) explota; también a los 4000 ms. Explotar: sonido `+8`, sus sistemas de explosión y `0x45FE4E`: cada actor vivo a menos de su radio + 200 de su altura de apuntar recibe el daño del arma. Desaparece a los 5500 ms. |
+| `0x45EDE3` | Granada: igual, pero contra una pared suena `+0xA` y se queda quieta (reloj a 2000) hasta los 4000; con actor explota; vuela como mucho 2500 ms. Radio de la explosión + 300 (`0x45F4E7`). |
+| `0x46C968`, `0x46CB6C`, `0x46C697` | Fotopulsador: al apretar empieza a cargar (`+0x40` a 1, sonido `+0xE` en bucle); al soltar, si cargó más de 1000 ms gasta las balas y en el fotograma siguiente lanza su pulso (un proyectil de clase cohete a 2000) con el sonido `+0xC`; si no, nada. |
+
+En el motor: `throwProjectile`, `stepProjectiles`, `poseProjectiles` y `loadWeaponProjectile`. Las animaciones de propiedades y la luz del proyectil no se hacen; el vuelo es recto, como en el juego.
+
+| Dirección | Qué hace (rayos dibujados, 2026-12-02) |
+|---|---|
+| `0x46B6E7` | El arma de rayos crea 3 copias del modelo `+4` de su `WEAP` (`+0xB0`), cada una con un objeto de tipo `0xC` (`+0xBC`, `0x4224D4` → `0x428FA0`: desde `+0xC`, hasta `+0x18`, ancho `+0x24`, 200 con `0x4174AE`) y sus sistemas de las parejas 4 a 7 (las chispas en el blanco). |
+| `0x429028` | Dibujo del tipo `0xC`: el modelo en el punto de salida con su z hacia el destino y estirado en z por distancia / ancho (oculto por debajo de 1 o por encima de 8 × 4096), con su animación. |
+| `0x46BB49` | Arma de rayos, cada fotograma con el gatillo: sus sistemas de las parejas 0 a 3 en la boca; a cada uno de los 3 blancos a menos de 400 cm (`0x4353D3`) le pone un rayo y suelta en su punto de apuntar (`0x454626`) los sistemas de las parejas 4 a 7 (las chispas). Sonidos: al empezar a alcanzar a alguien `+0xC` y `+0xE` en bucle; sin nadie, `+0x12` en bucle. Daño: `+8` de su tabla por cada vez del reloj. |
+| `0x46A0E2` | Disparo de un arma: sonido `+0xC`, muestra el fogonazo (`+0xC`, `0x416EA6`) y vuelve a empezar sus 7 objetos de las parejas (`0x41775D`): los sistemas (tipo 1) sueltan partículas y las animaciones de propiedades (tipo 2 el modelo, tipo 3 **la luz del arma**, el objeto de tipo 3 que crea en `+0x10`) empiezan de nuevo. Esa luz es la luz naranja del disparo (sus pistas de color y alcance). En el motor: `muzzleLight`, `boltLights`, `lightLook` de los actores; el sitio de la luz es nuestro (la boca del arma; en los actores, su altura de apuntar). |
+| `0x414FA9` (espejo) | El resplandor de la linterna se dibuja `DAT_00505B29 + 1` veces: la segunda con la matriz del espejo (`DAT_00505888`) y recortado a su rectángulo (`0x489280`), con su propia fuerza (`+0x3CC + 4`). |
+| `0x417283`, `0x4694BE` | La marca `0x40` de un modelo (`+0x15C`: no se refleja, `0x426070`) solo la cambia `0x4694BE` para el modelo de un arma con el bit 4 de `WEAP +0x20`, desde la función 201 de los scripts (`0x466638`), que no le pasa nada útil: en la práctica todo se refleja. |
+| `0x4029EE` (con otros) | Con la marca 2, antes de las paredes: si su esfera grande (`+0x1BC`, radio `+0x1B8`) toca la de otro, compara sus esferas pequeñas (`+0x90`, 0x1C cada una: centro `+0x10`, radio `+0xC`) y por cada par que se toca retrocede lo que se meten, alejándose del otro. En el motor el héroe se queda a 40 cm de los pies de cada actor presente y vivo (`CharacterMover::others`). |
+
+| `0x486861` | Ritmo del juego: mide el fotograma (`0x4865E0`, con el contador de alta precisión o `timeGetTime`) y, si duró menos de 15 ms, espera el resto con `Sleep`: como mucho unos 66 fotogramas por segundo (en la práctica 60, con la sincronización de la pantalla). No se limita a 30. El motor avanza todo por milisegundos, así que funciona a cualquier velocidad; la opción propia Video elige el tope (30, 60, 120, 144 o sin límite) y la sincronización vertical. |

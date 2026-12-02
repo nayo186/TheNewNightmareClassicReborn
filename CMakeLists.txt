@@ -84,4 +84,4 @@ endif()
 add_subdirectory(src)
 
 # F5 in Visual Studio starts our program
-set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT NewNightmare)
+set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Launcher)

@@ -166,9 +166,17 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
             object.model = readI16(p + 0x18);
             object.animation = readI16(p + 0x1C);
             std::memcpy(&object.flags, p + 0x20, 2);
+            if (object.flags & 0x01)
+                object.memory = readI16(p + 0x1E);
             object.visible = (object.flags & kObjectSeen) != 0;
             object.shadowVisible = (object.flags & kObjectShadowSeen) != 0;
             object.animating = (object.flags & kObjectAnimated) != 0;
+            if ((object.flags & 0x80) && (object.flags & kObjectHasModel))
+                for (size_t part = 0; part < 4; part++) {
+                    object.partSystem[part] = int8_t(p[0x25 + 0x20 * part]);
+                    object.partBone[part] = readI16(p + 0x28 + 0x20 * part);
+                    object.partLook[part] = int8_t(p[0xA5 + 4 * part]);
+                }
             out.objects.push_back(object);
         }
 

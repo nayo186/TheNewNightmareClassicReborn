@@ -1,6 +1,10 @@
 #include "gameFolder.h"
 
+#include "userData.h"
+
 #include <SDL3/SDL.h>
+
+#include <filesystem>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -11,6 +15,18 @@ std::string programFolder()
 {
     const char* base = SDL_GetBasePath();
     return base ? std::string(base) : std::string();
+}
+
+std::string portableGameFolder()
+{
+    const std::string folder = userDataFolder();
+    return folder.empty() ? std::string() : folder + "Game";
+}
+
+bool hasGame(const std::string& folder)
+{
+    std::error_code error;
+    return !folder.empty() && std::filesystem::is_directory(std::filesystem::u8path(folder) / "levels", error);
 }
 
 std::string gogGameFolder()

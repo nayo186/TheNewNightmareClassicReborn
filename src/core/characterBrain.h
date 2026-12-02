@@ -81,6 +81,9 @@ struct CharacterMover {
     float time = 0;               // of the animation, milliseconds
     float rootPlace[3] = {}, rootAngles[3] = {};  // root bone the frame before
     float x = 0, y = 0, z = 0, heading = 0;
+    // The feet of the others it bumps into this frame (the actors there and
+    // alive): it is kept 40 cm from each, before the walls (FUN_004029ee)
+    std::vector<std::array<float, 3>> others;
     BonePose pose;  // the pose to show this frame
     // The weights of the mixes of its animations (the aiming ones: up, down,
     // to the sides), from where it looks (FUN_00434b62); the centre 0.25 each
@@ -102,6 +105,14 @@ struct CharacterMover {
     // (setCharacterState, FUN_00435f50), and as it ends the clip is filled
     bool clipEmpty = false;
     bool canReload = false;
+    // The weapon fires on and on while the action button is held (the
+    // game's weapons 2, 6 and 8, DAT_00505c04; here the plasma and lightning
+    // ones, set by the caller): shooting goes on until it is let go or the
+    // clip is empty, walking ahead or back while shooting (states 10, 2, 5)
+    bool steadyFire = false;
+    // Milliseconds in the state of shooting walking (2 or 5): it lasts as
+    // long as the arm's shot of its animation (its weighted group)
+    float shotTime = 0;
     bool reloaded = false;  // the reloading ended this frame
     // The moments of the animation passed this frame (FUN_004270f0)
     std::vector<AnimationEvent> events;

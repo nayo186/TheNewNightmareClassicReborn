@@ -219,19 +219,53 @@ NativeResult pickUpItems(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
-// 8, 63: a full-screen picture (FUN_00487038): 8 with its name at 8 and
-// how long at 0x88 (milliseconds, -1 until a key; the game fades it in and
-// out, FUN_00418845, FUN_004a456b); 63 its name at 8 until a key (and the
-// hero reacts, FUN_0043540e, not done). The script waits until it is closed
+// 8: a full-screen picture (FUN_00487038): its name at 8, how long at 0x88
+// (milliseconds, -1 always) and the buttons that close it at 0x8C (once
+// let go: FUN_004a456b); the script waits until it is closed
 NativeResult showPicture(ScriptMachine& m, void* c)
 {
-    return scriptsOf(c).viewDocument(m.textArgument(8), m.argument(0x88)) ? NativeResult::Continue
-                                                                          : NativeResult::Retry;
+    return scriptsOf(c).viewDocument(m.textArgument(8), m.argument(0x88), uint32_t(m.argument(0x8C)))
+               ? NativeResult::Continue
+               : NativeResult::Retry;
 }
 
+// 104: a puzzle screen (its file, a text at 4) opened with argument 0; its
+// result goes to 0x84 (FUN_00464cce). 113: with two values (0, 4; the file
+// at 8), the result at 0x88 (FUN_00465072). 125: the second result of the
+// last one (at 0; FUN_00465320)
+NativeResult openPuzzle(ScriptMachine& m, void* c)
+{
+    int32_t result = 0, second = 0;
+    if (!scriptsOf(c).viewPuzzle(m.textArgument(4), m.argument(0), 0, result, second))
+        return NativeResult::Retry;
+    m.setArgument(0x84, result);
+    scriptsOf(c).setLastPuzzleSecond(0);
+    return NativeResult::Continue;
+}
+
+NativeResult openPuzzleTwo(ScriptMachine& m, void* c)
+{
+    int32_t result = 0, second = 0;
+    if (!scriptsOf(c).viewPuzzle(m.textArgument(8), m.argument(0), m.argument(4), result, second))
+        return NativeResult::Retry;
+    m.setArgument(0x88, result);
+    scriptsOf(c).setLastPuzzleSecond(second);
+    return NativeResult::Continue;
+}
+
+NativeResult readLastPuzzleSecond(ScriptMachine& m, void* c)
+{
+    m.setArgument(0, scriptsOf(c).lastPuzzleSecond());
+    return NativeResult::Continue;
+}
+
+// 63: the picture is put and the script goes on (FUN_00464069): it stays
+// behind the message that follows (functions 107, 109) and goes when that
+// one is closed (FUN_0043ce5f lets it go, FUN_004870ad)
 NativeResult showPictureUntilKey(ScriptMachine& m, void* c)
 {
-    return scriptsOf(c).viewDocument(m.textArgument(8), -1) ? NativeResult::Continue : NativeResult::Retry;
+    scriptsOf(c).holdDocument(m.textArgument(8));
+    return NativeResult::Continue;
 }
 
 // 42: a video by its number in MOVIES.TXT (argument 0; 4: how it may be
@@ -743,11 +777,15 @@ NativeResult putAtMarker(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
-// 128: whether none of the level's actors is still doing something
-// (FUN_00449a93): the level has no actors yet
-NativeResult actorsQuiet(ScriptMachine& m, void*)
+// 128: whether none of the level's actors is here (FUN_00449a93: none in
+// state 1, here, or 3, appearing; FUN_00452821)
+NativeResult actorsQuiet(ScriptMachine& m, void* c)
 {
-    m.setArgument(4, 1);
+    bool quiet = true;
+    if (const LevelLogic* level = scriptsOf(c).level())
+        for (const LevelActor& a : level->actors)
+            quiet = quiet && a.presence != ActorPresence::Here && a.presence != ActorPresence::Coming;
+    m.setArgument(4, quiet ? 1 : 0);
     return NativeResult::Continue;
 }
 
@@ -1250,6 +1288,23 @@ NativeResult showMover(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
+// 171: the character of the scenes argument 0 at the marked place argument 4,
+// turned as it, on the floor there (FUN_0042a526, FUN_0042a10f)
+NativeResult moverToMarker(ScriptMachine& m, void* c)
+{
+    LevelMover* mover = moverOf(c, m.argument(0));
+    const LevelMarker* marker = markerOf(c, m.argument(4));
+    if (!mover || !marker)
+        return NativeResult::Continue;
+    mover->body.x = marker->place[0];
+    mover->body.y = marker->place[1];
+    mover->body.z = marker->place[2];
+    mover->body.heading = marker->angles[2];
+    if (const LevelLogic* level = scriptsOf(c).level(); level && level->hasCollision)
+        standOnFloor(mover->body, level->collision);
+    return NativeResult::Continue;
+}
+
 NativeResult moverFollows(ScriptMachine& m, void* c)
 {
     if (LevelMover* mover = moverOf(c, m.argument(0)))
@@ -1315,6 +1370,7 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[97] = showObjectShadow;
     f[116] = listThing<kListThings>;
     f[128] = actorsQuiet;
+    f[171] = moverToMarker;
     f[129] = listThing<kListOthers>;
     f[137] = scriptParameter;
     f[138] = startNumbered<1>;
@@ -1348,6 +1404,9 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[174] = flash;
     f[8] = showPicture;
     f[63] = showPictureUntilKey;
+    f[104] = openPuzzle;
+    f[113] = openPuzzleTwo;
+    f[125] = readLastPuzzleSecond;
     f[182] = pickUpItems;
     f[13] = takeOneItem;
     f[23] = pickUpItem;
@@ -1579,18 +1638,59 @@ bool LevelScripts::viewMovie(int number)
     return false;
 }
 
-bool LevelScripts::viewDocument(const std::string& name, int milliseconds)
+void LevelScripts::closePuzzle(int32_t result, int32_t secondResult)
+{
+    puzzleResult_ = result;
+    puzzleSecond_ = secondResult;
+    puzzleClosed_ = true;
+}
+
+bool LevelScripts::viewPuzzle(const std::string& name, int32_t value, int32_t secondValue, int32_t& result,
+                              int32_t& secondResult)
+{
+    if (showingPuzzle_ && puzzleClosed_) {
+        showingPuzzle_ = puzzleClosed_ = false;
+        result = puzzleResult_;
+        secondResult = puzzleSecond_;
+        return true;
+    }
+    if (!showingPuzzle_) {
+        puzzle_ = { name, value, secondValue };
+        showingPuzzle_ = true;
+        puzzleClosed_ = false;
+    }
+    return false;
+}
+
+bool LevelScripts::viewDocument(const std::string& name, int milliseconds, uint32_t buttons)
 {
     if (showingDocument_ && documentClosed_) {
         showingDocument_ = documentClosed_ = false;
         return true;
     }
-    if (!showingDocument_) {
-        document_ = { name, milliseconds };
+    // A picture held by function 63 is let go for this one (FUN_00487038)
+    if (!showingDocument_ || document_.held) {
+        document_ = { name, milliseconds, buttons, false };
         showingDocument_ = true;
         documentClosed_ = false;
     }
     return false;
+}
+
+void LevelScripts::holdDocument(const std::string& name)
+{
+    document_ = { name, -1, 0, true };
+    showingDocument_ = true;
+    documentClosed_ = false;
+}
+
+void LevelScripts::closeDocument()
+{
+    // A held one: nobody waits for it
+    if (document_.held)
+        showingDocument_ = false;
+    else
+        documentClosed_ = true;
 }
 
 int LevelScripts::ask(int textNumber, int answers)

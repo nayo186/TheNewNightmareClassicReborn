@@ -6,6 +6,7 @@
 
 #include <bgfx/bgfx.h>
 #include <bgfx/platform.h>
+#include <SDL3/SDL_timer.h>
 
 #include "embeddedShaders.h"
 #include "window.h"
@@ -94,12 +95,17 @@ bgfx::UniformHandle s_samplers[PictureKinds] = { BGFX_INVALID_HANDLE, BGFX_INVAL
 bgfx::UniformHandle s_lightUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_spotPlaceUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_spotAimUniform = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_spotColourUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_pointPlaceUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_pointColourUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_cameraUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_frameUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_highlightUniform = BGFX_INVALID_HANDLE;
 int s_width = 0, s_height = 0;
+// The size drawn at this frame: the window's, or the image of the chosen
+// height (s_renderHeight, 0 none) scaled to the window afterwards
+int s_drawWidth = 0, s_drawHeight = 0;
+int s_renderHeight = 0;
 bool s_started = false;
 
 TexturePair s_picture;
@@ -149,25 +155,36 @@ bgfx::UniformHandle s_ambientUniform = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_lookUniform = BGFX_INVALID_HANDLE;
 std::vector<float> s_shadowTriangles;
 float s_shadowDarkness = 0;
+// The shadow volumes: x, y, z in camera space, three points a triangle
+std::vector<float> s_shadowVolumes;
 
 // Light everywhere, and the flashlight (shaders/flashlight.sh)
 float s_lightEverywhere = 1.0f;
-float s_spotPlace[4] = {}, s_spotAim[4] = { 0, 1, 0, 625 };
+float s_spotPlace[4] = {}, s_spotAim[4] = { 0, 1, 0, 625 }, s_spotColour[4] = { 1, 1, 1, 10000 };
+bool s_mirrorOn = false;
+float s_mirrorRect[4] = {};
+float s_mirrorSpotPlace[4] = {}, s_mirrorSpotAim[4] = {};
 // The lights of type 2 over the scene: xyz place, w reach squared; rgb colour, w 1 if on
 float s_pointPlace[kMaxSceneLights][4] = {}, s_pointColour[kMaxSceneLights][4] = {};
 bool s_pointLightsOn = false;
 
-// The views: the image of the beam (the scene's mesh lit, with its own
-// depth), blurred across and down; the picture lit by it; then the models,
-// the foreground and the layer over everything
-constexpr bgfx::ViewId kBeamView = 0, kBlurAcrossView = 1, kBlurDownView = 2, kPictureView = 3, kModelView = 4;
+// The views: the image of the light (the scene's mesh lit at its points,
+// with its own depth); the picture lit by it; then the models, the
+// foreground and the layer over everything
+constexpr bgfx::ViewId kBeamView = 0, kPictureView = 1, kModelView = 2, kScreenView = 3;
 
-// The image of the beam: 640 x 480 like the pictures; A (with depth) is drawn
-// in and blurred again in, B holds the blur across. Black when off
+// The image of the chosen height everything is drawn into, with its depth
+// and stencil, and its size
+bgfx::FrameBufferHandle s_scaled = BGFX_INVALID_HANDLE;
+int s_scaledWidth = 0, s_scaledHeight = 0;
+int s_antialiasing = 0;        // samples a pixel asked for (0 off)
+uint64_t s_scaledSamples = 0;  // the multisampling flag s_scaled was made with
+
+// The image of the light: 640 x 480 like the pictures, with depth. Black when off
 constexpr uint16_t kBeamWidth = 640, kBeamHeight = 480;
-bgfx::FrameBufferHandle s_beamA = BGFX_INVALID_HANDLE, s_beamB = BGFX_INVALID_HANDLE;
-bgfx::ProgramHandle s_beamProgram = BGFX_INVALID_HANDLE, s_blurProgram = BGFX_INVALID_HANDLE;
-bgfx::UniformHandle s_beamSampler = BGFX_INVALID_HANDLE, s_blurUniform = BGFX_INVALID_HANDLE;
+bgfx::FrameBufferHandle s_beam = BGFX_INVALID_HANDLE;
+bgfx::ProgramHandle s_beamProgram = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_beamSampler = BGFX_INVALID_HANDLE;
 bgfx::TextureHandle s_blackTexture = BGFX_INVALID_HANDLE;
 
 void destroyMaskTexture()
@@ -312,7 +329,7 @@ void drawRects(const std::vector<OverlayRect>& rects, bool textured, bgfx::Textu
         auto corner = [&](float x, float y, float u, float v) {
             return OverlayVertex{ -sx + 2.0f * sx * x / 640.0f, sy - 2.0f * sy * y / 480.0f, 0, u, v, r.colour };
         };
-        const float width = r.hairline && s_width > 0 ? 640.0f / (sx * float(s_width)) : r.width;
+        const float width = r.hairline && s_drawWidth > 0 ? 640.0f / (sx * float(s_drawWidth)) : r.width;
         const OverlayVertex a = corner(r.x, r.y, r.u0, r.v0);
         OverlayVertex b = corner(r.x + width, r.y, r.u1, r.v0);
         const OverlayVertex c = corner(r.x, r.y + r.height, r.u0, r.v1);
@@ -382,6 +399,57 @@ RendererChoice nextRendererChoice(RendererChoice choice)
     }
 }
 
+namespace {
+bool s_verticalSync = true;
+bool s_verticalSyncShown = true;  // the one bgfx has
+int s_frameLimit = 0;
+uint64_t s_nextFrame = 0;  // nanoseconds (SDL_GetTicksNS) the next frame may be shown at
+
+uint32_t resetFlags()
+{
+    return s_verticalSync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
+}
+
+// Waits until the frame's time is over at the limit of frames a second
+void keepFrameLimit()
+{
+    if (s_frameLimit <= 0) {
+        s_nextFrame = 0;
+        return;
+    }
+    const uint64_t period = 1000000000ull / uint64_t(s_frameLimit);
+    uint64_t now = SDL_GetTicksNS();
+    if (s_nextFrame > now)
+        SDL_DelayPrecise(s_nextFrame - now);
+    now = SDL_GetTicksNS();
+    // The next one a period on; never more than a period behind (after a
+    // slow frame it does not hurry to catch up)
+    s_nextFrame = std::max(s_nextFrame + period, now);
+    if (s_nextFrame > now + period)
+        s_nextFrame = now + period;
+}
+}  // namespace
+
+void setVerticalSync(bool on)
+{
+    s_verticalSync = on;
+}
+
+void setFrameLimit(int framesPerSecond)
+{
+    s_frameLimit = std::max(framesPerSecond, 0);
+}
+
+void setRenderHeight(int height)
+{
+    s_renderHeight = std::max(height, 0);
+}
+
+void setAntialiasing(int samples)
+{
+    s_antialiasing = std::max(samples, 0);
+}
+
 bool initRenderer(RendererChoice choice, int width, int height)
 {
     // Calling renderFrame before init keeps bgfx on this thread (no render thread)
@@ -391,17 +459,20 @@ bool initRenderer(RendererChoice choice, int width, int height)
     init.platformData.nwh = nativeWindowHandle();
     init.resolution.width = uint32_t(width);
     init.resolution.height = uint32_t(height);
-    init.resolution.reset = BGFX_RESET_VSYNC;
+    init.resolution.reset = resetFlags();
+    s_verticalSyncShown = s_verticalSync;
     if (!bgfx::init(init))
         return false;
     s_started = true;
     s_width = width;
     s_height = height;
-    bgfx::setViewClear(kPictureView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x000000FF, 1.0f, 0);
-    bgfx::setViewClear(kModelView, BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL, 0x000000FF, 1.0f, 0);
+    bgfx::setViewClear(kPictureView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL, 0x000000FF, 1.0f, 0);
+    // The stencil is kept: the shadow volumes counted in it in the picture's view
+    bgfx::setViewClear(kModelView, BGFX_CLEAR_DEPTH, 0x000000FF, 1.0f, 0);
     // In the order they are given: picture, beam; model, foreground, layer
     bgfx::setViewMode(kPictureView, bgfx::ViewMode::Sequential);
     bgfx::setViewMode(kModelView, bgfx::ViewMode::Sequential);
+    bgfx::setViewClear(kScreenView, BGFX_CLEAR_COLOR, 0x000000FF, 1.0f, 0);
     s_textureLayout.begin()
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
@@ -435,6 +506,7 @@ bool initRenderer(RendererChoice choice, int width, int height)
     s_lightUniform = bgfx::createUniform("u_light", bgfx::UniformType::Vec4);
     s_spotPlaceUniform = bgfx::createUniform("u_spotPlace", bgfx::UniformType::Vec4);
     s_spotAimUniform = bgfx::createUniform("u_spotAim", bgfx::UniformType::Vec4);
+    s_spotColourUniform = bgfx::createUniform("u_spotColour", bgfx::UniformType::Vec4);
     s_pointPlaceUniform = bgfx::createUniform("u_pointPlace", bgfx::UniformType::Vec4, uint16_t(kMaxSceneLights));
     s_pointColourUniform = bgfx::createUniform("u_pointColour", bgfx::UniformType::Vec4, uint16_t(kMaxSceneLights));
     s_cameraUniform = bgfx::createUniform("u_camera", bgfx::UniformType::Vec4);
@@ -445,9 +517,7 @@ bool initRenderer(RendererChoice choice, int width, int height)
     s_lookUniform = bgfx::createUniform("u_look", bgfx::UniformType::Vec4);
 
     s_beamProgram = loadShaderProgram("beam");
-    s_blurProgram = loadShaderProgram("blur");
     s_beamSampler = bgfx::createUniform("s_beam", bgfx::UniformType::Sampler);
-    s_blurUniform = bgfx::createUniform("u_blur", bgfx::UniformType::Vec4);
     const uint32_t black = 0xFF000000u;
     s_blackTexture = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, 0, bgfx::copy(&black, 4));
     {
@@ -456,14 +526,13 @@ bool initRenderer(RendererChoice choice, int width, int height)
             bgfx::createTexture2D(kBeamWidth, kBeamHeight, false, 1, bgfx::TextureFormat::RGBA8, flags),
             bgfx::createTexture2D(kBeamWidth, kBeamHeight, false, 1, bgfx::TextureFormat::D24S8, BGFX_TEXTURE_RT_WRITE_ONLY)
         };
-        s_beamA = bgfx::createFrameBuffer(2, a, true);
-        s_beamB = bgfx::createFrameBuffer(kBeamWidth, kBeamHeight, bgfx::TextureFormat::RGBA8, flags);
+        s_beam = bgfx::createFrameBuffer(2, a, true);
     }
     bgfx::setViewClear(kBeamView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x000000FF, 1.0f, 0);
     bgfx::setViewMode(kBeamView, bgfx::ViewMode::Sequential);
     s_picture.changed = s_maskChanged = true;
     return bgfx::isValid(s_pictureProgram) && bgfx::isValid(s_foregroundProgram) && bgfx::isValid(s_modelProgram)
-           && bgfx::isValid(s_overlayProgram) && bgfx::isValid(s_beamProgram) && bgfx::isValid(s_blurProgram);
+           && bgfx::isValid(s_overlayProgram) && bgfx::isValid(s_beamProgram);
 }
 
 void shutdownRenderer()
@@ -480,6 +549,7 @@ void shutdownRenderer()
     destroyHandle(s_pointPlaceUniform);
     destroyHandle(s_pointColourUniform);
     destroyHandle(s_spotAimUniform);
+    destroyHandle(s_spotColourUniform);
     destroyHandle(s_cameraUniform);
     destroyHandle(s_shakeUniform);
     destroyHandle(s_frameUniform);
@@ -488,17 +558,17 @@ void shutdownRenderer()
     destroyHandle(s_lookUniform);
 
     destroyHandle(s_beamProgram);
-    destroyHandle(s_blurProgram);
     destroyHandle(s_beamSampler);
-    destroyHandle(s_blurUniform);
     if (bgfx::isValid(s_blackTexture))
         bgfx::destroy(s_blackTexture);
     s_blackTexture = BGFX_INVALID_HANDLE;
-    if (bgfx::isValid(s_beamA))
-        bgfx::destroy(s_beamA);
-    if (bgfx::isValid(s_beamB))
-        bgfx::destroy(s_beamB);
-    s_beamA = s_beamB = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(s_beam))
+        bgfx::destroy(s_beam);
+    s_beam = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(s_scaled))
+        bgfx::destroy(s_scaled);
+    s_scaled = BGFX_INVALID_HANDLE;
+    s_scaledWidth = s_scaledHeight = 0;
     destroyHandle(s_pictureProgram);
     destroyHandle(s_foregroundProgram);
     destroyHandle(s_modelProgram);
@@ -536,14 +606,28 @@ void setLight(float everywhere)
     s_lightEverywhere = everywhere;
 }
 
-void setFlashlight(bool on, const float place[3], const float aim[3], float reach)
+void setFlashlight(bool on, const float place[3], const float aim[3], float reach, float coneSquared,
+                   const float* colour)
 {
     for (int k = 0; k < 3; k++) {
         s_spotPlace[k] = place[k];
         s_spotAim[k] = aim[k];
+        s_spotColour[k] = colour ? colour[k] : 1.0f;
     }
     s_spotPlace[3] = on ? 1.0f : 0.0f;
     s_spotAim[3] = reach;
+    s_spotColour[3] = coneSquared;
+}
+
+void setMirror(bool on, const float rect[4], const float spotPlace[3], const float spotAim[3])
+{
+    s_mirrorOn = on;
+    for (int k = 0; k < 3; k++) {
+        s_mirrorSpotPlace[k] = spotPlace[k];
+        s_mirrorSpotAim[k] = spotAim[k];
+    }
+    for (int k = 0; k < 4; k++)
+        s_mirrorRect[k] = rect[k];
 }
 
 void setSceneLights(const std::vector<SceneLight>& lights)
@@ -620,6 +704,11 @@ void setShadows(const std::vector<float>& triangles, float darkness)
     s_shadowDarkness = darkness;
 }
 
+void setShadowVolumes(const std::vector<float>& triangles)
+{
+    s_shadowVolumes = triangles;
+}
+
 void setCinemaBands(float height)
 {
     s_bandHeight = height;
@@ -668,35 +757,13 @@ bool pictureFromWindow(float windowX, float windowY, float& x, float& y)
     return x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f;
 }
 
-// Half of the blur of the beam's image: from one image into a frame buffer,
-// a step of a texel along (dx, dy)
-void blurBeam(bgfx::ViewId view, bgfx::FrameBufferHandle into, bgfx::TextureHandle from, float dx, float dy)
-{
-    if (bgfx::getAvailTransientVertexBuffer(6, s_textureLayout) != 6)
-        return;
-    bgfx::setViewFrameBuffer(view, into);
-    bgfx::setViewRect(view, 0, 0, kBeamWidth, kBeamHeight);
-    bgfx::TransientVertexBuffer buffer;
-    bgfx::allocTransientVertexBuffer(&buffer, 6, s_textureLayout);
-    PictureVertex* v = reinterpret_cast<PictureVertex*>(buffer.data);
-    const PictureVertex topLeft = { -1, 1, 0, 0, 0 }, topRight = { 1, 1, 0, 1, 0 };
-    const PictureVertex bottomLeft = { -1, -1, 0, 0, 1 }, bottomRight = { 1, -1, 0, 1, 1 };
-    v[0] = topLeft; v[1] = topRight; v[2] = bottomLeft;
-    v[3] = bottomLeft; v[4] = topRight; v[5] = bottomRight;
-    const float step[4] = { dx / float(kBeamWidth), dy / float(kBeamHeight), 0, 0 };
-    bgfx::setVertexBuffer(0, &buffer);
-    bgfx::setTexture(0, s_beamSampler, from);
-    bgfx::setUniform(s_blurUniform, step);
-    bgfx::setState(BGFX_STATE_WRITE_RGB);
-    bgfx::submit(view, s_blurProgram);
-}
-
 void drawFrame(int windowWidth, int windowHeight)
 {
     if (!s_started || windowWidth <= 0 || windowHeight <= 0)
         return;
-    if (windowWidth != s_width || windowHeight != s_height) {
-        bgfx::reset(uint32_t(windowWidth), uint32_t(windowHeight), BGFX_RESET_VSYNC);
+    if (windowWidth != s_width || windowHeight != s_height || s_verticalSync != s_verticalSyncShown) {
+        bgfx::reset(uint32_t(windowWidth), uint32_t(windowHeight), resetFlags());
+        s_verticalSyncShown = s_verticalSync;
         s_width = windowWidth;
         s_height = windowHeight;
     }
@@ -705,6 +772,43 @@ void drawFrame(int windowWidth, int windowHeight)
     uploadModelTextures();
     uploadOverlayImage();
     uploadGlowImage();
+
+    // With a height chosen or the edges smoothed, everything is drawn into an
+    // image of that height (or the window's) and the window's shape, then
+    // scaled to the window. Smoothed: the image and its depth and stencil
+    // multisampled (the shadows' edges too), resolved by bgfx to be shown
+    const uint64_t samples = s_antialiasing >= 8   ? BGFX_TEXTURE_RT_MSAA_X8
+                             : s_antialiasing >= 4 ? BGFX_TEXTURE_RT_MSAA_X4
+                             : s_antialiasing >= 2 ? BGFX_TEXTURE_RT_MSAA_X2
+                                                   : 0;
+    const bool scaled = (s_renderHeight > 0 && s_renderHeight != windowHeight) || samples != 0;
+    if (scaled) {
+        const int height = s_renderHeight > 0 ? std::min(s_renderHeight, 4320) : windowHeight;
+        const int width = std::max(int(float(height) * float(windowWidth) / float(windowHeight) + 0.5f), 1);
+        if (width != s_scaledWidth || height != s_scaledHeight || samples != s_scaledSamples
+            || !bgfx::isValid(s_scaled)) {
+            if (bgfx::isValid(s_scaled))
+                bgfx::destroy(s_scaled);
+            const uint64_t rt = samples != 0 ? samples : BGFX_TEXTURE_RT;
+            bgfx::TextureHandle a[2] = {
+                bgfx::createTexture2D(uint16_t(width), uint16_t(height), false, 1, bgfx::TextureFormat::BGRA8,
+                                      rt | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP),
+                bgfx::createTexture2D(uint16_t(width), uint16_t(height), false, 1, bgfx::TextureFormat::D24S8,
+                                      rt | BGFX_TEXTURE_RT_WRITE_ONLY)
+            };
+            s_scaled = bgfx::createFrameBuffer(2, a, true);
+            s_scaledWidth = width;
+            s_scaledHeight = height;
+            s_scaledSamples = samples;
+        }
+        windowWidth = width;
+        windowHeight = height;
+    }
+    const bgfx::FrameBufferHandle target = scaled ? s_scaled : bgfx::FrameBufferHandle(BGFX_INVALID_HANDLE);
+    bgfx::setViewFrameBuffer(kPictureView, target);
+    bgfx::setViewFrameBuffer(kModelView, target);
+    s_drawWidth = windowWidth;
+    s_drawHeight = windowHeight;
 
     bgfx::setViewRect(kPictureView, 0, 0, uint16_t(windowWidth), uint16_t(windowHeight));
     bgfx::setViewRect(kModelView, 0, 0, uint16_t(windowWidth), uint16_t(windowHeight));
@@ -732,17 +836,16 @@ void drawFrame(int windowWidth, int windowHeight)
     const float shakenFrame[4] = { left + pictureWidth * s_shake[0] / 640.0f, top + pictureHeight * s_shake[1] / 480.0f,
                                    pictureWidth, pictureHeight };
 
-    // The image of the flashlight's beam (ours): the scene's mesh lit at each
-    // of its points (the nearest one at each pixel; the objects of the
-    // foreground only where the mask says), then blurred across and down, so
-    // that the light fades softly instead of ending at the edges of the
-    // foreground's pieces
+    // The image of the light: the scene's mesh lit at each of its points and
+    // spread across its triangles, as the game's vertex colours (the nearest
+    // piece at each pixel; the objects of the foreground only where the mask
+    // says)
     bgfx::TextureHandle beam = s_blackTexture;
     bgfx::TransientVertexBuffer meshPoints;
     if ((s_spotPlace[3] > 0.0f || s_pointLightsOn) && s_focal > 0.0f && s_picture.ready() && bgfx::isValid(s_maskTexture)
-        && bgfx::isValid(s_beamA) && bgfx::isValid(s_beamB)
+        && bgfx::isValid(s_beam)
         && copyPoints(s_foregroundPoints, s_textureLayout, meshPoints)) {
-        bgfx::setViewFrameBuffer(kBeamView, s_beamA);
+        bgfx::setViewFrameBuffer(kBeamView, s_beam);
         bgfx::setViewRect(kBeamView, 0, 0, kBeamWidth, kBeamHeight);
         bgfx::touch(kBeamView);
         const float wholeCamera[4] = { s_focal / (0.5f * float(kBeamWidth)), s_focal / (0.5f * float(kBeamHeight)),
@@ -757,15 +860,14 @@ void drawFrame(int windowWidth, int windowHeight)
             bgfx::setUniform(s_lightUniform, light);
             bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
             bgfx::setUniform(s_spotAimUniform, s_spotAim);
+            bgfx::setUniform(s_spotColourUniform, s_spotColour);
             bgfx::setUniform(s_pointPlaceUniform, s_pointPlace, uint16_t(kMaxSceneLights));
             bgfx::setUniform(s_pointColourUniform, s_pointColour, uint16_t(kMaxSceneLights));
             bgfx::setUniform(s_highlightUniform, part == 0 ? roomEverywhere : objectsOnly);
             bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
             bgfx::submit(kBeamView, s_beamProgram);
         }
-        blurBeam(kBlurAcrossView, s_beamB, bgfx::getTexture(s_beamA, 0), 1.5f, 0.0f);
-        blurBeam(kBlurDownView, s_beamA, bgfx::getTexture(s_beamB, 0), 0.0f, 1.5f);
-        beam = bgfx::getTexture(s_beamA, 0);
+        beam = bgfx::getTexture(s_beam, 0);
     }
 
     if (s_picture.ready() && bgfx::getAvailTransientVertexBuffer(6, s_textureLayout) == 6) {
@@ -783,6 +885,44 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::setUniform(s_lightUniform, light);
         bgfx::setState(BGFX_STATE_WRITE_RGB);
         bgfx::submit(kPictureView, s_pictureProgram);
+    }
+
+    // The shadow volumes, as the game's (FUN_00489e00): the room's mesh gives
+    // the depth (only that), then the volumes count in the stencil where they
+    // are in front of it, their front faces up and their back faces down
+    // (zpass); what is left above 0 is in a shadow
+    const bool volumes = !s_shadowVolumes.empty() && s_focal > 0.0f && bgfx::isValid(s_maskTexture);
+    if (volumes) {
+        const float everywhere[4] = { 0, 1, 0, 0 }, objectsOnly[4] = { 0, 1, 1, 0 };
+        bgfx::TransientVertexBuffer roomPoints;
+        if (copyPoints(s_foregroundPoints, s_textureLayout, roomPoints))
+            for (int part = 0; part < 2; part++) {
+                if (!setTriangles(roomPoints, part == 0 ? s_roomTriangles : s_objectTriangles))
+                    continue;
+                bgfx::setTexture(2, s_maskSampler, s_maskTexture);
+                bgfx::setUniform(s_cameraUniform, camera);
+                bgfx::setUniform(s_shakeUniform, shake);
+                bgfx::setUniform(s_highlightUniform, part == 0 ? everywhere : objectsOnly);
+                bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+                bgfx::submit(kPictureView, s_beamProgram);
+            }
+        std::vector<PictureVertex> corners;
+        corners.reserve(s_shadowVolumes.size() / 3);
+        for (size_t k = 0; k + 2 < s_shadowVolumes.size(); k += 3)
+            corners.push_back({ s_shadowVolumes[k], s_shadowVolumes[k + 1], s_shadowVolumes[k + 2], 0, 0 });
+        bgfx::TransientVertexBuffer volumePoints;
+        if (copyPoints(corners, s_textureLayout, volumePoints)) {
+            bgfx::setVertexBuffer(0, &volumePoints);
+            bgfx::setTexture(2, s_maskSampler, s_maskTexture);
+            bgfx::setUniform(s_cameraUniform, camera);
+            bgfx::setUniform(s_shakeUniform, shake);
+            bgfx::setUniform(s_highlightUniform, everywhere);
+            bgfx::setState(BGFX_STATE_DEPTH_TEST_LESS);
+            const uint32_t count = BGFX_STENCIL_TEST_ALWAYS | BGFX_STENCIL_FUNC_RMASK(0xFF)
+                                   | BGFX_STENCIL_OP_FAIL_S_KEEP | BGFX_STENCIL_OP_FAIL_Z_KEEP;
+            bgfx::setStencil(count | BGFX_STENCIL_OP_PASS_Z_INCR, count | BGFX_STENCIL_OP_PASS_Z_DECR);
+            bgfx::submit(kPictureView, s_beamProgram);
+        }
     }
 
     // The shadows on the floor, each pixel darkened once (the stencil counts)
@@ -806,6 +946,8 @@ void drawFrame(int windowWidth, int windowHeight)
     bgfx::TransientVertexBuffer modelPoints;
     if (s_focal > 0.0f && copyPoints(s_modelPoints, s_modelLayout, modelPoints)) {
         for (const ModelPart& part : s_modelParts) {
+            if (part.mirrored && !s_mirrorOn)
+                continue;
             if (!setTriangles(modelPoints, part.triangles))
                 continue;
             const bool textured = part.texture >= 0 && size_t(part.texture) < s_modelTextures.size();
@@ -813,8 +955,24 @@ void drawFrame(int windowWidth, int windowHeight)
             bgfx::setUniform(s_cameraUniform, camera);
             bgfx::setUniform(s_shakeUniform, shake);
             bgfx::setUniform(s_lightUniform, light);
-            bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
-            bgfx::setUniform(s_spotAimUniform, s_spotAim);
+            if (part.mirrored) {
+                // Only inside the mirror (the game's glScissor), by the beam
+                // seen in it
+                const float spotPlace[4] = { s_mirrorSpotPlace[0], s_mirrorSpotPlace[1], s_mirrorSpotPlace[2], s_spotPlace[3] };
+                const float spotAim[4] = { s_mirrorSpotAim[0], s_mirrorSpotAim[1], s_mirrorSpotAim[2], s_spotAim[3] };
+                bgfx::setUniform(s_spotPlaceUniform, spotPlace);
+                bgfx::setUniform(s_spotAimUniform, spotAim);
+                const float x0 = left + s_mirrorRect[0] / 640.0f * pictureWidth;
+                const float y0 = top + s_mirrorRect[1] / 480.0f * pictureHeight;
+                const float x1 = left + (s_mirrorRect[0] + s_mirrorRect[2]) / 640.0f * pictureWidth;
+                const float y1 = top + (s_mirrorRect[1] + s_mirrorRect[3]) / 480.0f * pictureHeight;
+                bgfx::setScissor(uint16_t(std::max(x0, 0.0f)), uint16_t(std::max(y0, 0.0f)),
+                                 uint16_t(std::max(x1 - std::max(x0, 0.0f), 0.0f)), uint16_t(std::max(y1 - std::max(y0, 0.0f), 0.0f)));
+            } else {
+                bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
+                bgfx::setUniform(s_spotAimUniform, s_spotAim);
+            }
+            bgfx::setUniform(s_spotColourUniform, s_spotColour);
             // A glow: w of the ambient says so to the shader
             const float ambient[4] = { s_ambient[0], s_ambient[1], s_ambient[2], part.glow ? 1.0f : 0.0f };
             bgfx::setUniform(s_ambientUniform, ambient);
@@ -838,6 +996,12 @@ void drawFrame(int windowWidth, int windowHeight)
                 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LESS | kBlends[std::clamp(part.blend, 0, 3)];
             }
             bgfx::setState(state);
+            // The models are kept out of the shadows (the game's stencil
+            // set to 0x80 where they are drawn)
+            if (volumes)
+                bgfx::setStencil(BGFX_STENCIL_TEST_ALWAYS | BGFX_STENCIL_FUNC_REF(0) | BGFX_STENCIL_FUNC_RMASK(0xFF)
+                                 | BGFX_STENCIL_OP_FAIL_S_KEEP | BGFX_STENCIL_OP_FAIL_Z_KEEP
+                                 | BGFX_STENCIL_OP_PASS_Z_REPLACE);
             bgfx::submit(kModelView, s_modelProgram);
         }
     }
@@ -855,11 +1019,31 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::setUniform(s_lightUniform, light);
         bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
         bgfx::setUniform(s_spotAimUniform, s_spotAim);
+        bgfx::setUniform(s_spotColourUniform, s_spotColour);
         bgfx::setUniform(s_frameUniform, shakenFrame);
         bgfx::setUniform(s_highlightUniform, highlight);
         // Its depth too: the particles behind it are hidden
         bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
         bgfx::submit(kModelView, s_foregroundProgram);
+    }
+
+    // Where a shadow volume was left counted: darkened to 0.65 (FUN_00497509:
+    // grey 0.65 times what is there)
+    if (volumes) {
+        const uint32_t grey = 0xFF000000u | 0xA6A6A6u;
+        std::vector<OverlayVertex> points;
+        const OverlayVertex c[4] = { { -1, 1, 0, 0, 0, grey }, { 1, 1, 0, 1, 0, grey }, { -1, -1, 0, 0, 1, grey },
+                                     { 1, -1, 0, 1, 1, grey } };
+        points.insert(points.end(), { c[0], c[1], c[2], c[2], c[1], c[3] });
+        bgfx::TransientVertexBuffer buffer;
+        if (copyPoints(points, s_overlayLayout, buffer)) {
+            bgfx::setVertexBuffer(0, &buffer);
+            bgfx::setTexture(0, s_overlaySampler, s_whiteTexture);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_SRC_COLOR));
+            bgfx::setStencil(BGFX_STENCIL_TEST_NOTEQUAL | BGFX_STENCIL_FUNC_REF(0) | BGFX_STENCIL_FUNC_RMASK(0xFF)
+                             | BGFX_STENCIL_OP_FAIL_S_KEEP | BGFX_STENCIL_OP_FAIL_Z_KEEP | BGFX_STENCIL_OP_PASS_Z_KEEP);
+            bgfx::submit(kModelView, s_overlayProgram);
+        }
     }
 
     // The part of the layer under the glows
@@ -941,6 +1125,26 @@ void drawFrame(int windowWidth, int windowHeight)
                 added.push_back(r);
         if (!added.empty())
             drawRects(added, false, s_whiteTexture, BGFX_STATE_BLEND_ADD, sx, sy);
+    }
+
+    // The image drawn at the chosen height, on the whole window (smoothed)
+    if (scaled) {
+        bgfx::setViewFrameBuffer(kScreenView, BGFX_INVALID_HANDLE);
+        bgfx::setViewRect(kScreenView, 0, 0, uint16_t(s_width), uint16_t(s_height));
+        bgfx::touch(kScreenView);
+        const bool flip = bgfx::getCaps()->originBottomLeft;
+        const float v0 = flip ? 1.0f : 0.0f, v1 = flip ? 0.0f : 1.0f;
+        const uint32_t white = 0xFFFFFFFFu;
+        const OverlayVertex c[4] = { { -1, 1, 0, 0, v0, white }, { 1, 1, 0, 1, v0, white },
+                                     { -1, -1, 0, 0, v1, white }, { 1, -1, 0, 1, v1, white } };
+        std::vector<OverlayVertex> points = { c[0], c[1], c[2], c[2], c[1], c[3] };
+        bgfx::TransientVertexBuffer buffer;
+        if (copyPoints(points, s_overlayLayout, buffer)) {
+            bgfx::setVertexBuffer(0, &buffer);
+            bgfx::setTexture(0, s_overlaySampler, bgfx::getTexture(s_scaled, 0));
+            bgfx::setState(BGFX_STATE_WRITE_RGB);
+            bgfx::submit(kScreenView, s_overlayProgram);
+        }
     }
     bgfx::frame();
 }

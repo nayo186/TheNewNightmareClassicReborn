@@ -197,12 +197,19 @@ bool readAnimations(Reader& r, uint32_t set, uint32_t modelTable, SkeletonModel&
             }
             animation.mixes.push_back(std::move(mix));
         }
-        // Fixed poses (0x14 bytes): tracks, list at +8, read at moment 0
+        // Weighted groups (0x14 bytes): tracks, moments, flags, length, track
+        // list, weight slot, list of moments (8 bytes each)
         const uint32_t fixedPoses = r.u32(p + 0x24);
         for (uint32_t g = 0; g < r.u16(p + 0x0E) && r.ok; g++) {
             const size_t q = fixedPoses + 0x14 * g;
-            AnimationGroup group{ 0, 0, {} };
+            AnimationGroup group{ r.u16(q + 6), r.u16(q + 4), {} };
             trackList(r.u32(q + 8), r.u16(q), group.tracks);
+            group.weightSlot = r.u32(q + 0xC);
+            const uint32_t moments = r.u32(q + 0x10);
+            for (uint32_t k = 0; k < r.u16(q + 2) && moments && r.ok; k++) {
+                const size_t z = moments + 8 * size_t(k);
+                group.events.push_back({ r.u16(z), r.u16(z + 2), r.u16(z + 4), r.u16(z + 6) });
+            }
             animation.fixedPoses.push_back(std::move(group));
         }
     }
@@ -274,6 +281,39 @@ void turnColumns(BoneMatrix& m, int a, int b, float angle, bool aFirst)
     }
 }
 
+// The shadow mesh of a model (+0x38: bones, vertices, triangles and two
+// lists of triangle groups for the game's drawing, not needed here; +0x4C
+// the bones (0x24 bytes, the vertices at +0x1C, +0x20), +0x50 the vertices
+// (3 floats), +0x54 the triangles and +0x58 their neighbours (3 i32 each)).
+// The game warns when it has not the model's bones ("pivots")
+bool readShadow(Reader& r, size_t at, uint32_t modelVertexCount, ShadowMesh& out)
+{
+    const uint32_t boneCount = r.u32(at + 0x38), vertexCount = r.u32(at + 0x3C), triangleCount = r.u32(at + 0x40);
+    const uint32_t bones = r.u32(at + 0x4C), vertices = r.u32(at + 0x50), triangles = r.u32(at + 0x54);
+    const uint32_t neighbours = r.u32(at + 0x58);
+    if (!r.ok || boneCount == 0)
+        return r.ok;
+    if (boneCount > 256 || vertexCount > modelVertexCount + 65536 || triangleCount > 65536)
+        return false;
+    out.boneVertices.resize(boneCount);
+    for (uint32_t b = 0; b < boneCount; b++)
+        out.boneVertices[b] = { r.u32(bones + kBoneSize * b + 0x1C), r.u32(bones + kBoneSize * b + 0x20) };
+    out.vertices.resize(vertexCount);
+    for (uint32_t v = 0; v < vertexCount; v++)
+        out.vertices[v] = { r.f32(vertices + 12 * v), r.f32(vertices + 12 * v + 4), r.f32(vertices + 12 * v + 8) };
+    out.triangles.resize(triangleCount);
+    out.neighbours.resize(triangleCount);
+    for (uint32_t t = 0; t < triangleCount; t++)
+        for (int k = 0; k < 3; k++) {
+            out.triangles[t][k] = int32_t(r.u32(triangles + 12 * t + 4 * k));
+            out.neighbours[t][k] = int32_t(r.u32(neighbours + 12 * t + 4 * k));
+            if (out.triangles[t][k] < 0 || uint32_t(out.triangles[t][k]) >= vertexCount
+                || out.neighbours[t][k] < -1 || out.neighbours[t][k] >= int32_t(triangleCount))
+                return false;
+        }
+    return r.ok;
+}
+
 bool readModel(Reader& r, size_t at, uint32_t modelTable, SkeletonModel& out)
 {
     uint32_t e[14];
@@ -334,6 +374,8 @@ bool readModel(Reader& r, size_t at, uint32_t modelTable, SkeletonModel& out)
     for (uint32_t t = 0; t < textureCount; t++)
         if (!readTexture(r, textures + kTextureSize * t, out.textures[t]))
             return false;
+    if (!readShadow(r, at, vertexCount, out.shadow))
+        return false;
     return r.ok && readAnimations(r, r.u32(at + 0x6C), modelTable, out);
 }
 
@@ -400,7 +442,7 @@ void sampleBonePose(const SkeletonModel& model, size_t animation, float time, Bo
 }
 
 void sampleBonePose(const SkeletonModel& model, size_t animation, float time, const float weights[kMixSlots],
-                    BonePose& out)
+                    BonePose& out, float weightedTime)
 {
     const size_t boneCount = model.bones.size();
     // What the animation says of each bone; the rest pose where it says nothing
@@ -466,8 +508,10 @@ void sampleBonePose(const SkeletonModel& model, size_t animation, float time, co
                 scale[bone] = sumScale;
             }
         }
-        for (const AnimationGroup& group : a.fixedPoses)
-            sampleTracks(group.tracks, 0.0f);
+        for (const AnimationGroup& group : a.fixedPoses) {
+            const bool on = group.weightSlot < uint32_t(kMixSlots) && weights[group.weightSlot] != 0;
+            sampleTracks(group.tracks, on ? std::min(weightedTime, float(group.length)) : 0.0f);
+        }
     }
 }
 
@@ -547,6 +591,20 @@ void skinVertices(const SkeletonModel& model, const std::vector<BoneMatrix>& bon
     }
 }
 
+void skinShadow(const SkeletonModel& model, const std::vector<BoneMatrix>& bones, std::vector<float>& out)
+{
+    const ShadowMesh& shadow = model.shadow;
+    out.assign(shadow.vertices.size() * 3, 0.0f);
+    for (size_t b = 0; b < shadow.boneVertices.size() && b < bones.size(); b++) {
+        const BoneMatrix& m = bones[b];
+        for (uint32_t v = shadow.boneVertices[b][0]; v < shadow.boneVertices[b][1] && v < shadow.vertices.size(); v++) {
+            const float* p = shadow.vertices[v].data();
+            for (int i = 0; i < 3; i++)
+                out[3 * v + i] = p[0] * m.m[0][i] + p[1] * m.m[1][i] + p[2] * m.m[2][i] + m.m[3][i];
+        }
+    }
+}
+
 void attachVertices(const SkeletonModel& part, const BoneMatrix& bone, std::vector<ModelVertex>& out)
 {
     out = part.vertices;
@@ -617,7 +675,7 @@ bool loadSkeletonModels(const std::string& dataFolder, int level, const std::str
     return file.ok && readBank(data, bank, out);
 }
 
-bool loadWeaponSounds(const std::string& dataFolder, const std::string& relativePath, std::array<int, 5>& out)
+bool loadWeaponSounds(const std::string& dataFolder, const std::string& relativePath, std::array<int, 7>& out)
 {
     out.fill(-1);
     std::vector<uint8_t> data;
@@ -631,8 +689,43 @@ bool loadWeaponSounds(const std::string& dataFolder, const std::string& relative
     return true;
 }
 
+int loadWeaponClass(const std::string& dataFolder, const std::string& relativePath)
+{
+    std::vector<uint8_t> data;
+    if (!readDataFile((std::filesystem::path(dataFolder) / relativePath).string(), data) || data.size() < 12 + 0x28
+        || std::memcmp(data.data(), "WEAP", 4) != 0)
+        return -1;
+    return int16_t(uint16_t(data[12 + 8] | data[12 + 9] << 8));
+}
+
+bool loadWeaponProjectile(const std::string& dataFolder, const std::string& relativePath, WeaponProjectile& out)
+{
+    out = WeaponProjectile();
+    std::vector<uint8_t> data;
+    if (!readDataFile((std::filesystem::path(dataFolder) / relativePath).string(), data) || data.size() < 12 + 0x28
+        || std::memcmp(data.data(), "WEAP", 4) != 0)
+        return false;
+    Reader file{ data.data(), data.size() };
+    const size_t size = file.u32(4);
+    const size_t at = file.u32(12 + 0x24);
+    if (!file.ok || at == 0 || at + 0x20 > size || 12 + size > data.size())
+        return false;
+    const uint8_t* d = &data[12 + at];
+    out.model = int16_t(uint16_t(d[0] | d[1] << 8));
+    for (size_t k = 0; k < 3; k++)
+        out.sounds[k] = d[8 + k] == 0xFF ? -1 : int(d[8 + k]);
+    for (int k = 0; k < 8; k++)
+        if (d[0x10 + 2 * k] == 1)
+            (k < 4 ? out.trail : out.blast).push_back(int(int8_t(d[0x11 + 2 * k])));
+    for (int k = 0; k < 8; k++)
+        if (d[0x10 + 2 * k] == 3)
+            (k < 4 ? out.trailLights : out.blastLights).push_back(int(int8_t(d[0x11 + 2 * k])));
+    return out.model > 0;
+}
+
 bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativePath, int& flashModel,
-                       std::vector<int>& systems)
+                       std::vector<int>& systems, size_t* muzzleSystems,
+                       std::vector<int>* muzzleLights, std::vector<int>* boltLights)
 {
     flashModel = -1;
     systems.clear();
@@ -641,9 +734,15 @@ bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativ
         || std::memcmp(data.data(), "WEAP", 4) != 0)
         return false;
     flashModel = int16_t(uint16_t(data[12 + 4] | data[12 + 5] << 8));
-    for (size_t k = 0; k < 8; k++)
+    for (size_t k = 0; k < 8; k++) {
+        if (k == 4 && muzzleSystems)
+            *muzzleSystems = systems.size();
         if (data[12 + 0x14 + 2 * k] == 1)
             systems.push_back(int(int8_t(data[12 + 0x15 + 2 * k])));
+        std::vector<int>* lights = k < 4 ? muzzleLights : boltLights;
+        if (data[12 + 0x14 + 2 * k] == 3 && lights)
+            lights->push_back(int(int8_t(data[12 + 0x15 + 2 * k])));
+    }
     return true;
 }
 

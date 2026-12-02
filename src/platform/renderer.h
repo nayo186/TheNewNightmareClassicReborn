@@ -35,8 +35,11 @@ void setPictures(int width, int height, const uint32_t* dark, const uint32_t* li
 void setLight(float everywhere);
 
 // The flashlight's beam, in camera space (x right, y depth, z up): where it
-// is, where it points (a unit vector) and how far it reaches (cm). Off: no beam
-void setFlashlight(bool on, const float place[3], const float aim[3], float reach);
+// is, where it points (a unit vector), how far it reaches (cm), how wide its
+// cone is (the square of the offset at its edge at a focal of 128) and its
+// colour (0..1 each; none: white). Off: no beam
+void setFlashlight(bool on, const float place[3], const float aim[3], float reach, float coneSquared = 10000.0f,
+                   const float* colour = nullptr);
 
 // A light of type 2 over the camera's scene (FUN_00419e50): where it is in
 // camera space, how far it reaches (cm) and its colour (0..1 each)
@@ -84,7 +87,15 @@ struct ModelPart {
     // (drawSkeletonModel, FUN_004891e0): 0 half, 1 added, 2 darkening, 3 a
     // quarter added; -1 not
     int blend = -1;
+    // Its copy in the camera's mirror: drawn only inside the mirror's
+    // rectangle and lit by the flashlight seen in it (setMirror)
+    bool mirrored = false;
 };
+
+// The camera's mirror (FUN_00426070, FUN_00489280): the rectangle of the
+// 640x480 picture where the mirrored parts of the model are seen (x, y,
+// width, height) and the flashlight's beam seen in the mirror (camera space)
+void setMirror(bool on, const float rect[4], const float spotPlace[3], const float spotAim[3]);
 
 // A square texture of a model: size x size colours 0xAABBGGRR; alpha 0 is a hole
 struct ModelImage {
@@ -155,6 +166,12 @@ void setModelLight(const float ambient[3]);
 // under the models and the foreground
 void setShadows(const std::vector<float>& triangles, float darkness);
 
+// The shadow volumes of the models (FUN_00423dc0, FUN_00489e00): triangles
+// in camera space (x, y, z, three points each), all facing out of their
+// volume. Where the room's mesh is inside one, the picture is darkened to
+// 0.65 (FUN_00497509), but not the models
+void setShadowVolumes(const std::vector<float>& triangles);
+
 // The black bands of the scenes (cinema): that many pixels of the 640 x 480
 // picture at its top and at its bottom (0: none)
 void setCinemaBands(float height);
@@ -197,3 +214,20 @@ bool pictureFromWindow(float windowX, float windowY, float& x, float& y);
 // Draws one frame: the picture at 4:3 in the middle, black bands at the sides,
 // then the model, the foreground and the layer over everything
 void drawFrame(int windowWidth, int windowHeight);
+
+// Waits for the screen's refresh before showing each frame (vertical sync);
+// on by default. Takes effect on the next frame
+void setVerticalSync(bool on);
+
+// At most this many frames a second (drawFrame waits for the rest of the
+// frame's time); 0: no limit
+void setFrameLimit(int framesPerSecond);
+
+// The height of the image everything is drawn into, then scaled to the
+// window (its width: the window's shape at that height); 0: the window's
+// own size
+void setRenderHeight(int height);
+
+// Smooths the edges of the 3D (models, their shadows) with that many samples
+// a pixel (multisampling: 2, 4 or 8; 0 off); takes effect on the next frame
+void setAntialiasing(int samples);

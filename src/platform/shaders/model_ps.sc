@@ -36,9 +36,9 @@ void main()
     // The camera looks along +y: a side facing it has its normal along -y
     float facing = abs(normal.y);
     vec3 toFlashlight = normalize(u_spotPlace.xyz - v_position);
-    float beam = 2.0 * flashlightAt(v_position) * max(dot(normal, toFlashlight), 0.0);
+    vec3 beam = 2.0 * flashlightColourAt(v_position) * max(dot(normal, toFlashlight), 0.0);
     vec3 dark = u_ambient.rgb + v_light;
     float everywhere = 0.35 + 0.25 * facing + 0.6 * facing;
-    vec3 light = mix(dark, vec3_splat(everywhere), u_light.w) + vec3_splat(0.9 * beam);
+    vec3 light = mix(dark, vec3_splat(everywhere), u_light.w) + 0.9 * beam;
     gl_FragColor = vec4(colour.rgb * light, u_look.y);
 }

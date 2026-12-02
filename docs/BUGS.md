@@ -272,3 +272,140 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Qué pasaba:** al disparar con el revólver (la primera arma de Carnby), el brazo subía y bajaba varias veces seguidas en vez de un solo retroceso.
 **Por qué:** la animación de disparar dura 1947 ms, pero su retroceso es una mezcla de 462 ms **sin** la marca de repetir (0x01); se repetía de todas formas, cuatro veces por disparo.
 **Arreglo:** las mezclas y los grupos con reloj propio solo se repiten con la marca 0x01; sin ella se juegan una vez y se quedan en su final.
+
+## Algunas músicas no cambiaban de ritmo (2026-12-01)
+
+**Qué pasaba:** piezas como `Act_C2` o `inv_c2` van acelerando en el original (de 90 a 120 por minuto); aquí sonaban siempre al mismo ritmo.
+**Por qué:** el evento `FF 33` (otro tempo) se saltaba sin aplicarlo.
+**Arreglo:** como `0x499C1D`, el paso del reloj de la secuencia se multiplica por tempo viejo / tempo nuevo.
+
+## Los monstruos no hacían ruido al andar (2026-12-01)
+
+**Qué pasaba:** los pasos del monstruo pálido (nivel 3) no sonaban.
+**Por qué:** solo se atendían los momentos 201 de sus animaciones; los pasos son el 200 y suenan según el suelo que pisan.
+**Arreglo:** el 200 toca el hueco de su clase en la tabla del suelo (tras los 8 del héroe, 4 por clase); y se completaron los sonidos de azar y por turnos del 201, el momento sin daño (`0x29A`) y el temblor (`999`).
+
+## El brillo de un objeto se veía aunque su interruptor estuviera apagado (2026-12-01)
+
+**Qué pasaba:** un objeto del nivel 41 brillaba desde el principio.
+**Por qué:** el brillo se mostraba solo con el objeto visible; el original pide además su marca `0x20` (función 97).
+**Arreglo:** el brillo necesita las dos cosas, como `0x468C2F`.
+
+## Las pantallas de puzle no se abrían (2026-12-02)
+
+**Qué pasaba:** al usar un teclado, una cerradura de ruedas o el telescopio, no pasaba nada: la función 104 de los scripts no estaba hecha y el nivel seguía como si se hubiera dejado.
+**Por qué:** cada pantalla de puzle (`int\MGnnn`) es un pequeño motor aparte, con su propio bloque de scripts y 72 funciones.
+**Arreglo:** se hizo ese motor como el del ejecutable (`0x473A1A`): sus scripts, botones y temporizadores, el dibujo de imágenes (con sus cuatro modos de mezcla), polígonos y textos, y los objetos 3D con su cámara y su luz. Por el camino: las funciones 59 y 60 **suman** a la posición y los ángulos (las 55 y 57 los ponen), y el modo 4 de mezcla oscurece con el contrario de la imagen; con el modo al revés la mira del telescopio salía negra por dentro.
+
+## Los espejos no reflejaban nada (2026-12-02)
+
+**Qué pasaba:** en las habitaciones con espejo (el espejo de pie del nivel 3, por ejemplo) el héroe y los monstruos no se reflejaban.
+**Por qué:** la escena de esas cámaras trae un registro de espejo (una matriz de reflejo y el rectángulo del espejo en la imagen) que no se leía; el juego dibuja cada modelo una segunda vez con esa matriz.
+**Arreglo:** como `0x426070`: cada modelo se dibuja otra vez reflejado, recortado al rectángulo del espejo (`glScissor` en el original, `setScissor` aquí) y alumbrado por la linterna reflejada.
+
+## La imagen y su texto salían uno detrás de otro (2026-12-02)
+
+**Qué pasaba:** al examinar algunas cosas (el ataúd del nivel 2), primero salía la imagen y había que pulsar para quitarla; luego salía el texto ("The casket is empty.") sobre la cámara.
+**Por qué:** la función 63 se hizo como "imagen hasta una tecla"; en el original pone la imagen y el script sigue: el mensaje siguiente sale encima y al cerrarlo se va la imagen. Además la función 8 se cerraba con cualquier tecla tras 300 ms, y el original usa los botones que da el script (y solo después de soltarlos) y su tiempo exacto.
+**Arreglo:** la 63 deja la imagen detrás del mensaje y la quita con él; la 8 espera su tiempo y sus botones como `0x4A456B`.
+
+## La luz de la linterna sobre el fondo no era la del juego (2026-12-02)
+
+**Qué pasaba:** la linterna se calculaba en cada píxel de la malla, se difuminaba y mezclaba la imagen oscura con la iluminada tomando la más clara, con un tono cálido añadido donde la iluminada apenas era más clara.
+**Por qué:** se hizo antes de saber cómo dibuja el juego: en el original la luz se calcula en los puntos de la malla, las luces se suman, y la imagen iluminada (que es solo lo que añade la luz) se multiplica por esa luz y se suma a la oscura.
+**Arreglo:** la luz por puntos en el shader de vértices (`beam_vs`), sumada y recortada a 1; el color, oscura + iluminada × luz; fuera el difuminado (`blur_vs`, `blur_ps`) y el tono cálido.
+
+## La sombra de los personajes era aplastada y solo en el suelo (2026-12-02)
+
+**Qué pasaba:** la sombra era el modelo entero aplastado en el suelo bajo los pies; no caía sobre paredes ni escalones.
+**Por qué:** era una solución propia hasta estudiar la del juego. El juego usa un volumen de sombra (plantilla) hecho con una malla de sombra sencilla que trae cada modelo.
+**Arreglo:** se lee la malla de sombra (`+0x38` del modelo) y se arma el volumen como `0x423DC0`; el renderer lo cuenta en la plantilla contra la malla de la escena y oscurece a 0,65, sin tocar los modelos. La sombra aplastada queda para las cámaras con espejo, como en el juego.
+
+## Las voces salían de `xa\` y no de `Dialog\` (2026-12-02)
+
+**Qué pasaba:** las voces de las radios y escenas se leían de los archivos de consola de `xa\` (ADX), que no cambian con el idioma.
+**Por qué:** el juego de PC no los usa: una tabla del ejecutable lleva cada archivo y entrada de `Xa.txt` a un `.wav` de `Dialog\` (los que cambian con el idioma de la instalación).
+**Arreglo:** la tabla se lee del `alone4.exe` del jugador (buscada por su primer nombre) y se toca `Dialog\<nombre>.wav`; `xa\` queda solo si falta.
+
+## Los objetos del nivel, las manos y las armas no tenían sombra (2026-12-02)
+
+**Qué pasaba:** solo el héroe y los actores proyectaban sombra.
+**Por qué:** el juego recorre todos los modelos de la escena (`0x426830`): cada uno con malla de sombra la proyecta. Los objetos con modelo (lista `0x3BC`), las manos (`lefthand\`) y las armas (`weapon\`) la traen.
+**Arreglo:** sus mallas de sombra se colocan con sus huesos (las manos y armas, con los suyos en reposo pegados a la muñeca) y entran en el volumen.
+
+## Las armas no apuntaban ni disparaban como en el juego (2026-12-02)
+
+**Qué pasaba:** el blanco era el actor más cercano dentro de un cono de ±30° y 20 m, aunque hubiera una pared en medio; disparar andando ponía la animación de andar apuntando; la pistola de plasma y el arma de rayos daban un solo tiro por pulsación.
+**Por qué:** el cono y el alcance eran nuestros, provisionales; la acción de disparar andando (8, y 11 hacia atrás) estaba confundida con la de andar apuntando (7 y 10); y las armas que disparan seguido no estaban hechas.
+**Arreglo:** el blanco como `0x438920` (por delante, a la vista con una esfera por el mapa, los 3 más cercanos); las acciones 8 y 11, y el estado dura lo que el brazo que dispara (su grupo con peso); el plasma y los rayos disparan mientras se mantiene el botón, gastan balas con su reloj y hacen daño como el juego.
+
+## Los cohetes, las granadas y el fotopulsador daban al momento (2026-12-02)
+
+**Qué pasaba:** estas armas herían al blanco en el acto, como un revólver.
+**Por qué:** los proyectiles no estaban hechos.
+**Arreglo:** como el juego: el arma lanza un proyectil con su modelo y su humo que vuela recto, choca con paredes y monstruos y explota hiriendo a todos los de alrededor (la granada se queda en el suelo si da en una pared y explota luego); el fotopulsador se carga mientras se mantiene y lanza su pulso al soltarlo.
+
+## Al disparar no se iluminaba nada (2026-12-02)
+
+**Qué pasaba:** el fogonazo se veía, pero ni el héroe ni el fondo recibían la luz del disparo.
+**Por qué:** las parejas de tipo 3 del `WEAP` (y de los efectos de los monstruos) no se leían: son animaciones de la luz del arma.
+**Arreglo:** se leen las animaciones de propiedades del banco del arma y, al disparar, la luz del arma toma su color y alcance de ellas, como el juego (`0x46A0E2`).
+
+## Compilar desde cero fallaba por un shader borrado (2026-12-02)
+
+**Qué pasaba:** al armar el paquete en una carpeta de compilación nueva, faltaba `dx11/blur_vs.sc.bin.h`.
+**Por qué:** el shader `blur` se quitó (la linterna ya no se desenfoca), pero `embeddedShaders.cpp` lo seguía incluyendo; en la carpeta de siempre quedaba el archivo viejo y no se notaba.
+**Arreglo:** quitado de `embeddedShaders.cpp`. Compilar el paquete en su propia carpeta (`build\release`) lo descubre.
+
+## El launcher no abría el juego (2026-12-02)
+
+**Qué pasaba:** al pulsar Jugar salía "No se pudo abrir NewNightmare.exe".
+**Por qué:** `SDL_CreateProcess` da al programa nuevo la entrada y salida del que lo abre; el launcher es de ventana, sin consola, y esas no existen (`DuplicateHandle` falla).
+**Arreglo:** el juego se abre con `SDL_CreateProcessWithProperties` y su entrada y salida a nada (`SDL_PROCESS_STDIO_NULL`).
+
+## La comprobación del launcher se veía cada vez (2026-12-02)
+
+**Qué pasaba:** al abrir el launcher salía cada vez la barra de comprobación.
+**Arreglo:** la barra solo sale si hay que leer archivos que no se conocían (los ya leídos se toman de `UserDataileCheck.cfg` por tamaño y fecha, sin la barra); y si se cierra a medias, lo leído se guarda igual.
+
+## Esc no cerraba la pausa (2026-12-02)
+
+**Qué pasaba:** en la primera pantalla de la pausa, Esc solo sonaba; para volver al juego había que elegir Resume Game.
+**Por qué:** así lo hace el juego (`0x45B4ED`: en la pantalla principal, Esc da el sonido 2).
+**Arreglo (propio):** Esc retrocede un paso en las subpantallas y, en la primera, vuelve al juego como Resume Game.
+
+## Cambiar el tamaño sacaba de la pantalla completa (2026-12-02)
+
+**Qué pasaba:** en pantalla completa, elegir otro tamaño volvía a modo ventana; y no había tamaños de 1080 ni 4K.
+**Por qué:** el tamaño era solo el de la ventana.
+**Arreglo:** una sola opción, Resolution, que cada modo recuerda: en ventana elige el tamaño de la ventana (4:3, sin bandas; ya no se estira con el ratón) y en pantalla completa la altura a la que se dibuja todo (480, 720, 1080, 1440 o 2160, 4K) antes de escalarlo a la pantalla.
+
+## Durante las escenas se podía abrir el inventario y usar (2026-12-02)
+
+**Qué pasaba:** en las secuencias automáticas (la radio, el héroe llevado por el juego) se podía abrir el inventario, hacer la acción de usar o encender la linterna.
+**Por qué:** las teclas del juego no miraban si había una escena; el juego sí (`0x438920`).
+**Arreglo:** como el juego: con una escena en marcha o el héroe llevado, no se abren el inventario, ni la acción, ni la linterna; usar solo sigue con los textos.
+
+## Los objetos cogidos volvían al cargar o al volver al nivel (2026-12-02)
+
+**Qué pasaba:** se cogía una llave, se guardaba y al cargar la llave estaba otra vez en el suelo; cogida de nuevo, había dos.
+**Por qué:** el juego recuerda si se ven las cosas con la marca 0x01 (en el estado de la partida, `+0xB0C`, en el sitio que dice su `+0x1E`) al salir del nivel y al guardar, y lo lee al entrar y al cargar. Eso no estaba hecho.
+**Arreglo:** igual que el juego, y la partida guarda esa memoria (línea `objects`). Las partidas guardadas antes no la tienen: hay que guardar otra vez.
+
+## El talismán recuperaba su uso al cargar (2026-12-02)
+
+**Qué pasaba:** con 5 usos se guardaba y quedaban 4, pero al cargar esa partida volvía a tener 5.
+**Por qué:** el uso se quitaba al cerrar la página de guardar, después de escribir la partida.
+**Arreglo:** el uso se quita antes de escribirla (se devuelve si no se pudo guardar), como ya hacía el guardado rápido.
+
+## El título de la ventana mostraba nivel, cámara y animación (2026-12-02)
+
+**Qué pasaba:** al jugar, la barra de la ventana decía "level 31, camera 4 ... animation 250 ...".
+**Por qué:** era la información del modo de desarrollo, que salía siempre.
+**Arreglo:** solo sale al arrancar con `--level` (para probar); jugando desde el título, la ventana dice solo el nombre del juego.
+
+## La primera escena de la radio se quedaba trabada (2026-12-02)
+
+**Qué pasaba:** en el bosque (nivel 30), Carnby se quedaba parado con las bandas de cine y nunca sacaba la radio para hablar con Aline.
+**Por qué:** al añadir el choque del héroe con los monstruos se metieron líneas tras un `else if` sin llaves; el movimiento normal se ejecutaba todos los fotogramas y pisaba la animación que pide la escena (sacar la radio, la 401), que así nunca terminaba.
+**Arreglo:** las llaves que faltaban. Se encontró con un registro temporal de lo que espera cada orden de la escena.

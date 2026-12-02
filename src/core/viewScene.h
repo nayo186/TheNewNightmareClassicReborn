@@ -45,6 +45,19 @@ struct ViewScene {
         float height = 0;
     };
     Light lights[2];
+    // A mirror of the camera ("LightMesh" +0xA0; FUN_0041bd50, 15 cameras):
+    // the game draws every model again turned over by its matrix (world to
+    // world, points as rows: p x matrix; FUN_00426070), and only inside a
+    // rectangle of the picture (glScissor, FUN_00489280). Its two points
+    // (+0xC, +0x18) are the mirror's edge, which limits the flashlight's light
+    // in it (FUN_0041a2c0)
+    struct Mirror {
+        bool on = false;
+        float matrix[16] = {};
+        float edge[2][3] = {};
+        float rect[4] = {};  // x, y, width, height in pixels of the 640x480 picture (+0x24..+0x30)
+    };
+    Mirror mirror;
     std::vector<ScenePolygon> polygons;
     std::vector<uint32_t> indices;
     std::vector<ScenePoint> points;
@@ -57,6 +70,10 @@ bool loadViewScene(const std::string& dataFolder, int level, int camera, ViewSce
 // A point of camera space in the world, and back
 void cameraToWorld(const ViewScene& scene, const float point[3], float out[3]);
 void worldToCamera(const ViewScene& scene, const float point[3], float out[3]);
+
+// A point of the world, and a direction, seen in the camera's mirror
+void mirrorPoint(const ViewScene& scene, const float point[3], float out[3]);
+void mirrorDirection(const ViewScene& scene, const float direction[3], float out[3]);
 
 // A direction of the world in camera space (turned, not moved)
 void worldDirectionToCamera(const ViewScene& scene, const float direction[3], float out[3]);

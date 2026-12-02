@@ -169,6 +169,7 @@ bool loadMenuFile(const std::string& dataFolder, const std::string& relativePath
     if (12 + size > d.size())
         return false;
     readFontsAndTexts(d, 12, size, out);
+    out.block.assign(d.begin() + 12, d.begin() + std::ptrdiff_t(12 + size));
     applyProviderTexts(dataFolder, out);
     // The pictures: the DR2D chunk after the DRAM one (a G3DB may come between)
     const char tag[] = "DR2D";

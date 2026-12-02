@@ -29,6 +29,11 @@ struct GameState {
     uint8_t levels[256] = {};      // per level (+0x274): low 4 bits a value, 0x10 lit, 0x20 can be lit
     uint8_t story[16] = {};        // bits of what has happened (+0x1080; functions 179, 180)
     uint8_t done[16] = {};         // bits: numbers the ranked list takes no more (+0x103C)
+    // What the level's things with a model kept when their level was left or
+    // the game saved (+0xB0C; FUN_00468a66, FUN_004689de): for the things
+    // with flag 0x01, at their number (+0x1E): 0x01 kept, 0x02 seen, 0x04
+    // their glint seen
+    uint8_t objects[256] = {};
     int32_t pair[2] = {};          // +0x1074, +0x1078 (functions 161, 162)
     int life = 100;                // the hero's life points (+0xC; 100 at most, FUN_00435338)
     // A list of up to 16 numbers ranked by a value (+0x104C; functions 9, 10, 27)
@@ -232,12 +237,16 @@ public:
     void answer(int chosen);
 
     // A full-screen picture (functions 8, 63: "\doc\101_51_A", a VRM of
-    // the data): the game stops while it shows, for some milliseconds (-1:
-    // until a key; the viewer counts them) and the script goes on once it
-    // is closed
+    // the data): the game stops while it shows. Function 8's: for some
+    // milliseconds (-1: always) or until one of its buttons (the game's pad
+    // bits) is pressed after being let go, and the script goes on once it is
+    // closed; function 63's (held): the script goes on at once and it stays
+    // behind the next message, until that one is closed
     struct Document {
         std::string name;
         int milliseconds = -1;
+        uint32_t buttons = 0;
+        bool held = false;
     };
     const Document* document() const { return showingDocument_ && !documentClosed_ ? &document_ : nullptr; }
     // A video (function 42: its number in MOVIES.TXT): the script waits until
@@ -245,8 +254,26 @@ public:
     int movie() const { return showingMovie_ && !movieClosed_ ? movie_ : -1; }
     void closeMovie() { movieClosed_ = true; }
     bool viewMovie(int number);  // true once over
-    void closeDocument() { documentClosed_ = true; }
-    bool viewDocument(const std::string& name, int milliseconds);  // true once closed
+    void closeDocument();
+
+    // A puzzle screen (functions 104, 113: "\int\Mg106_01", FUN_00473a1a):
+    // the game stops while it shows; it is opened with a value (and 113 a
+    // second) and gives back a result (and a second, function 125 reads it)
+    struct Puzzle {
+        std::string name;
+        int32_t value = 0, secondValue = 0;
+    };
+    const Puzzle* puzzle() const { return showingPuzzle_ && !puzzleClosed_ ? &puzzle_ : nullptr; }
+    void closePuzzle(int32_t result, int32_t secondResult);
+    // True once closed, with its results
+    bool viewPuzzle(const std::string& name, int32_t value, int32_t secondValue, int32_t& result,
+                    int32_t& secondResult);
+    // The second result of the last screen (DAT_00508278: 0 after one opened
+    // by 104)
+    int32_t lastPuzzleSecond() const { return lastPuzzleSecond_; }
+    void setLastPuzzleSecond(int32_t value) { lastPuzzleSecond_ = value; }
+    bool viewDocument(const std::string& name, int milliseconds, uint32_t buttons);  // true once closed
+    void holdDocument(const std::string& name);
 
     // A message on the screen (functions 107, 109, 154): the script goes on at
     // once; it stays until closed
@@ -335,6 +362,9 @@ private:
     bool showingMessage_ = false;
     Document document_;
     bool showingDocument_ = false, documentClosed_ = false;
+    Puzzle puzzle_;
+    bool showingPuzzle_ = false, puzzleClosed_ = false;
+    int32_t puzzleResult_ = 0, puzzleSecond_ = 0, lastPuzzleSecond_ = 0;
     int movie_ = -1;
     bool showingMovie_ = false, movieClosed_ = false;
 };

@@ -60,7 +60,7 @@ bool openWindow(const std::string& title, int width, int height)
 {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
         return false;
-    s_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    s_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_HIGH_PIXEL_DENSITY);
     return s_window != nullptr;
 }
 
@@ -85,12 +85,21 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
 #endif
         if (event.type != SDL_EVENT_KEY_DOWN)
             continue;
+        const bool enter = event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER;
+        if (enter && (event.key.mod & SDL_KMOD_ALT)) {
+            // Alt+Enter: fullscreen or a window, not the game's Enter
+            if (!event.key.repeat)
+                keys.push_back(KeyPress::ToggleFullscreen);
+            continue;
+        }
         if (!event.key.repeat) {
             const int code = directInputCode(event.key.scancode);
             if (code >= 0)
                 codes.push_back(code);
-            if (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER)
+            if (enter)
                 keys.push_back(KeyPress::Confirm);
+            if (event.key.key == SDLK_F11)
+                keys.push_back(KeyPress::ToggleFullscreen);
         }
         switch (event.key.key) {
 #if NEWNIGHTMARE_DEV_TOOLS
@@ -186,4 +195,39 @@ std::string lastWindowError()
 void showErrorMessage(const std::string& title, const std::string& message)
 {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), message.c_str(), s_window);
+}
+
+void setFullscreen(bool on)
+{
+    // No mode given: SDL's fullscreen at the desktop's size, without changing
+    // the screen's resolution
+    SDL_SetWindowFullscreenMode(s_window, nullptr);
+    SDL_SetWindowFullscreen(s_window, on);
+    SDL_SyncWindow(s_window);
+}
+
+bool isFullscreen()
+{
+    return (SDL_GetWindowFlags(s_window) & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+void resizeWindow(int width, int height)
+{
+    if (isFullscreen())
+        return;
+    SDL_RestoreWindow(s_window);  // not maximized
+    SDL_SetWindowSize(s_window, width, height);
+    SDL_SetWindowPosition(s_window, SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForWindow(s_window)),
+                          SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForWindow(s_window)));
+    SDL_SyncWindow(s_window);
+}
+
+bool usableScreenSize(int& width, int& height)
+{
+    SDL_Rect bounds;
+    if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(s_window), &bounds))
+        return false;
+    width = bounds.w;
+    height = bounds.h;
+    return true;
 }

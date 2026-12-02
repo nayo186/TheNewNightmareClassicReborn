@@ -5,14 +5,18 @@
 uniform vec4 u_light;
 // The flashlight in camera space: xyz where it is, w 1 if it is on
 uniform vec4 u_spotPlace;
-// xyz where it points (a unit vector), w how far it reaches (625 cm)
+// xyz where it points (a unit vector), w how far it reaches (625 cm; 1875
+// with the blue lens)
 uniform vec4 u_spotAim;
+// rgb its colour (the HAND's +8: white, blue with the blue lens), w how wide
+// its cone is (10000; 1250 with the metal cover)
+uniform vec4 u_spotColour;
 
-// How much the flashlight lights a point of camera space (0..1), as the game:
-// only ahead of it (25 cm on), inside its cone (offset of 100 at its focal
-// of 128, so about 38 degrees) and weaker to the edge and farther away:
-// 2 x (1 - offset^2 / 100^2 - depth / reach)
-float flashlightAt(vec3 at)
+// How strongly the flashlight lights a point of camera space, as the game
+// (0 up to 2): only ahead of it (25 cm on), inside its cone (offset of 100 at
+// its focal of 128, so about 38 degrees) and weaker to the edge and farther
+// away: 2 x (1 - offset^2 / 100^2 - depth / reach)
+float flashlightStrength(vec3 at)
 {
     if (u_spotPlace.w < 0.5)
         return 0.0;
@@ -21,42 +25,29 @@ float flashlightAt(vec3 at)
     if (depth <= 25.0 || depth >= u_spotAim.w)
         return 0.0;
     float offset = length(away - depth * u_spotAim.xyz) * 128.0 / depth;
-    return clamp(2.0 * (1.0 - offset * offset / 10000.0 - depth / u_spotAim.w), 0.0, 1.0);
+    return max(2.0 * (1.0 - offset * offset / u_spotColour.w - depth / u_spotAim.w), 0.0);
 }
 
-// The light at a point of camera space: the flashlight's or the light
-// everywhere, the stronger
-float lightAt(vec3 at)
+// The same, up to 1
+float flashlightAt(vec3 at)
 {
-    return max(u_light.w, flashlightAt(at));
+    return min(flashlightStrength(at), 1.0);
 }
 
-// Colour of a point of the picture with the light everywhere and the
-// flashlight's beam (0..1): the brighter of
-// the dark and the lit picture, so that light never darkens (in some scenes,
-// like level 144, the dark picture has moonlight that the lit one lacks).
-// Ours: where the lit picture is hardly brighter than the dark one (the
-// ground of some cameras), the dark one made warmer and brighter, so that the
-// beam is always seen
-vec4 litColour(vec4 dark, vec4 lit, float everywhere, float beam)
+// The same in its colour
+vec3 flashlightColourAt(vec3 at)
 {
-    vec4 colour = mix(dark, max(dark, lit), max(everywhere, beam));
-    vec4 warm = vec4(dark.rgb * vec3(1.55, 1.45, 1.25) + vec3(0.02, 0.018, 0.01), dark.a);
-    return max(colour, mix(dark, warm, beam));
+    return u_spotColour.rgb * flashlightAt(at);
 }
 
-// The same with a coloured light (the image of the beam: white for the
-// flashlight, their colour for the lights of type 2): each part of the colour
-// shows the lit picture as much as the light has of it
-vec4 litColour(vec4 dark, vec4 lit, float everywhere, vec3 beam)
+// Colour of a point of the picture (0..1) with the image of the light (its
+// colour at that point) and the light everywhere, as the game draws it
+// (FUN_00489990, FUN_00489c50): the lit picture times the light, added to
+// the dark one (the lit picture is the light's share: in some scenes, like
+// level 144, the dark one has moonlight that it lacks). The light
+// everywhere (menus, pictures, the viewer's F3) shows the lit one as it is
+vec4 litColour(vec4 dark, vec4 lit, float everywhere, vec3 light)
 {
-    float strongest = max(beam.r, max(beam.g, beam.b));
-    vec4 colour = litColour(dark, lit, everywhere, strongest);
-    // Each part's share of the light used above (the stronger of the light
-    // everywhere and the beam): 1 for white, never more (a weak beam's edge
-    // under the lightning would be brightened past the lit picture)
-    float used = max(everywhere, strongest);
-    vec3 part = max(vec3_splat(everywhere), beam);
-    colour.rgb = mix(dark.rgb, colour.rgb, used > 0.0 ? clamp(part / used, 0.0, 1.0) : vec3_splat(1.0));
-    return colour;
+    vec4 colour = vec4(min(dark.rgb + lit.rgb * light, vec3_splat(1.0)), dark.a);
+    return mix(colour, lit, everywhere);
 }

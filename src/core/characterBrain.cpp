@@ -27,9 +27,9 @@ int stateAction(CharacterState state)
     case CharacterState::Aim: return 4;
     case CharacterState::Shoot: return 5;
     case CharacterState::Reload: return 15;
-    case CharacterState::ShootWalking:
+    case CharacterState::ShootWalking: return 8;   // state 2 (FUN_00436236)
     case CharacterState::WalkAiming: return 7;
-    case CharacterState::ShootWalkingBack:
+    case CharacterState::ShootWalkingBack: return 11;  // state 5
     case CharacterState::WalkBackAiming: return 10;
     case CharacterState::HalfTurnAiming: return 13;
     default: return 0;
@@ -50,12 +50,30 @@ int actionAnimation(const SkeletonModel& model, const std::vector<std::array<int
     return animation;
 }
 
-// The next state from the buttons (FUN_00436236): armed, a weapon is held
-CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock clock, bool armed, bool blending)
+// The next state from the buttons (FUN_00436236): armed, a weapon is held;
+// firing, a weapon that fires on and on is firing (the trigger held with
+// bullets: +0x328 at 5)
+CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock clock, bool armed, bool blending,
+                         bool steady, bool firing)
 {
     const bool forward = buttons & kButtonForward, back = buttons & kButtonBack, run = buttons & kButtonRun;
     const bool turn = buttons & (kButtonTurnLeft | kButtonTurnRight);
     const bool aim = (buttons & kButtonAim) && armed, action = buttons & kButtonAction;
+    // Weapons that fire on and on (states 10, 2 and 5 with DAT_00505c04):
+    // shooting stays while firing, walking ahead or back changes between
+    // them; let go, back to aiming (or walking aiming)
+    if (steady && (state == CharacterState::Shoot || state == CharacterState::ShootWalking
+                   || state == CharacterState::ShootWalkingBack)) {
+        if (!firing || !aim)
+            return state == CharacterState::ShootWalking ? CharacterState::WalkAiming
+                 : state == CharacterState::ShootWalkingBack ? CharacterState::WalkBackAiming
+                 : CharacterState::Aim;
+        if (forward)
+            return CharacterState::ShootWalking;
+        if (back)
+            return CharacterState::ShootWalkingBack;
+        return CharacterState::Shoot;
+    }
     switch (state) {
     case CharacterState::Idle:
         if (aim)
@@ -99,14 +117,20 @@ CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock 
             return CharacterState::WalkBackAiming;
         return action ? CharacterState::Shoot : state;
     case CharacterState::Shoot:
-        // The shot plays to its end, then back to aiming (weapons that fire
-        // on and on, 2, 6 and 8, are not done)
+        // The shot plays to its end, then back to aiming (state 10)
         return clock == AnimationClock::Running ? state : CharacterState::Aim;
     case CharacterState::Reload:
         // Its animation (base 15) plays to its end, then back to aiming
         // (FUN_00436236, state 0xB)
         return clock == AnimationClock::Running ? state : CharacterState::Aim;
     case CharacterState::ShootWalking:
+        // The shot walking plays to its end, then walking aiming (state 2
+        // goes to 3); held, it shoots again from there
+        if (clock == AnimationClock::Running && forward && aim)
+            return state;
+        if (!forward)
+            return aim ? CharacterState::Aim : CharacterState::Idle;
+        return aim ? CharacterState::WalkAiming : CharacterState::Walk;
     case CharacterState::WalkAiming:
         if (!forward)
             return aim ? CharacterState::Aim : CharacterState::Idle;
@@ -114,6 +138,11 @@ CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock 
             return CharacterState::Walk;
         return action ? CharacterState::ShootWalking : state;
     case CharacterState::ShootWalkingBack:
+        if (clock == AnimationClock::Running && back && aim)
+            return state;
+        if (!back)
+            return aim ? CharacterState::Aim : CharacterState::Idle;
+        return aim ? CharacterState::WalkBackAiming : CharacterState::WalkBack;
     case CharacterState::WalkBackAiming:
         if (!back)
             return aim ? CharacterState::Aim : CharacterState::Idle;
@@ -350,8 +379,12 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
     }
     if (c.animation < 0 && !c.blending)
         clock = AnimationClock::Ended;  // nothing to wait for
+    // The arm's shot over the legs walking: its weight (slot 4) is 1 while
+    // shooting walking (FUN_00418239 in states 2 and 5), on its own clock
+    const bool shotWalking = c.state == CharacterState::ShootWalking || c.state == CharacterState::ShootWalkingBack;
+    c.mixWeights[4] = shotWalking ? 1.0f : 0.0f;
     if (!c.blending && c.animation >= 0)
-        sampleBonePose(model, size_t(c.animation), c.time, c.mixWeights, c.pose);
+        sampleBonePose(model, size_t(c.animation), c.time, c.mixWeights, c.pose, shotWalking ? c.shotTime : 0.0f);
 
     // How far the animation moves the character (FUN_004285a0): straight
     // ahead at its speed, or as its root bone goes since the frame before;
@@ -384,7 +417,18 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
     if (collision) {
         // Through the walls of the map, then onto its floor (FUN_00434d31)
         const float from[3] = { c.x, c.y, c.z + kCharacterCentreHeight };
-        const float to[3] = { c.x + dx, c.y + dy, from[2] };
+        float to[3] = { c.x + dx, c.y + dy, from[2] };
+        // First the others (FUN_004029ee with its flag 2): where their
+        // spheres overlap, it goes back by the overlap, away from them
+        for (const std::array<float, 3>& o : c.others) {
+            constexpr float kApart = 2 * kCharacterRadius;
+            const float ox = to[0] - o[0], oy = to[1] - o[1];
+            const float d = std::sqrt(ox * ox + oy * oy);
+            if (d >= kApart || std::fabs(c.z - o[2]) > 100 || d < 0.01f)
+                continue;
+            to[0] = o[0] + ox * kApart / d;
+            to[1] = o[1] + oy * kApart / d;
+        }
         float end[3];
         moveSphere(*collision, from, to, kCharacterRadius, end);
         c.x = end[0];
@@ -427,7 +471,18 @@ void moveCharacter(CharacterMover& c, const SkeletonModel& model, const std::vec
             c.sinceDeath += milliseconds;
     }
     c.reloaded = c.state == CharacterState::Reload && clock != AnimationClock::Running;
-    c.nextState = nextState(c.state, buttons, clock, c.armed, c.blending);
+    // Shooting walking lasts as long as the arm's shot over the legs (state
+    // 2: until its weighted group is over, then 3)
+    AnimationClock stateClock = clock;
+    c.shotTime = c.state != before ? 0 : c.shotTime + milliseconds;
+    if ((c.state == CharacterState::ShootWalking || c.state == CharacterState::ShootWalkingBack) && c.animation >= 0
+        && size_t(c.animation) < model.animations.size()) {
+        const std::vector<AnimationGroup>& groups = model.animations[size_t(c.animation)].fixedPoses;
+        if (!groups.empty() && groups[0].length > 0)
+            stateClock = c.shotTime >= float(groups[0].length) ? AnimationClock::Ended : AnimationClock::Running;
+    }
+    const bool firing = c.steadyFire && (buttons & kButtonAction) && !c.clipEmpty;
+    c.nextState = nextState(c.state, buttons, stateClock, c.armed, c.blending, c.steadyFire, firing);
     // A shot with an empty clip and bullets in the box: reloading instead
     // (FUN_00435f50)
     const bool shooting = c.nextState == CharacterState::Shoot || c.nextState == CharacterState::ShootWalking

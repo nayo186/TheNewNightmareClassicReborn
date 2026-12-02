@@ -143,6 +143,18 @@ bool loadViewScene(const std::string& dataFolder, int level, int camera, ViewSce
         out.lights[k].height = readFloat(l + 16);
     }
     out.focal = (kViewWidth / 2) / std::tan(out.fov / 2);
+    out.mirror = ViewScene::Mirror();
+    if (const uint32_t mirror = readU32(s + 0xA0); mirror != 0 && mirror + 0x74 <= size) {
+        const uint8_t* m = block + mirror;
+        out.mirror.on = true;
+        for (int i = 0; i < 16; i++)
+            out.mirror.matrix[i] = readFloat(m + 0x34 + 4 * i);
+        for (int e = 0; e < 2; e++)
+            for (int i = 0; i < 3; i++)
+                out.mirror.edge[e][i] = readFloat(m + 0xC + 12 * e + 4 * i);
+        for (int i = 0; i < 4; i++)
+            out.mirror.rect[i] = readFloat(m + 0x24 + 4 * i);
+    }
 
     const uint32_t polygonCount = readU32(s + kSceneCounts);
     const uint32_t indexCount = readU32(s + kSceneCounts + 4);
@@ -206,6 +218,22 @@ void worldDirectionToCamera(const ViewScene& scene, const float direction[3], fl
     for (int i = 0; i < 3; i++)
         out[i] = scene.toWorld[0][i] * direction[0] + scene.toWorld[1][i] * direction[1]
                  + scene.toWorld[2][i] * direction[2];
+}
+
+void mirrorPoint(const ViewScene& scene, const float point[3], float out[3])
+{
+    const float* m = scene.mirror.matrix;
+    const float p[3] = { point[0], point[1], point[2] };
+    for (int i = 0; i < 3; i++)
+        out[i] = p[0] * m[i] + p[1] * m[4 + i] + p[2] * m[8 + i] + m[12 + i];
+}
+
+void mirrorDirection(const ViewScene& scene, const float direction[3], float out[3])
+{
+    const float* m = scene.mirror.matrix;
+    const float d[3] = { direction[0], direction[1], direction[2] };
+    for (int i = 0; i < 3; i++)
+        out[i] = d[0] * m[i] + d[1] * m[4 + i] + d[2] * m[8 + i];
 }
 
 void projectToPicture(const ViewScene& scene, const float point[3], float& x, float& y)

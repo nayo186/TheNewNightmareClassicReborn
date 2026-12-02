@@ -47,6 +47,7 @@ struct MenuFile {
     std::vector<MenuFont> fonts;
     std::vector<std::string> texts;
     std::vector<std::string> tables;  // texts of lists of numbers (+0x58 of the DRAM)
+    std::vector<uint8_t> block;  // the DRAM block itself (the puzzle screens run its scripts)
 };
 
 // Reads a menu file (relative to the data folder: "menu\\menu2"). False if

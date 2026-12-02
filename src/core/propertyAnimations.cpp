@@ -99,20 +99,11 @@ int rateSum(const std::vector<PropertyKey>& keys, int time, int milliseconds, bo
 
 } // namespace
 
-bool loadPropertyAnimations(const std::string& dataFolder, int level, const std::string& fileName,
-                            std::vector<PropertyAnimation>& out)
+namespace {
+
+// The animations of a G3DB bank's block (its +0x1C how many, +0x20 where)
+bool readAnimations(const std::vector<uint8_t>& d, size_t block, std::vector<PropertyAnimation>& out)
 {
-    out.clear();
-    const std::filesystem::path path = std::filesystem::path(dataFolder) / "levels" / std::to_string(level) / fileName;
-    std::vector<uint8_t> d;
-    if (!readDataFile(path.string(), d) || d.size() < 12 || std::memcmp(d.data(), "DRAM", 4) != 0)
-        return false;
-    // DRAM: size, number of pointers, block, pointers; then the G3DB chunk:
-    // its slot, size and number of pointers, then its block
-    const size_t chunk = 12 + size_t(read32(d, 4)) + 4 * size_t(read32(d, 8));
-    if (chunk + 16 > d.size() || std::memcmp(&d[chunk], "G3DB", 4) != 0)
-        return false;
-    const size_t block = chunk + 16;
     const uint32_t count = read32(d, block + 0x1C), table = read32(d, block + 0x20);
     for (uint32_t k = 0; k < count && k < 256; k++) {
         const size_t r = block + table + 0x14 * size_t(k);
@@ -132,6 +123,43 @@ bool loadPropertyAnimations(const std::string& dataFolder, int level, const std:
         out.push_back(std::move(animation));
     }
     return true;
+}
+
+}  // namespace
+
+bool loadPropertyAnimationsOf(const std::string& dataFolder, const std::string& relativePath,
+                              std::vector<PropertyAnimation>& out)
+{
+    out.clear();
+    std::vector<uint8_t> d;
+    if (!readDataFile((std::filesystem::path(dataFolder) / relativePath).string(), d))
+        return false;
+    size_t at = 0;
+    while (at + 16 <= d.size()) {
+        if (std::memcmp(&d[at], "G3DB", 4) == 0)
+            return readAnimations(d, at + 16, out);
+        if (std::memcmp(&d[at], "DRAM", 4) != 0 && std::memcmp(&d[at], "WEAP", 4) != 0
+            && std::memcmp(&d[at], "HAND", 4) != 0)
+            return false;
+        at += 12 + size_t(read32(d, at + 4)) + 4 * size_t(read32(d, at + 8));
+    }
+    return false;
+}
+
+bool loadPropertyAnimations(const std::string& dataFolder, int level, const std::string& fileName,
+                            std::vector<PropertyAnimation>& out)
+{
+    out.clear();
+    const std::filesystem::path path = std::filesystem::path(dataFolder) / "levels" / std::to_string(level) / fileName;
+    std::vector<uint8_t> d;
+    if (!readDataFile(path.string(), d) || d.size() < 12 || std::memcmp(d.data(), "DRAM", 4) != 0)
+        return false;
+    // DRAM: size, number of pointers, block, pointers; then the G3DB chunk:
+    // its slot, size and number of pointers, then its block
+    const size_t chunk = 12 + size_t(read32(d, 4)) + 4 * size_t(read32(d, 8));
+    if (chunk + 16 > d.size() || std::memcmp(&d[chunk], "G3DB", 4) != 0)
+        return false;
+    return readAnimations(d, chunk + 16, out);
 }
 
 void PropertyPlayer::start(const PropertyAnimation* animation)

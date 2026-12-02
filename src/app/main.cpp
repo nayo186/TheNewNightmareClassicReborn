@@ -54,6 +54,7 @@
 #include "flashlight.h"
 #include "titleMenu.h"
 #include "inventoryScreen.h"
+#include "puzzleView.h"
 #include "bookReader.h"
 #include "itemFile.h"
 #include "saveGame.h"
@@ -183,13 +184,28 @@ struct HeldPart {
     std::string name;
     SkeletonModel model;
     std::vector<std::array<int16_t, 10>> actions;
-    std::array<int, 5> soundSlots{ -1, -1, -1, -1, -1 };  // weapons: slots of its bank (loadWeaponSounds)
+    std::array<int, 7> soundSlots{ -1, -1, -1, -1, -1, -1, -1 };  // weapons: slots of its bank (loadWeaponSounds)
+    // How many of systems are of its pairs 0 to 3 (let out at the muzzle); the
+    // rest, of its pairs 4 to 7, the lightning lets out where its bolts land
+    size_t muzzleSystems = 0;
     HandLight light;  // left hands: its flashlight's flare (HAND chunk)
     // Weapons: the flash at the muzzle shown as it fires, and its smoke
     // (loadWeaponEffects)
     SkeletonModel flash;
     bool hasFlash = false;
     std::vector<ParticleSystem> systems;
+    int weaponClass = -1;  // loadWeaponClass
+    // What it throws (loadWeaponProjectile): its model and its systems (the
+    // ones as it flies, then the ones as it blows up)
+    bool hasProjectile = false;
+    SkeletonModel projectile;
+    WeaponProjectile projectileInfo;
+    std::vector<ParticleSystem> trailSystems, blastSystems;
+    // Weapons: the property animations of its bank, and the ones its pairs of
+    // kind 3 play on its light (0 to 3: at the muzzle as it fires; 4 to 7:
+    // the lightning's, where its bolts land)
+    std::vector<PropertyAnimation> lightAnimations;
+    std::vector<int> muzzleLights, boltLights;
 };
 
 // The actions ("bases") of the character's brain (FUN_00436236), by the
@@ -219,6 +235,9 @@ struct Viewer {
     ViewScene scene;
     bool sceneShown = false;
     bool highlight = false;
+    // The window's title tells what is shown (level, camera, animation...):
+    // only when started on a level to test it (--level)
+    bool testTitle = false;
     bool allActors = false;  // J: every actor made to appear
     std::array<NpcCharacteristics, kNpcKinds> npcs;  // NpcCarac.csv: life of the monsters...
     // Sound: the banks of the game (read from alone4.exe), the samples of the
@@ -279,6 +298,15 @@ struct Viewer {
     // once on the screen, and since when
     std::string documentShown;
     uint64_t documentSince = 0;
+    bool documentLetGo = false;    // its buttons were let go since it opened (FUN_004a456b)
+    bool documentHadText = false;  // a held picture had its message shown
+    // The puzzle screen a script opened (functions 104, 113): open while
+    // puzzleShown, the buttons held the frame before, its picture
+    PuzzleView puzzle;
+    bool puzzleShown = false;
+    uint32_t puzzleHeld = 0;
+    uint64_t puzzleLast = 0;
+    std::vector<uint32_t> puzzlePicture;
     // The videos (MOVIES.TXT), the ones still to play in turn (number, and
     // whether a key may skip it), what comes after them, and the one playing
     std::map<int, std::string> movies;
@@ -375,6 +403,10 @@ struct Viewer {
     // The beam, in the world: from the flashlight in the left hand
     bool beamOn = false;
     float beamPlace[3] = {}, beamAim[3] = {};
+    // Its reach and cone and its colour, by the hand that holds it (the blue
+    // lens: farther and blue; the metal cover: narrow; FUN_0044948d)
+    FlashlightShape beamShape;
+    float beamColour[3] = { 1, 1, 1 };
     // The flare of the flashlight seen from the camera (FUN_00414fa9), and
     // the hand whose pictures the renderer has
     std::vector<OverlayRect> flareRects;
@@ -390,8 +422,39 @@ struct Viewer {
     // weaponSystemsAt), let out at its muzzle as it fires; the flash shown so
     // many milliseconds more
     std::map<const HeldPart*, size_t> weaponSystemsAt;
+    // What the weapons threw (GE_Projectile: the rocket FUN_0045f8a5, the
+    // grenade FUN_0045ede3): state 1 flying, 2 lying (a grenade against a
+    // wall), 3 blowing up, 4 its smoke going on; its clock (+0x6C), place
+    // (+0x38), way (cm a millisecond), and its systems: the ones as it flies
+    // (+0x10..) and as it blows up (+0x20..), in particleSystems from
+    // projectileSystemsAt of its weapon
+    struct Projectile {
+        const HeldPart* part = nullptr;
+        int state = 0, time = 0;
+        float place[3] = {}, way[3] = {};
+        bool grenade = false;
+        int damage = 0, weapon = 0, impact = 0, flyingVoice = -1;
+        std::vector<ParticleEmitter> trail, blast;
+        PropertyPlayer lightPlayer;  // its light (pairs of kind 3)
+        LightLook lightLook;
+    };
+    std::vector<Projectile> projectiles;
+    std::map<const HeldPart*, size_t> projectileSystemsAt;
+    // The photopulser charging (GE_PulsarWeapon +0x40 at 1, FUN_0046c968):
+    // for how long, and its sound going round (+0x98)
+    bool charging = false;
+    int chargeTime = 0;
+    // The lightning's bolts this frame: the aim heights of the actors it
+    // reaches (up to three; GE_LightningWeapon +0xBC)
+    std::vector<std::array<float, 3>> bolts;
     std::vector<ParticleEmitter> weaponEmitters;
     const HeldPart* weaponEmittersOf = nullptr;
+    // The lightning's sparks where its bolts land: its systems past
+    // muzzleSystems, once for each of its three bolts (GE_LightningWeapon +0x80)
+    std::vector<ParticleEmitter> boltEmitters;
+    // The lightning's sound going round while it reaches no one (+0x12, its
+    // +0xD0)
+    int boltMissLoop = -1;
     float muzzle[3] = {};
     int muzzleFlash = 0;
     // The left stick (freeStick): the camera it is seen from while held
@@ -428,8 +491,31 @@ struct Viewer {
         float flashPlace[3] = {}, flashHeading = 0;
         PropertyPlayer flashPlayer;
         ModelLook flashLook;
+        // The light its effects of kind 3 drive (a light of the actor), at its
+        // aim height
+        PropertyPlayer lightPlayer;
+        LightLook lightLook;
     };
+    // A light a weapon's animation drives (the holder of kind 3 that
+    // GE_Weapon makes at +0x10, FUN_00416a87(3)): the one at the muzzle as it
+    // fires, and one for each of the lightning's bolts (+0x74)
+    struct WeaponLight {
+        PropertyPlayer player;
+        LightLook look;
+        float place[3] = {};
+    };
+    WeaponLight muzzleLight;
+    std::array<WeaponLight, 3> boltLights;
     std::vector<ActorEffects> actorEffects;
+    // The parts of each object of the level with a model (flag 0x80): an
+    // emitter for each part (no system: none) and how the property
+    // animations of its parts leave its model
+    struct ObjectParts {
+        std::vector<ParticleEmitter> emitters;  // 4
+        PropertyPlayer players[4];
+        ModelLook look;
+    };
+    std::vector<ObjectParts> objectParts;
     ParticleEmitter rain;
     bool rainOn = false, rainFresh = true;
     float rainBox[3] = {};
@@ -446,6 +532,11 @@ struct Viewer {
     // (filled from the box by reloading, CharacterState::Reload) and the
     // beat of the life bar (FUN_00414422)
     std::map<int, int> clip;
+    // A weapon that fires on and on firing (the plasma and lightning ones,
+    // +0x40 at 2): its clock and the moment of its next bullets (+0x78/+0x7C,
+    // +0xC8/+0xCC) and its sound going round (+0xE, its +0x80)
+    bool steadyFiring = false;
+    int fireTime = 0, fireNext = 0, fireLoop = -1;
     int lifeBeat = 0;
     // The title's logo in 3D (menu\menu2's model: the letters drawn out
     // backwards, shafts of light), turned slowly (FUN_0047b69b)
@@ -477,11 +568,10 @@ int currentLevel(const Viewer& v)
 // animation (in development builds; players' builds only show the name)
 void showTitle(const Viewer& v)
 {
-#if !NEWNIGHTMARE_DEV_TOOLS
-    (void)v;
-    setWindowTitle(kTitle);
-    return;
-#endif
+    if (!v.testTitle) {
+        setWindowTitle(kTitle);
+        return;
+    }
     const int camera = v.cameras.empty() ? 0 : v.cameras[v.cameraIndex];
     char who[160] = "";
     if (v.character < v.characters.size()) {
@@ -559,6 +649,9 @@ struct PosedPiece {
     int firstTexture = 0;
     bool shadow = false;  // casts its shadow on the floor at shadowFloor
     float shadowFloor = 0;
+    // Its shadow mesh in the pose (x, y, z of each vertex, as the vertices)
+    // and where each bone is (x, y, z), for the shadow volume (poseShadow)
+    std::vector<float> shadowPoints, shadowBones;
     // Lit by its own light only (the item taken, in the game's scene of its
     // own: a grey light 0x80 from the camera and an ambient 0x20,
     // FUN_00457002), not by the level's; < 0: by the level's
@@ -570,6 +663,29 @@ struct PosedPiece {
     // How its property animations left it (a monster hit by a shot)
     ModelLook look;
 };
+
+// The shadow mesh of a piece in the pose of its bones, and where the bones are
+void poseShadow(PosedPiece& piece, const SkeletonModel& model, const std::vector<BoneMatrix>& bones)
+{
+    skinShadow(model, bones, piece.shadowPoints);
+    piece.shadowBones.clear();
+    for (const BoneMatrix& bone : bones)
+        piece.shadowBones.insert(piece.shadowBones.end(), { bone.m[3][0], bone.m[3][1], bone.m[3][2] });
+}
+
+// The same for a part held by a bone (a hand, a weapon: its vertices are
+// measured from that bone): each of its own bones where its rest place goes
+// with the holding bone
+void poseHeldShadow(PosedPiece& piece, const SkeletonModel& model, const BoneMatrix& holder)
+{
+    std::vector<BoneMatrix> bones(model.bones.size(), holder);
+    for (size_t b = 0; b < bones.size(); b++)
+        for (int i = 0; i < 3; i++) {
+            const float* r = model.bones[b].rest;
+            bones[b].m[3][i] = r[0] * holder.m[0][i] + r[1] * holder.m[1][i] + r[2] * holder.m[2][i] + holder.m[3][i];
+        }
+    poseShadow(piece, model, bones);
+}
 
 // A light of the level's set that shines all around (lightModelVertices,
 // 0x41AA80): where it is in the world, its colour (0..1 each: the game's
@@ -614,6 +730,7 @@ std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<Bone
     std::vector<PosedPiece> pieces(1);
     pieces[0].model = &c.model;
     skinVertices(c.model, bones, pieces[0].vertices);
+    poseShadow(pieces[0], c.model, bones);
     // Each vertex where its bone is
     pieces[0].anchors.assign(pieces[0].vertices.size() * 3, 0.0f);
     for (size_t b = 0; b < c.model.bones.size() && b < bones.size(); b++)
@@ -631,6 +748,7 @@ std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<Bone
             continue;
         PosedPiece piece{ &hand.parts[hand.chosen].model, {} };
         attachVertices(*piece.model, bones[size_t(wrist)], piece.vertices);
+        poseHeldShadow(piece, *piece.model, bones[size_t(wrist)]);
         for (size_t k = 0; k < piece.vertices.size(); k++)
             piece.anchors.insert(piece.anchors.end(), bones[size_t(wrist)].m[3], bones[size_t(wrist)].m[3] + 3);
         pieces.push_back(std::move(piece));
@@ -646,17 +764,18 @@ std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<Bone
 // Places the pieces in the world and gives them to the renderer as one model,
 // seen from the camera of the scene. The models are in centimetres with z up
 // and look along +y
-// The shadows of the pieces that cast one (the hero, the actors): as the
-// game's (FUN_00423dc0) from the scene's light, high up (the moon; the second
-// one when the level is lit), but flat: every triangle of the piece put on
-// the floor under its feet along the light's way (ours; the game extrudes a
-// shadow mesh of each model)
+// The shadows of the pieces that cast one (the hero, the actors) where the
+// camera has a mirror: flat (FUN_00489f30, FUN_00423dc0) from the scene's
+// light, high up (the moon; the second one when the level is lit): every
+// triangle of the piece put on the floor under its feet along the light's
+// way, for the models with a shadow mesh (the game flattens the shadow
+// mesh, here the model's)
 std::vector<float> floorShadows(const std::vector<PosedPiece>& pieces, const ViewScene& scene, int light)
 {
     std::vector<float> out;
     const float* l = scene.lights[light].place;
     for (const PosedPiece& piece : pieces) {
-        if (!piece.shadow)
+        if (!piece.shadow || piece.shadowPoints.empty())
             continue;
         const float* m = piece.turn;
         std::vector<float> flat(piece.vertices.size() * 2);
@@ -690,6 +809,112 @@ std::vector<float> floorShadows(const std::vector<PosedPiece>& pieces, const Vie
     return out;
 }
 
+// The shadow volumes of the pieces that cast one, as the game's
+// (FUN_00423dc0, FUN_0048a1a0), from the scene's light (the moon; the second
+// one when the level is lit): the triangles of the shadow mesh that face the
+// light, the same ones pushed away from it, and the sides between both along
+// the edges where a facing triangle meets one that does not (or none). Each
+// bone's points go as far as the light's way takes from the bone down to
+// the light's height (+0x30, +0x44: 20) under the feet (1000 at most), and
+// not behind the camera. Camera space, facing out of the volume
+std::vector<float> shadowVolumes(const std::vector<PosedPiece>& pieces, const ViewScene& scene, int light)
+{
+    std::vector<float> out;
+    const float* l = scene.lights[light].place;
+    const float below = scene.lights[light].height;
+    for (const PosedPiece& piece : pieces) {
+        if (!piece.shadow || !piece.model || piece.shadowPoints.empty())
+            continue;
+        const ShadowMesh& mesh = piece.model->shadow;
+        const float* m = piece.turn;
+        const auto toWorld = [&](const float* p, float* w) {
+            for (int i = 0; i < 3; i++)
+                w[i] = m[3 * i] * p[0] + m[3 * i + 1] * p[1] + m[3 * i + 2] * p[2] + piece.place[i];
+        };
+        const size_t count = mesh.vertices.size();
+        std::vector<float> world(count * 3), nearPoints(count * 3), farPoints(count * 3);
+        for (size_t v = 0; v < count; v++)
+            toWorld(&piece.shadowPoints[3 * v], &world[3 * v]);
+        for (size_t b = 0; b < mesh.boneVertices.size() && 3 * b + 2 < piece.shadowBones.size(); b++) {
+            float bone[3];
+            toWorld(&piece.shadowBones[3 * b], bone);
+            // The bone is taken higher by the size of its piece of the mesh
+            // (its widest side at rest, +0x28 of the model, initSkeletonModel)
+            float low[3] = { 3e38f, 3e38f, 3e38f }, high[3] = { -3e38f, -3e38f, -3e38f };
+            for (uint32_t v = mesh.boneVertices[b][0]; v < mesh.boneVertices[b][1] && v < count; v++)
+                for (int i = 0; i < 3; i++) {
+                    low[i] = std::min(low[i], mesh.vertices[v][size_t(i)]);
+                    high[i] = std::max(high[i], mesh.vertices[v][size_t(i)]);
+                }
+            if (mesh.boneVertices[b][1] > mesh.boneVertices[b][0])
+                bone[2] += std::max({ high[0] - low[0], high[1] - low[1], high[2] - low[2] });
+            float length = 1000.0f;
+            if (bone[2] < l[2]) {
+                const float way[3] = { l[0] - bone[0], l[1] - bone[1], l[2] - bone[2] };
+                const float distance = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+                length = std::min(std::fabs((bone[2] - piece.shadowFloor + below) / (way[2] / distance)), 1000.0f);
+            }
+            for (uint32_t v = mesh.boneVertices[b][0]; v < mesh.boneVertices[b][1] && v < count; v++) {
+                const float* p = &world[3 * v];
+                float away[3] = { p[0] - l[0], p[1] - l[1], p[2] - l[2] };
+                const float size = std::sqrt(away[0] * away[0] + away[1] * away[1] + away[2] * away[2]);
+                for (float& a : away)
+                    a = size > 0 ? a / size : 0;
+                float reach = length, far[3], c[3], cf[3];
+                for (int i = 0; i < 3; i++)
+                    far[i] = p[i] + away[i] * reach;
+                worldToCamera(scene, p, c);
+                worldToCamera(scene, far, cf);
+                // Not behind the camera: cut where it meets depth 1
+                if (cf[1] <= 1.0f && c[1] > 1.0f) {
+                    reach *= (c[1] - 1.0f) / (c[1] - cf[1]);
+                    for (int i = 0; i < 3; i++)
+                        far[i] = p[i] + away[i] * reach;
+                    worldToCamera(scene, far, cf);
+                }
+                std::copy(c, c + 3, &nearPoints[3 * v]);
+                std::copy(cf, cf + 3, &farPoints[3 * v]);
+            }
+        }
+        std::vector<bool> facing(mesh.triangles.size());
+        for (size_t t = 0; t < mesh.triangles.size(); t++) {
+            const float* a = &world[3 * size_t(mesh.triangles[t][0])];
+            const float* b = &world[3 * size_t(mesh.triangles[t][1])];
+            const float* c = &world[3 * size_t(mesh.triangles[t][2])];
+            const float u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, w[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+            const float n[3] = { u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0] };
+            facing[t] = n[0] * (l[0] - a[0]) + n[1] * (l[1] - a[1]) + n[2] * (l[2] - a[2]) > 0;
+        }
+        const auto add = [&](const std::vector<float>& from, int32_t v) {
+            out.insert(out.end(), { from[3 * size_t(v)], from[3 * size_t(v) + 1], from[3 * size_t(v) + 2] });
+        };
+        for (size_t t = 0; t < mesh.triangles.size(); t++) {
+            if (!facing[t])
+                continue;
+            const std::array<int32_t, 3>& corner = mesh.triangles[t];
+            add(nearPoints, corner[0]);
+            add(nearPoints, corner[1]);
+            add(nearPoints, corner[2]);
+            add(farPoints, corner[0]);
+            add(farPoints, corner[2]);
+            add(farPoints, corner[1]);
+            for (int k = 0; k < 3; k++) {
+                const int32_t other = mesh.neighbours[t][k];
+                if (other >= 0 && facing[size_t(other)])
+                    continue;
+                const int32_t p = corner[size_t(k)], q = corner[size_t((k + 1) % 3)];
+                add(nearPoints, p);
+                add(farPoints, p);
+                add(farPoints, q);
+                add(nearPoints, p);
+                add(farPoints, q);
+                add(nearPoints, q);
+            }
+        }
+    }
+    return out;
+}
+
 // How much of a light a side takes (lightModelVertices, 0x41AA80): from
 // where its bone is and facing the way of its normal (world)
 float pointLightStrength(const PointLight& light, const float from[3], const float normal[3])
@@ -718,7 +943,14 @@ float pointLightStrength(const PointLight& light, const float from[3], const flo
 void placePieces(const std::vector<PosedPiece>& pieces, const ViewScene& scene, int light = 0,
                  const std::vector<PointLight>& lights = {})
 {
-    setShadows(floorShadows(pieces, scene, light), 0.55f);
+    // With a mirror the game puts them flat on the floor (FUN_00489f30)
+    if (scene.mirror.on) {
+        setShadows(floorShadows(pieces, scene, light), 0.55f);
+        setShadowVolumes({});
+    } else {
+        setShadows({}, 0);
+        setShadowVolumes(shadowVolumes(pieces, scene, light));
+    }
     std::vector<ModelPoint> points;
     std::vector<ModelPart> parts;
     for (const PosedPiece& piece : pieces) {
@@ -774,6 +1006,33 @@ void placePieces(const std::vector<PosedPiece>& pieces, const ViewScene& scene, 
             parts.push_back(std::move(part));
         }
     }
+    // The camera's mirror: every model again, turned over by its matrix
+    // (FUN_00426070 draws it a second time), with the same light (the game
+    // lights it with the flashlight seen in the mirror: the same thing)
+    if (scene.mirror.on) {
+        const size_t pointCount = points.size(), partCount = parts.size();
+        for (size_t k = 0; k < pointCount; k++) {
+            const ModelPoint& p = points[k];
+            const float place[3] = { p.x, p.y, p.z }, normal[3] = { p.nx, p.ny, p.nz };
+            float world[3], turned[3], mirrored[3], mirroredNormal[3], seen[3], seenNormal[3];
+            cameraToWorld(scene, place, world);
+            for (int i = 0; i < 3; i++)
+                turned[i] = scene.toWorld[i][0] * normal[0] + scene.toWorld[i][1] * normal[1] + scene.toWorld[i][2] * normal[2];
+            mirrorPoint(scene, world, mirrored);
+            mirrorDirection(scene, turned, mirroredNormal);
+            worldToCamera(scene, mirrored, seen);
+            worldDirectionToCamera(scene, mirroredNormal, seenNormal);
+            points.push_back({ seen[0], seen[1], seen[2], seenNormal[0], seenNormal[1], seenNormal[2], p.u, p.v,
+                               p.lightRed, p.lightGreen, p.lightBlue });
+        }
+        for (size_t k = 0; k < partCount; k++) {
+            ModelPart part = parts[k];
+            for (uint32_t& index : part.triangles)
+                index += uint32_t(pointCount);
+            part.mirrored = true;
+            parts.push_back(std::move(part));
+        }
+    }
     setModel(points, parts);
 }
 
@@ -792,6 +1051,8 @@ std::vector<const SkeletonModel*> viewerModels(const Viewer& v)
             models.push_back(&c.rightHands[c.rightHand].model);
             if (c.rightHands[c.rightHand].hasFlash)
                 models.push_back(&c.rightHands[c.rightHand].flash);
+            if (c.rightHands[c.rightHand].hasProjectile)
+                models.push_back(&c.rightHands[c.rightHand].projectile);
         }
     }
     for (const SkeletonModel& model : v.levelModels)
@@ -844,10 +1105,165 @@ void poseLevelObjects(const Viewer& v, std::vector<PosedPiece>& out)
             poseSkeleton(model, model.animations.size(), 0, bones);
         PosedPiece piece{ &model, {} };
         skinVertices(model, bones, piece.vertices);
+        // Its shadow too if its model has a shadow mesh (FUN_00426830 goes
+        // over every model of the scene)
+        poseShadow(piece, model, bones);
+        piece.shadow = true;
+        piece.shadowFloor = object.place[2];
         turnByAngles(object.angles, piece.turn);
         std::copy(object.place, object.place + 3, piece.place);
         piece.firstTexture = firstTextureOf(v, &model);
+        const size_t k = size_t(&object - v.logic.objects.data());
+        if (k < v.objectParts.size()) {
+            piece.look = v.objectParts[k].look;
+            if (!piece.look.shown)
+                continue;
+        }
         out.push_back(std::move(piece));
+    }
+}
+
+// The lightning's bolts (the object of kind 0xC, FUN_00429028): the weapon's
+// model +4 of its WEAP (here its flash) at the muzzle, its z along the way
+// to the actor and stretched by the distance / 200 (+0x24, FUN_004174ae),
+// playing its animation; hidden under 1 cm
+void poseBolts(const Viewer& v, std::vector<PosedPiece>& out)
+{
+    if (v.bolts.empty() || v.character >= v.characters.size())
+        return;
+    const Character& c = v.characters[v.character];
+    if (c.rightHand >= c.rightHands.size() || !c.rightHands[c.rightHand].hasFlash)
+        return;
+    const SkeletonModel& model = c.rightHands[c.rightHand].flash;
+    std::vector<BoneMatrix> bones;
+    if (model.animations.empty())
+        poseSkeleton(model, 0, 0.0f, bones);
+    else
+        poseSkeleton(model, 0, std::fmod(float(v.fireTime), float(std::max<uint32_t>(model.animations[0].length, 1))), bones);
+    for (const std::array<float, 3>& to : v.bolts) {
+        float way[3] = { to[0] - v.muzzle[0], to[1] - v.muzzle[1], to[2] - v.muzzle[2] };
+        const float distance = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+        if (distance <= 1.0f)
+            continue;
+        for (float& w : way)
+            w /= distance;
+        float side[3] = { way[1], -way[0], 0 };
+        const float sideLength = std::hypot(side[0], side[1]);
+        if (sideLength < 1e-4f)
+            side[0] = 1, side[1] = 0;
+        else
+            side[0] /= sideLength, side[1] /= sideLength;
+        const float up[3] = { way[1] * side[2] - way[2] * side[1], way[2] * side[0] - way[0] * side[2],
+                              way[0] * side[1] - way[1] * side[0] };
+        PosedPiece piece{ &model, {} };
+        skinVertices(model, bones, piece.vertices);
+        const float stretch = distance / 200.0f;
+        for (int k = 0; k < 3; k++) {
+            piece.turn[3 * k] = side[k];
+            piece.turn[3 * k + 1] = up[k];
+            piece.turn[3 * k + 2] = way[k] * stretch;
+        }
+        std::memcpy(piece.place, v.muzzle, sizeof(piece.place));
+        piece.firstTexture = firstTextureOf(v, &model);
+        out.push_back(std::move(piece));
+    }
+}
+
+// What the weapons threw, flying: its model at its place, looking along its
+// way (its +y)
+void poseProjectiles(const Viewer& v, std::vector<PosedPiece>& out)
+{
+    for (const Viewer::Projectile& p : v.projectiles) {
+        if (p.state != 1 && p.state != 2)
+            continue;
+        const SkeletonModel& model = p.part->projectile;
+        std::vector<BoneMatrix> bones;
+        poseSkeleton(model, model.animations.size(), 0, bones);
+        PosedPiece piece{ &model, {} };
+        skinVertices(model, bones, piece.vertices);
+        float ahead[3] = { p.way[0], p.way[1], p.way[2] };
+        float length = std::sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2]);
+        if (length < 1e-6f) {
+            ahead[0] = 0, ahead[1] = 1, ahead[2] = 0;
+            length = 1;
+        }
+        for (float& a : ahead)
+            a /= length;
+        float side[3] = { ahead[1], -ahead[0], 0 };  // ahead x up
+        const float sideLength = std::hypot(side[0], side[1]);
+        if (sideLength < 1e-4f)
+            side[0] = 1, side[1] = 0;
+        else
+            side[0] /= sideLength, side[1] /= sideLength;
+        const float up[3] = { side[1] * ahead[2] - side[2] * ahead[1], side[2] * ahead[0] - side[0] * ahead[2],
+                              side[0] * ahead[1] - side[1] * ahead[0] };
+        for (int k = 0; k < 3; k++) {
+            piece.turn[3 * k] = side[k];
+            piece.turn[3 * k + 1] = ahead[k];
+            piece.turn[3 * k + 2] = up[k];
+        }
+        std::memcpy(piece.place, p.place, sizeof(piece.place));
+        piece.firstTexture = firstTextureOf(v, &model);
+        out.push_back(std::move(piece));
+    }
+}
+
+// The parts of the objects a frame on (FUN_00468ede): each emitter where its
+// bone of the object's model is, letting particles out while its time is not
+// 0 (function 132: counting down if more than 0, for ever if less); a
+// property animation turned on (function 133) starts again on the model.
+// Hidden objects let nothing out (FUN_00468ad8)
+void stepObjectParts(Viewer& v, int milliseconds)
+{
+    for (size_t k = 0; k < v.objectParts.size() && k < v.logic.objects.size(); k++) {
+        Viewer::ObjectParts& parts = v.objectParts[k];
+        LevelObject& object = v.logic.objects[k];
+        for (int p = 0; p < 4; p++) {
+            if (object.partOn[p]) {
+                object.partOn[p] = false;
+                const int look = object.partLook[p];
+                if (look >= 0 && size_t(look) < v.propertyAnimations.size()) {
+                    parts.players[p].finish(parts.look);
+                    parts.players[p].start(&v.propertyAnimations[size_t(look)]);
+                }
+            }
+            parts.players[p].step(parts.look, milliseconds);
+        }
+        bool any = false;
+        for (const ParticleEmitter& e : parts.emitters)
+            any = any || e.system();
+        if (!any)
+            continue;
+        std::vector<BoneMatrix> bones;
+        const bool posed = object.visible && object.model >= 0 && size_t(object.model) < v.levelModels.size();
+        if (posed) {
+            const SkeletonModel& model = v.levelModels[size_t(object.model)];
+            if (!object.body.pose.place.empty())
+                buildSkeleton(model, object.body.pose, bones);
+            else
+                poseSkeleton(model, model.animations.size(), 0, bones);
+        }
+        float turn[9];
+        turnByAngles(object.angles, turn);
+        for (int p = 0; p < 4; p++) {
+            ParticleEmitter& e = parts.emitters[size_t(p)];
+            if (!e.system())
+                continue;
+            float at[3] = { 0, 0, 0 };
+            const int bone = object.partBone[p];
+            if (bone >= 0 && size_t(bone) < bones.size())
+                std::memcpy(at, bones[size_t(bone)].m[3], sizeof(at));
+            for (int i = 0; i < 3; i++)
+                e.place[i] = object.place[i] + turn[3 * i] * at[0] + turn[3 * i + 1] * at[1] + turn[3 * i + 2] * at[2];
+            e.turn = object.angles[2];
+            int& time = object.partTime[p];
+            if (time != 0 && posed) {
+                if (time > 0)
+                    time = std::max(0, time - milliseconds);
+                e.keepEmitting();
+            }
+            e.step(milliseconds);
+        }
     }
 }
 
@@ -972,6 +1388,7 @@ void poseMovers(const Viewer& v, std::vector<PosedPiece>& out)
             poseSkeleton(model, model.animations.size(), 0, bones);
         PosedPiece piece{ &model, {} };
         skinVertices(model, bones, piece.vertices);
+        poseShadow(piece, model, bones);
         turnAboutZ(m.body.heading, piece.turn);
         piece.place[0] = m.body.x;
         piece.place[1] = m.body.y;
@@ -986,11 +1403,12 @@ void poseMovers(const Viewer& v, std::vector<PosedPiece>& out)
 // Plays a slot of the level's sound bank made by something at a place of
 // the world (FUN_00418c9a): louder on the side of the screen it is on (the
 // other side down to 60 of 127), and lower away from the camera past 4 m
-// (down to 8). nullptr: everywhere at full volume
-void playSampleAt(Viewer& v, int sample, const float* place, int note = 60, int least = 0)
+// (down to 8). nullptr: everywhere at full volume. loop: it goes round
+// until stopped. The voice, or -1
+int playSampleAt(Viewer& v, int sample, const float* place, int note = 60, int least = 0, bool loop = false)
 {
     if (sample < 0)
-        return;
+        return -1;
     int left = 127, right = 127;
     if (place && v.sceneShown) {
         float inCamera[3];
@@ -1013,7 +1431,8 @@ void playSampleAt(Viewer& v, int sample, const float* place, int note = 60, int 
     left = std::max(left, least);
     right = std::max(right, least);
     const int sum = left + right;
-    playSound(sample, float(sum) / 2.0f / 127.0f, float(right) / float(sum), std::pow(2.0f, float(note - 60) / 12.0f));
+    return playSound(sample, float(sum) / 2.0f / 127.0f, float(right) / float(sum), std::pow(2.0f, float(note - 60) / 12.0f),
+                     loop);
 }
 
 void playLevelSound(Viewer& v, int slot, const float* place)
@@ -1026,27 +1445,28 @@ std::vector<int> bankSamples(Viewer& v, const std::string& file);
 
 // A sound of the weapon in the right hand: one of its slots (+0xC..+0x10 of
 // its WEAP chunk) in its own bank, as the note 64 and at least 50 of 127 a
-// side (FUN_00469cd4, FUN_0046cda4)
-void playWeaponSound(Viewer& v, int which)
+// side (FUN_00469cd4, FUN_0046cda4); loop: it goes round until stopped. The
+// voice, or -1
+int playWeaponSound(Viewer& v, int which, bool loop = false)
 {
     if (v.character >= v.characters.size())
-        return;
+        return -1;
     const Character& c = v.characters[v.character];
-    if (c.rightHand >= c.rightHands.size() || which < 0 || which >= 5)
-        return;
+    if (c.rightHand >= c.rightHands.size() || which < 0 || which >= 7)
+        return -1;
     const HeldPart& part = c.rightHands[c.rightHand];
     const int slot = part.soundSlots[size_t(which)];
     if (slot < 0)
-        return;
+        return -1;
     std::string bank = part.name + ".";  // "weapon/carnby/weapon0." as the game's "weapon\carnby\weapon0."
     for (char& ch : bank)
         if (ch == '/')
             ch = '\\';
     const std::vector<int> samples = bankSamples(v, bank);
-    if (size_t(slot) < samples.size()) {
-        const float at[3] = { v.mover.x, v.mover.y, v.mover.z + 100 };
-        playSampleAt(v, samples[size_t(slot)], at, 64, 50);
-    }
+    if (size_t(slot) >= samples.size())
+        return -1;
+    const float at[3] = { v.mover.x, v.mover.y, v.mover.z + 100 };
+    return playSampleAt(v, samples[size_t(slot)], at, 64, 50, loop);
 }
 
 // The left hand of a number (lefthand\<hero>\handN), or the one held if none
@@ -1179,7 +1599,7 @@ void updateActors(Viewer& v, float frameMilliseconds)
         // The beam on it (the game: its model got the flashlight's light,
         // flag 2 of +0x15C, FUN_00418ab3): at its middle, a metre up
         const float middle[3] = { actor.body.x, actor.body.y, actor.body.z + 100 };
-        const bool inLight = hero && v.beamOn && flashlightStrength(v.beamPlace, v.beamAim, middle) > 0.0f;
+        const bool inLight = hero && v.beamOn && flashlightStrength(v.beamPlace, v.beamAim, middle, v.beamShape) > 0.0f;
         // Another actor attacks already (FUN_00452504 with 2: behaviour 2 now or next)
         bool otherAttacks = false;
         for (const LevelActor& other : v.logic.actors)
@@ -1195,15 +1615,31 @@ void updateActors(Viewer& v, float frameMilliseconds)
             actor.goalScript = -1;
         }
         const float at[3] = { actor.body.x, actor.body.y, actor.body.z + 100 };
-        for (int sound : sounds)
-            if (actor.kind >= 0 && actor.kind < 16 && sound >= 0 && sound < 24)
+        if (actor.shakesScreen) {
+            actor.shakesScreen = false;
+            v.shakeAmplitude = 10;  // FUN_004194cd doubles its 5
+            v.shakeLeft = 25;
+        }
+        for (int sound : sounds) {
+            if (actor.kind < 0 || actor.kind >= 16)
+                continue;
+            if (sound >= 0 && sound < 24)
                 playLevelSound(v, v.logic.actorSounds[size_t(actor.kind)][size_t(sound)], at);
+            // Its steps: the floor's table has the hero's 8 slots, then 4 for
+            // each kind of actor (FUN_0044cbaf: +0x10 + kind x 8)
+            const int step = sound - kStepSound;
+            const int floor = actor.body.floorKind;
+            if (step >= 0 && step < 4 && floor >= 0 && size_t(floor) < v.logic.floorSounds.size())
+                playLevelSound(v, v.logic.floorSounds[size_t(floor)][size_t(8 + 4 * actor.kind + step)], at);
+        }
         if (damage > 0 && heroAlive && v.mover.state != CharacterState::Dead)
             hurtHero(v, actor, damage);
     }
 }
 
 void loadLogic(Viewer& v);
+void rememberObjects(Viewer& v);
+void recallObjects(Viewer& v);
 void placeCharacterAtStart(Viewer& v, bool keepCamera);
 
 // The hero has lain dead a while: the level starts again (its actors and
@@ -1215,7 +1651,9 @@ void restartAfterDeath(Viewer& v)
         return;
     v.scripts.state().life = 100;
     v.mover = CharacterMover();
+    rememberObjects(v);
     loadLogic(v);
+    recallObjects(v);
     placeCharacterAtStart(v, false);
     showTitle(v);
 }
@@ -1245,6 +1683,7 @@ void poseLevelActors(const Viewer& v, std::vector<PosedPiece>& out)
         }
         PosedPiece piece{ &model, {} };
         skinVertices(model, bones, piece.vertices);
+        poseShadow(piece, model, bones);
         turnAboutZ(actor.body.heading, piece.turn);
         piece.place[0] = actor.body.x;
         piece.place[1] = actor.body.y;
@@ -1497,6 +1936,21 @@ void loadBulletPictures(Viewer& v)
 
 void findMuzzle(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones);
 void weaponFired(Viewer& v, const Character& c);
+// The lights the weapons' and actors' property animations drive that are on
+// now, with their places (animatedLights)
+struct ShownLight {
+    const LightLook* look;
+    float place[3];
+};
+std::vector<ShownLight> animatedLights(const Viewer& v);
+// The weapon's lights (the muzzle's and the lightning bolts')
+std::vector<Viewer::WeaponLight*> weaponLights(Viewer& v)
+{
+    std::vector<Viewer::WeaponLight*> out{ &v.muzzleLight };
+    for (Viewer::WeaponLight& l : v.boltLights)
+        out.push_back(&l);
+    return out;
+}
 
 // The particle systems of a level's file and what uses them: an emitter for
 // each thing of the level (shown always with its flag 0x01, FUN_0044f5b5) and
@@ -1512,12 +1966,17 @@ void loadLevelParticles(Viewer& v, const char* file)
     // at them)
     v.weaponSystemsAt.clear();
     v.weaponEmitters.clear();
+    v.boltEmitters.clear();
     v.weaponEmittersOf = nullptr;
     if (v.character < v.characters.size())
         for (const HeldPart& part : v.characters[v.character].rightHands) {
             v.weaponSystemsAt[&part] = v.particleSystems.size();
             v.particleSystems.insert(v.particleSystems.end(), part.systems.begin(), part.systems.end());
+            v.projectileSystemsAt[&part] = v.particleSystems.size();
+            v.particleSystems.insert(v.particleSystems.end(), part.trailSystems.begin(), part.trailSystems.end());
+            v.particleSystems.insert(v.particleSystems.end(), part.blastSystems.begin(), part.blastSystems.end());
         }
+    v.projectiles.clear();
     v.thingEmitters.clear();
     v.thingShown.clear();
     for (const LevelThing& thing : v.logic.things) {
@@ -1539,6 +1998,18 @@ void loadLevelParticles(Viewer& v, const char* file)
         light.look.shown = (other.flags & 1) != 0;
         light.starts = other.starts;
         v.otherLights.push_back(light);
+    }
+    // The objects' parts
+    v.objectParts.clear();
+    for (const LevelObject& object : v.logic.objects) {
+        Viewer::ObjectParts parts;
+        for (int k = 0; k < 4; k++) {
+            const int system = object.partSystem[k];
+            parts.emitters.emplace_back(system >= 0 && size_t(system) < v.particleSystems.size()
+                                            ? &v.particleSystems[size_t(system)]
+                                            : nullptr);
+        }
+        v.objectParts.push_back(std::move(parts));
     }
     // The actors' effects: the slots of kind 4 are those of another slot
     v.actorEffects.clear();
@@ -1618,11 +2089,41 @@ void clearScreenEffects(Viewer& v)
     setSceneShake(0, 0);
 }
 
+// The level's things kept (flag 0x01) write whether they are seen to the
+// game's state (FUN_00468a66: on leaving the level, FUN_00468a48, and on
+// saving, FUN_0046938f with 2)
+void rememberObjects(Viewer& v)
+{
+    if (!v.logicLoaded)
+        return;
+    for (const LevelObject& o : v.logic.objects)
+        if (o.memory >= 0 && o.memory < 256)
+            v.scripts.state().objects[o.memory] = uint8_t(1 | (o.visible ? 2 : 0) | (o.shadowVisible ? 4 : 0));
+}
+
+// And take it back as the level is made (FUN_004689de, from FUN_0046850c and
+// on loading), before its script runs
+void recallObjects(Viewer& v)
+{
+    if (!v.logicLoaded)
+        return;
+    for (LevelObject& o : v.logic.objects) {
+        if (o.memory < 0 || o.memory >= 256)
+            continue;
+        const uint8_t kept = v.scripts.state().objects[o.memory];
+        if (kept & 1) {
+            o.visible = (kept & 2) != 0;
+            o.shadowVisible = (kept & 4) != 0;
+        }
+    }
+}
+
 void goToLevel(Viewer& v, int level)
 {
     const auto found = std::find(v.levels.begin(), v.levels.end(), level);
     if (found == v.levels.end())
         return;
+    rememberObjects(v);
     v.fromLevel = currentLevel(v);
     v.levelIndex = size_t(found - v.levels.begin());
     v.radio.stop();
@@ -1632,6 +2133,7 @@ void goToLevel(Viewer& v, int level)
     v.cameraIndex = 0;
     showCamera(v);
     loadLogic(v);
+    recallObjects(v);
     placeCharacterAtStart(v, false);
 }
 
@@ -1693,14 +2195,20 @@ void leadHero(Viewer& v, bool led)
     v.turning = false;
 }
 
-// A voice of xa\ (FUN_00480e32): its sample read once; the one playing stops
+// A voice (FUN_00480e32): the PC game's sound of Dialog\ for it, or the
+// one of xa\ if that is missing; read once; the one playing stops
 void playXaVoice(Viewer& v, int voice)
 {
     auto found = v.voiceSounds.find(voice);
     if (found == v.voiceSounds.end()) {
+        int sound = -1;
+        const std::string dialog = v.voices.dialogFile(voice);
+        if (!dialog.empty())
+            sound = loadSound(dialog);
         std::vector<int16_t> samples;
         int rate = 0;
-        const int sound = v.voices.read(voice, samples, rate) ? loadSoundSamples(samples.data(), int(samples.size()), rate) : -1;
+        if (sound < 0 && v.voices.read(voice, samples, rate))
+            sound = loadSoundSamples(samples.data(), int(samples.size()), rate);
         found = v.voiceSounds.emplace(voice, sound).first;
     }
     if (v.voiceHandle >= 0)
@@ -1731,6 +2239,8 @@ void turnHeroToMarker(Viewer& v, int marker, int milliseconds, bool away)
 
 void openBook(Viewer& v, const std::string& file, bool notebook);
 void goToTitle(Viewer& v);
+// Video (ours): changes the frame rate or the vertical sync (changeVideoSetting)
+void changeVideoSetting(Viewer& v, int which, int step);
 bool equipInventoryItem(Viewer& v, int item);
 
 // The right hand by the number of its weapon (weapon\<hero>\weaponN; -1 the
@@ -1812,7 +2322,7 @@ public:
     {
         if (!v_.beamOn || marker < 0 || size_t(marker) >= v_.logic.markers.size())
             return false;
-        return flashlightStrength(v_.beamPlace, v_.beamAim, v_.logic.markers[size_t(marker)].place) > 0.0f;
+        return flashlightStrength(v_.beamPlace, v_.beamAim, v_.logic.markers[size_t(marker)].place, v_.beamShape) > 0.0f;
     }
     bool heroAimsAt(int marker, int degrees) const override
     {
@@ -2187,6 +2697,9 @@ void stepActorEffects(Viewer& v, int milliseconds)
             actor.effectGroup = -1;
         }
         effects.player.step(effects.look, milliseconds);
+        effects.lightPlayer.step(effects.lightLook, milliseconds);
+        if (!effects.lightPlayer.playing())
+            effects.lightLook.shown = false;
         if (effects.flashShown) {
             effects.flashTime += float(milliseconds);
             effects.flashPlayer.step(effects.flashLook, milliseconds);
@@ -2240,6 +2753,8 @@ void stepActorEffects(Viewer& v, int milliseconds)
     }
 }
 
+void stepProjectiles(Viewer& v, int milliseconds);
+
 void stepEffects(Viewer& v, int milliseconds)
 {
     for (const LevelScripts::EffectRequest& r : v.scripts.takeEffectRequests()) {
@@ -2258,7 +2773,17 @@ void stepEffects(Viewer& v, int milliseconds)
         std::memcpy(e.place, v.muzzle, sizeof(v.muzzle));
         e.step(milliseconds);
     }
+    for (ParticleEmitter& e : v.boltEmitters)
+        e.step(milliseconds);
+    std::memcpy(v.muzzleLight.place, v.muzzle, sizeof(v.muzzle));
+    for (Viewer::WeaponLight* light : weaponLights(v)) {
+        light->player.step(light->look, milliseconds);
+        if (!light->player.playing())
+            light->look.shown = false;
+    }
+    stepProjectiles(v, milliseconds);
     stepActorEffects(v, milliseconds);
+    stepObjectParts(v, milliseconds);
     v.muzzleFlash = std::max(0, v.muzzleFlash - milliseconds);
     for (size_t k = 0; k < v.thingEmitters.size(); k++) {
         int& shown = v.thingShown[k];
@@ -2622,10 +3147,6 @@ const WeaponCharacteristics* heldWeapon(const Character& c)
     return &unknown;
 }
 
-// How far the hero shoots and how wide it looks for a target (not read from
-// the game yet)
-constexpr float kShotRange = 2000.0f, kShotCone = 0.5f;
-
 // The weights of the hero's mixes from where it looks across (x) and up (y),
 // 0..1 each, 0.5 straight ahead (FUN_00434b62): 0 (1-x)y, 1 xy, 2 x(1-y),
 // 3 (1-x)(1-y)
@@ -2647,7 +3168,7 @@ void lockOn(Viewer& v, const WeaponCharacteristics* weapon, float frameMilliseco
     setLookWeights(v.mover, 0.5f, 0.5f);
     if (!weapon || !weapon->autolock || !aimingState(v.mover.state) || !v.logicLoaded)
         return;
-    const int target = aimedActor(v.logic.actors, v.mover, kShotRange, kShotCone);
+    const int target = aimedActor(v.logic.actors, v.mover, v.logic.hasCollision ? &v.logic.collision : nullptr);
     if (target < 0)
         return;
     const LevelActor& a = v.logic.actors[size_t(target)];
@@ -2702,7 +3223,355 @@ void startActorEffects(Viewer& v, size_t actor, int first)
         else if (kind == 2 && number >= 0 && size_t(number) < v.propertyAnimations.size()) {
             effects.player.finish(effects.look);
             effects.player.start(&v.propertyAnimations[size_t(number)]);
+        } else if (kind == 3 && number >= 0 && size_t(number) < v.propertyAnimations.size()) {
+            effects.lightPlayer.finish(effects.lightLook);
+            effects.lightPlayer.start(&v.propertyAnimations[size_t(number)], effects.lightLook);
+            effects.lightLook.shown = true;
         }
+    }
+}
+
+// The classes of weapons (loadWeaponClass) whose shots are not immediate
+constexpr int kPlasmaWeapon = 0, kProjectileWeapon = 2, kLightningWeapon = 4, kPulsarWeapon = 5;
+
+// A sound of a weapon's bank (a slot of its +0xC.. or of what it throws) made
+// at a place; loop: it goes round until stopped. The voice, or -1
+int playPartSound(Viewer& v, const HeldPart& part, int slot, const float* place, bool loop = false)
+{
+    if (slot < 0)
+        return -1;
+    std::string bank = part.name + ".";
+    for (char& ch : bank)
+        if (ch == '/')
+            ch = '\\';
+    const std::vector<int> samples = bankSamples(v, bank);
+    return size_t(slot) < samples.size() ? playSampleAt(v, samples[size_t(slot)], place, 60, 0, loop) : -1;
+}
+
+// What a weapon throws lights up by the first of these animations of its
+// weapon's bank (its pairs of kind 3)
+void startProjectileLight(Viewer::Projectile& p, const std::vector<int>& lights)
+{
+    if (lights.empty() || lights[0] < 0 || size_t(lights[0]) >= p.part->lightAnimations.size())
+        return;
+    p.lightPlayer.finish(p.lightLook);
+    p.lightPlayer.start(&p.part->lightAnimations[size_t(lights[0])], p.lightLook);
+    p.lightLook.shown = true;
+}
+
+// A weapon throws what it throws (FUN_0046a639, the projectile's
+// FUN_0045e893 and its +0x1C): from the muzzle towards the aim height of the
+// first actor aimed at (the hero's way if none), speed cm a millisecond (the
+// game's 1000, 2000 for the photopulser); the rocket's and grenade's sound
+// going round as it flies (+9 of what it throws)
+void throwProjectile(Viewer& v, const HeldPart& part, const WeaponCharacteristics& weapon, float speed)
+{
+    if (!part.hasProjectile)
+        return;
+    Viewer::Projectile p;
+    p.part = &part;
+    p.state = 1;
+    p.grenade = weapon.ammunitionItem == 118;  // 'v': FUN_0046a413 makes grenades of it
+    p.damage = weapon.damage;
+    p.weapon = weapon.number;
+    p.impact = weapon.impact;
+    std::memcpy(p.place, v.muzzle, sizeof(p.place));
+    float way[3] = { -std::sin(v.mover.heading), std::cos(v.mover.heading), 0 };
+    const int target = v.logicLoaded ? aimedActor(v.logic.actors, v.mover, v.logic.hasCollision ? &v.logic.collision : nullptr) : -1;
+    if (target >= 0) {
+        const LevelActor& a = v.logic.actors[size_t(target)];
+        const float to[3] = { a.body.x - p.place[0], a.body.y - p.place[1], a.body.z + aimHeight(a.kind) - p.place[2] };
+        const float length = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        if (length > 1)
+            for (int k = 0; k < 3; k++)
+                way[k] = to[k] / length;
+    }
+    for (int k = 0; k < 3; k++)
+        p.way[k] = way[k] * speed;
+    const auto at = v.projectileSystemsAt.find(&part);
+    if (at != v.projectileSystemsAt.end()) {
+        for (size_t k = 0; k < part.trailSystems.size() && at->second + k < v.particleSystems.size(); k++)
+            p.trail.emplace_back(&v.particleSystems[at->second + k]);
+        const size_t blastAt = at->second + part.trailSystems.size();
+        for (size_t k = 0; k < part.blastSystems.size() && blastAt + k < v.particleSystems.size(); k++)
+            p.blast.emplace_back(&v.particleSystems[blastAt + k]);
+    }
+    p.flyingVoice = playPartSound(v, part, part.projectileInfo.sounds[1], p.place, true);
+    startProjectileLight(p, part.projectileInfo.trailLights);
+    v.projectiles.push_back(std::move(p));
+}
+
+// What the weapons threw, a frame on (FUN_0045f8a5 the rocket, FUN_0045ede3
+// the grenade): flying, it goes along its way through the map as a sphere of
+// 10 cm; it hits an actor when its place is within the actor's radius + 50
+// of 80 cm over its feet (FUN_0045ea52). The rocket blows up on a wall, on an
+// actor or after 4 s; the grenade blows up on an actor or after 2.5 s, and
+// on a wall it knocks (+0xA) and lies there until its clock is at 4 s. Blowing
+// up (state 3): its sound (+8), its systems let out where it is and every
+// actor alive within its radius + 200 (the grenade + 300) of its aim height
+// hurt by the weapon's damage (FUN_0045fe4e, FUN_0045f4e7); its smoke goes on
+// until 5.5 s, then it is gone
+void stepProjectiles(Viewer& v, int milliseconds)
+{
+    for (Viewer::Projectile& p : v.projectiles) {
+        p.time += milliseconds;
+        bool blowUp = false;
+        if (p.state == 1) {
+            const float to[3] = { p.place[0] + p.way[0] * float(milliseconds), p.place[1] + p.way[1] * float(milliseconds),
+                                  p.place[2] + p.way[2] * float(milliseconds) };
+            float end[3] = { to[0], to[1], to[2] };
+            const bool wall = v.logicLoaded && v.logic.hasCollision && moveSphere(v.logic.collision, p.place, to, 10.0f, end);
+            std::memcpy(p.place, end, sizeof(end));
+            bool actor = false;
+            for (const LevelActor& a : v.logic.actors)
+                if (a.presence == ActorPresence::Here && a.shown && a.life != 0
+                    && std::hypot(a.body.x - p.place[0], a.body.y - p.place[1], a.body.z + 80 - p.place[2]) < kCharacterRadius + 50)
+                    actor = true;
+            if (actor || (!p.grenade && wall))
+                blowUp = true;
+            else if (wall) {
+                p.state = 2;
+                p.time = 2000;
+                if (p.flyingVoice >= 0)
+                    stopVoice(p.flyingVoice);
+                p.flyingVoice = -1;
+                playPartSound(v, *p.part, p.part->projectileInfo.sounds[2], p.place);
+            } else if (p.time >= (p.grenade ? 2500 : 4000))
+                blowUp = true;
+            for (ParticleEmitter& e : p.trail) {
+                std::memcpy(e.place, p.place, sizeof(p.place));
+                e.keepEmitting();
+            }
+        } else if (p.state == 2 && p.time >= 4000)
+            blowUp = true;
+        if (blowUp) {
+            p.state = 3;
+            p.time = 4000;
+            if (p.flyingVoice >= 0)
+                stopVoice(p.flyingVoice);
+            p.flyingVoice = -1;
+            playPartSound(v, *p.part, p.part->projectileInfo.sounds[0], p.place);
+            startProjectileLight(p, p.part->projectileInfo.blastLights);
+            for (ParticleEmitter& e : p.blast) {
+                std::memcpy(e.place, p.place, sizeof(p.place));
+                e.keepEmitting();
+            }
+            const float reach = kCharacterRadius + (p.grenade ? 300.0f : 200.0f);
+            for (size_t k = 0; k < v.logic.actors.size(); k++) {
+                LevelActor& a = v.logic.actors[k];
+                if (a.presence != ActorPresence::Here || !a.shown || a.life == 0)
+                    continue;
+                const float d = std::hypot(a.body.x - p.place[0], a.body.y - p.place[1], a.body.z + aimHeight(a.kind) - p.place[2]);
+                if (d >= reach)
+                    continue;
+                const NpcCharacteristics* npc = a.kind >= 0 && a.kind < kNpcKinds ? &v.npcs[size_t(a.kind)] : nullptr;
+                if (hurtActor(a, p.damage, npc, d, p.weapon))
+                    actorHit(v, k, p.impact);
+
+            }
+            p.state = 4;
+        }
+        if (p.state == 4 && p.time > 5500)
+            p.state = 0;
+        for (ParticleEmitter& e : p.trail)
+            e.step(milliseconds);
+        for (ParticleEmitter& e : p.blast)
+            e.step(milliseconds);
+        p.lightPlayer.step(p.lightLook, milliseconds);
+        if (!p.lightPlayer.playing())
+            p.lightLook.shown = false;
+    }
+    v.projectiles.erase(std::remove_if(v.projectiles.begin(), v.projectiles.end(),
+                                       [](const Viewer::Projectile& p) { return p.state == 0; }),
+                        v.projectiles.end());
+}
+
+// The class of the weapon in the right hand, -1 none
+int heldWeaponClass(const Character& c)
+{
+    return c.rightHand < c.rightHands.size() ? c.rightHands[c.rightHand].weaponClass : -1;
+}
+
+// Where the plasma's stream is (FUN_004178da, FUN_0041f930): its particle
+// 400 ms old (between 400 and 400 + the time between two), else the oldest
+// one alive, else the emitter
+void plasmaPoint(const ParticleEmitter& e, float out[3])
+{
+    std::memcpy(out, e.place, sizeof(e.place));
+    const Particle* oldest = nullptr;
+    const int interval = e.system() ? e.system()->interval : 0;
+    for (const Particle& p : e.particles()) {
+        if (!e.alive(p))
+            continue;
+        if (p.age >= 400 && p.age < 400 + interval) {
+            oldest = &p;
+            break;
+        }
+        if (!oldest || oldest->age <= p.age)
+            oldest = &p;
+    }
+    if (oldest)
+        std::memcpy(out, oldest->place, sizeof(oldest->place));
+}
+
+// A weapon that fires on and on (GE_PlasmaWeapon, GE_LightningWeapon), each
+// frame: while the hero shoots with the action button held it fires (+0x40
+// at 2; it starts with its sound +0xC and +0xE going round, FUN_0046b1c9,
+// FUN_0046bb49); every delay of its table its bullets go (FUN_004490fa) and
+// it stops when there are none left. The bullets of the frame hurt by the
+// weapon's damage each: the lightning the three nearest actors aimed at
+// under 4 m (FUN_0046bb49), the plasma every actor whose aim height is
+// within its radius + 50 of the muzzle or + 40 of the stream (FUN_0046aef7)
+void steadyFire(Viewer& v, const Character& character, const WeaponCharacteristics* weapon, int weaponClass,
+                uint32_t buttons, int milliseconds)
+{
+    v.bolts.clear();
+    const CharacterState s = v.mover.state;
+    const bool shooting = s == CharacterState::Shoot || s == CharacterState::ShootWalking || s == CharacterState::ShootWalkingBack;
+    const bool firing = weapon && v.mover.steadyFire && shooting && (buttons & kButtonAction) && v.logicLoaded;
+    // The photopulser charges while it is held (FUN_0046c968: its sound +0xE
+    // going round) and, let go after more than a second, its bullets go and
+    // it throws its pulse at 2 cm a millisecond with its sound +0xC
+    // (FUN_0046cb6c, FUN_0046c697); let go sooner, nothing
+    if (weaponClass == kPulsarWeapon) {
+        if (firing) {
+            if (!v.charging) {
+                v.charging = true;
+                v.chargeTime = 0;
+                v.fireLoop = playWeaponSound(v, 2, true);
+            }
+            v.chargeTime += milliseconds;
+            return;
+        }
+        if (v.charging) {
+            v.charging = false;
+            if (v.fireLoop >= 0)
+                stopVoice(v.fireLoop);
+            v.fireLoop = -1;
+            auto found = v.clip.find(weapon->number);
+            int& bullets = found != v.clip.end() ? found->second : (v.clip[weapon->number] = weapon->clipBullets);
+            const int used = std::max(weapon->bulletsPerShot, 1);
+            if (v.chargeTime > 1000 && bullets >= used && character.rightHand < character.rightHands.size()) {
+                bullets -= used;
+                playWeaponSound(v, 0);
+                throwProjectile(v, character.rightHands[character.rightHand], *weapon, 2.0f);
+                weaponFired(v, character);
+            }
+        }
+        return;
+    }
+    if (!firing) {
+        if (v.fireLoop >= 0)
+            stopVoice(v.fireLoop);
+        v.fireLoop = -1;
+        if (v.boltMissLoop >= 0)
+            stopVoice(v.boltMissLoop);
+        v.boltMissLoop = -1;
+        v.steadyFiring = false;
+        v.fireTime = v.fireNext = 0;
+        return;
+    }
+    if (!v.steadyFiring) {
+        v.steadyFiring = true;
+        if (weaponClass != kLightningWeapon) {
+            playWeaponSound(v, 0);
+            v.fireLoop = playWeaponSound(v, 2, true);
+        }
+        weaponFired(v, character);
+    }
+    for (ParticleEmitter& e : v.weaponEmitters)
+        e.keepEmitting();
+    auto found = v.clip.find(weapon->number);
+    int& bullets = found != v.clip.end() ? found->second : (v.clip[weapon->number] = weapon->clipBullets);
+    const int used = std::max(weapon->bulletsPerShot, 1);
+    int ticks = 0;
+    v.fireTime += milliseconds;
+    // The lightning's bolts go to the actors aimed at under 4 m every frame,
+    // and hurt them by its bullets of the frame (FUN_0046bb49)
+    std::vector<AimedActor> reached;
+    if (weaponClass == kLightningWeapon) {
+        v.muzzleFlash = 0;  // its +0xC flash is not made (FUN_0046b6e7)
+        for (const AimedActor& t : aimedActors(v.logic.actors, v.mover, v.logic.hasCollision ? &v.logic.collision : nullptr))
+            if (t.distance < 400) {
+                const LevelActor& a = v.logic.actors[size_t(t.actor)];
+                const std::array<float, 3> at{ a.body.x, a.body.y, a.body.z + aimHeight(a.kind) };
+                const size_t perBolt = v.boltEmitters.size() / 3;
+                for (size_t k = 0; k < perBolt; k++) {
+                    ParticleEmitter& e = v.boltEmitters[reached.size() * perBolt + k];
+                    std::memcpy(e.place, at.data(), sizeof(e.place));
+                    e.keepEmitting();
+                }
+                // The bolt's light where it lands, its animation going on
+                // and on (its +0x74)
+                const HeldPart& part = character.rightHands[character.rightHand];
+                Viewer::WeaponLight& light = v.boltLights[reached.size()];
+                std::memcpy(light.place, at.data(), sizeof(light.place));
+                const int la = part.boltLights.empty() ? -1 : part.boltLights[0];
+                if (!light.player.playing() && la >= 0 && size_t(la) < part.lightAnimations.size()) {
+                    light.player.start(&part.lightAnimations[size_t(la)], light.look);
+                    light.look.shown = true;
+                }
+                reached.push_back(t);
+                v.bolts.push_back(at);
+                if (reached.size() == 3)
+                    break;
+            }
+        // Reaching someone: +0xC once and +0xE going round; no one: +0x12
+        // going round
+        if (!reached.empty()) {
+            if (v.boltMissLoop >= 0)
+                stopVoice(v.boltMissLoop);
+            v.boltMissLoop = -1;
+            if (v.fireLoop < 0) {
+                playWeaponSound(v, 0);
+                v.fireLoop = playWeaponSound(v, 2, true);
+            }
+        } else {
+            if (v.fireLoop >= 0)
+                stopVoice(v.fireLoop);
+            v.fireLoop = -1;
+            if (v.boltMissLoop < 0)
+                v.boltMissLoop = playWeaponSound(v, 6, true);
+        }
+    }
+    while (v.fireNext < v.fireTime && weapon->delay > 0) {
+        v.fireNext += weapon->delay;
+        if (bullets < used) {
+            v.fireTime = v.fireNext = 0;
+            break;
+        }
+        bullets -= used;
+        ticks++;
+    }
+    if (ticks == 0)
+        return;
+    for (const AimedActor& t : reached) {
+        LevelActor& a = v.logic.actors[size_t(t.actor)];
+        const NpcCharacteristics* npc = a.kind >= 0 && a.kind < kNpcKinds ? &v.npcs[size_t(a.kind)] : nullptr;
+        if (hurtActor(a, weapon->damage * ticks, npc, t.distance, weapon->number))
+            actorHit(v, size_t(t.actor), weapon->impact);
+    }
+    auto hurt = [&](size_t k, float distance) {
+        LevelActor& a = v.logic.actors[k];
+        const NpcCharacteristics* npc = a.kind >= 0 && a.kind < kNpcKinds ? &v.npcs[size_t(a.kind)] : nullptr;
+        if (hurtActor(a, weapon->damage * ticks, npc, distance, weapon->number))
+            actorHit(v, k, weapon->impact);
+    };
+    if (weaponClass == kLightningWeapon)
+        return;
+    float stream[3];
+    std::memcpy(stream, v.muzzle, sizeof(stream));
+    for (const ParticleEmitter& e : v.weaponEmitters)
+        plasmaPoint(e, stream);
+    for (size_t k = 0; k < v.logic.actors.size(); k++) {
+        const LevelActor& a = v.logic.actors[k];
+        if (a.presence != ActorPresence::Here || !a.shown || a.life == 0)
+            continue;
+        const float at[3] = { a.body.x, a.body.y, a.body.z + aimHeight(a.kind) };
+        const float fromMuzzle = std::hypot(at[0] - v.muzzle[0], at[1] - v.muzzle[1], at[2] - v.muzzle[2]);
+        const float fromStream = std::hypot(at[0] - stream[0], at[1] - stream[1], at[2] - stream[2]);
+        if (fromMuzzle < kCharacterRadius + 50 || fromStream < kCharacterRadius + 40)
+            hurt(k, fromMuzzle);
     }
 }
 
@@ -2711,7 +3580,7 @@ void shoot(Viewer& v, const WeaponCharacteristics& weapon)
 {
     if (!v.logicLoaded)
         return;
-    const int target = aimedActor(v.logic.actors, v.mover, kShotRange, kShotCone);
+    const int target = aimedActor(v.logic.actors, v.mover, v.logic.hasCollision ? &v.logic.collision : nullptr);
     if (target < 0)
         return;
     LevelActor& a = v.logic.actors[size_t(target)];
@@ -2745,7 +3614,21 @@ void showLight(Viewer& v)
         worldToCamera(v.scene, v.beamPlace, place);
         worldDirectionToCamera(v.scene, v.beamAim, aim);
     }
-    setFlashlight(on, place, aim, kFlashlightReach);
+    setFlashlight(on, place, aim, v.beamShape.reach, v.beamShape.coneSquared, v.beamColour);
+    // The beam seen in the camera's mirror (0x41C4A0: the flashlight turned
+    // over by the mirror's matrix, the scene's +0xAC)
+    {
+        float mirrorPlace[3] = {}, mirrorAim[3] = { 0, 1, 0 };
+        const bool mirror = v.sceneShown && v.scene.mirror.on;
+        if (mirror && on) {
+            float p[3], a[3];
+            mirrorPoint(v.scene, v.beamPlace, p);
+            mirrorDirection(v.scene, v.beamAim, a);
+            worldToCamera(v.scene, p, mirrorPlace);
+            worldDirectionToCamera(v.scene, a, mirrorAim);
+        }
+        setMirror(mirror, v.scene.mirror.rect, mirrorPlace, mirrorAim);
+    }
     // The lights of type 2 that reach the camera's scene: those of the list
     // +0x3C8 (their field +0x40 at 0; FUN_0041c6d0, FUN_00419e50)
     std::vector<SceneLight> sceneLights;
@@ -2773,6 +3656,17 @@ void showLight(Viewer& v)
             light.reach = look.reach;
             for (int i = 0; i < 3; i++)
                 light.colour[i] = float(look.colour[i]) / 255.0f;
+            sceneLights.push_back(light);
+        }
+    if (v.sceneShown && v.light == LightMode::Flashlight)
+        for (const ShownLight& shown : animatedLights(v)) {
+            if (!shown.look->lightsScene)
+                continue;
+            SceneLight light;
+            worldToCamera(v.scene, shown.place, light.place);
+            light.reach = shown.look->reach;
+            for (int i = 0; i < 3; i++)
+                light.colour[i] = float(shown.look->colour[i]) / 255.0f;
             sceneLights.push_back(light);
         }
     setSceneLights(sceneLights);
@@ -2867,13 +3761,15 @@ void addBlinkQuads(const Viewer& v, std::vector<GlowQuad>& out)
     beat = std::min(beat, 0xFF);
     const float angle = std::fmod(float(clock) * 5.0f, 360.0f) * 3.14159265f / 180.0f;
     for (const LevelObject& object : v.logic.objects) {
-        if (!object.visible || (object.flags & (0x10 | 0x100)) == 0)
+        // Its glint: with the object and its own switch (flag 0x20, function
+        // 97; FUN_00468c2f)
+        if (!object.visible || !object.shadowVisible || (object.flags & (0x10 | 0x100)) == 0)
             continue;
         float light = 128;
         if (object.flags & 0x40) {
             if (!v.beamOn)
                 continue;
-            light = 255.0f * flashlightStrength(v.beamPlace, v.beamAim, object.place);
+            light = 255.0f * flashlightStrength(v.beamPlace, v.beamAim, object.place, v.beamShape);
             if (light <= 0)
                 continue;
         }
@@ -2989,8 +3885,20 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
         draw(e);
     for (const ParticleEmitter& e : v.weaponEmitters)
         draw(e);
+    for (const ParticleEmitter& e : v.boltEmitters)
+        draw(e);
+    for (const Viewer::Projectile& p : v.projectiles) {
+        for (const ParticleEmitter& e : p.trail)
+            draw(e);
+        for (const ParticleEmitter& e : p.blast)
+            draw(e);
+    }
     for (const Viewer::ActorEffects& effects : v.actorEffects)
         for (const ParticleEmitter& e : effects.emitters)
+            if (e.system())
+                draw(e);
+    for (const Viewer::ObjectParts& parts : v.objectParts)
+        for (const ParticleEmitter& e : parts.emitters)
             if (e.system())
                 draw(e);
     if (v.rainOn)
@@ -3062,7 +3970,12 @@ std::vector<GlowQuad> titleLogoQuads(Viewer& v, int milliseconds)
 // hand, FUN_00417d64) seen in front of the camera, by how much the hand
 // points at the camera (the hand's +y against the view, FUN_00417dcb): more
 // than 0, the FLARE and GLOW pictures (96 pixels, their colour that much);
-// more than 0.8984375, also the LINE streak, 60 pixels to each side
+// more than 0.8984375, also the LINE streak, 60 pixels to each side. In a
+// camera with a mirror it is drawn a second time as seen in the mirror, only
+// inside its rectangle (the loop over DAT_00505b29 + 1 with the mirror's
+// matrix DAT_00505888 and FUN_00489280)
+void addFlareRects(Viewer& v, const HandLight& light, const float world[3], const float worldAim[3],
+                   const float* clip);
 void placeFlare(Viewer& v, const HeldPart& hand, const BoneMatrix& wrist, const float turn[9])
 {
     v.flareRects.clear();
@@ -3071,14 +3984,28 @@ void placeFlare(Viewer& v, const HeldPart& hand, const BoneMatrix& wrist, const 
         return;
     useFlareHand(v, light);
     const float* rest = hand.model.bones[2].rest;
-    float local[3], world[3], camera[3], aim[3];
+    float local[3], world[3];
     for (int k = 0; k < 3; k++)
         local[k] = wrist.m[0][k] * rest[0] + wrist.m[1][k] * rest[1] + wrist.m[2][k] * rest[2] + wrist.m[3][k];
     const float feet[3] = { v.mover.x, v.mover.y, v.mover.z };
     for (int k = 0; k < 3; k++)
         world[k] = turn[3 * k] * local[0] + turn[3 * k + 1] * local[1] + turn[3 * k + 2] * local[2] + feet[k];
+    addFlareRects(v, light, world, v.beamAim, nullptr);
+    if (v.scene.mirror.on) {
+        float mirrored[3], mirroredAim[3];
+        mirrorPoint(v.scene, world, mirrored);
+        mirrorDirection(v.scene, v.beamAim, mirroredAim);
+        addFlareRects(v, light, mirrored, mirroredAim, v.scene.mirror.rect);
+    }
+}
+
+void addFlareRects(Viewer& v, const HandLight& light, const float world[3], const float worldAim[3],
+                   const float* clip)
+{
+    float camera[3], aim[3];
     worldToCamera(v.scene, world, camera);
-    worldDirectionToCamera(v.scene, v.beamAim, aim);
+    worldDirectionToCamera(v.scene, worldAim, aim);
+    const size_t first = v.flareRects.size();
     const float facing = std::min(1.0f, -aim[1]);
     if (camera[1] <= 1.0f || facing <= 0.0f)
         return;
@@ -3107,6 +4034,23 @@ void placeFlare(Viewer& v, const HeldPart& hand, const BoneMatrix& wrist, const 
     v.flareRects.push_back({ x - 48, y - 48, 96, 96, 0, 0, 64 * u, 64 * w, colour(red, green, blue, half), true });
     v.flareRects.push_back({ x - 48, y - 48, 96, 96, kGlowGlowLeft * u, 0, (kGlowGlowLeft + 64) * u, 64 * w,
                              colour(red, green, blue, half * half), true });
+    if (!clip)
+        return;
+    // Cut to the mirror's rectangle (its texture coordinates with it)
+    for (size_t k = v.flareRects.size(); k-- > first;) {
+        OverlayRect& r = v.flareRects[k];
+        const float left = std::max(r.x, clip[0]), right = std::min(r.x + r.width, clip[0] + clip[2]);
+        const float top = std::max(r.y, clip[1]), bottom = std::min(r.y + r.height, clip[1] + clip[3]);
+        if (right <= left || bottom <= top) {
+            v.flareRects.erase(v.flareRects.begin() + std::ptrdiff_t(k));
+            continue;
+        }
+        const float du = (r.u1 - r.u0) / r.width, dv = (r.v1 - r.v0) / r.height;
+        const float u0 = r.u0 + (left - r.x) * du, u1 = r.u0 + (right - r.x) * du;
+        const float v0 = r.v0 + (top - r.y) * dv, v1 = r.v0 + (bottom - r.y) * dv;
+        r.x = left, r.y = top, r.width = right - left, r.height = bottom - top;
+        r.u0 = u0, r.u1 = u1, r.v0 = v0, r.v1 = v1;
+    }
 }
 
 // The beam of the flashlight the character holds in its left hand, if it is
@@ -3142,6 +4086,10 @@ void aimFlashlight(Viewer& v, const Character& c, const std::vector<BoneMatrix>&
     v.beamAim[1] = std::cos(heading) * std::cos(pitch);
     v.beamAim[2] = std::sin(pitch);
     v.beamOn = true;
+    const HandLight& light = c.leftHands[c.leftHand].light;
+    v.beamShape = flashlightShape(light.flags);
+    for (int k = 0; k < 3; k++)
+        v.beamColour[k] = float((light.spotColour >> (8 * k)) & 0xFF) / 255.0f;
     placeFlare(v, c.leftHands[c.leftHand], b, turn);
 }
 
@@ -3246,6 +4194,29 @@ bool levelLit(const Viewer& v)
 // hero's while the flashlight is on (FUN_0043a3e0 makes it, FUN_0043a655
 // places it every frame: grey 0x78, reaching 80 cm, 20 cm over the hero's
 // bone 3, the chest)
+// The lights the weapons' and actors' property animations drive that are on
+// now, with their places
+std::vector<ShownLight> animatedLights(const Viewer& v)
+{
+    std::vector<ShownLight> out;
+    auto add = [&](const LightLook& look, const float* place) {
+        if (!look.shown || look.reach <= 0 || look.colour[0] + look.colour[1] + look.colour[2] == 0)
+            return;
+        out.push_back({ &look, { place[0], place[1], place[2] } });
+    };
+    add(v.muzzleLight.look, v.muzzleLight.place);
+    for (const Viewer::Projectile& p : v.projectiles)
+        add(p.lightLook, p.place);
+    for (const Viewer::WeaponLight& l : v.boltLights)
+        add(l.look, l.place);
+    for (size_t k = 0; k < v.actorEffects.size() && k < v.logic.actors.size(); k++) {
+        const LevelActor& a = v.logic.actors[k];
+        const float at[3] = { a.body.x, a.body.y, a.body.z + aimHeight(a.kind) };
+        add(v.actorEffects[k].lightLook, at);
+    }
+    return out;
+}
+
 std::vector<PointLight> levelLights(const Viewer& v)
 {
     std::vector<PointLight> lights;
@@ -3270,6 +4241,15 @@ std::vector<PointLight> levelLights(const Viewer& v)
         for (float& c : light.colour)
             c = v.flashStrength * float(v.flashLeft) / float(kFlashMilliseconds);
         light.reach = 100000.0f;
+        lights.push_back(light);
+    }
+    // The weapons' and actors' lights their animations drive
+    for (const ShownLight& shown : animatedLights(v)) {
+        PointLight light;
+        std::memcpy(light.place, shown.place, sizeof(light.place));
+        for (int i = 0; i < 3; i++)
+            light.colour[i] = float(shown.look->colour[i]) / 255.0f;
+        light.reach = shown.look->reach;
         lights.push_back(light);
     }
     // The lights of the list +0x3C8 (type 2; FUN_0044f99f)
@@ -3405,6 +4385,7 @@ void poseHeroObject(Viewer& v, std::vector<PosedPiece>& out)
         poseSkeleton(model, model.animations.size(), 0, bones);
     PosedPiece piece{ &model, {} };
     skinVertices(model, bones, piece.vertices);
+    poseShadow(piece, model, bones);
     turnAboutZ(v.mover.heading, piece.turn);
     piece.place[0] = v.mover.x;
     piece.place[1] = v.mover.y;
@@ -3461,6 +4442,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
             poseLevelObjects(v, pieces);
             poseLevelActors(v, pieces);
             poseMovers(v, pieces);
+            poseProjectiles(v, pieces);
         }
         placePieces(pieces, v.scene, levelLit(v) ? 1 : 0);
         return;
@@ -3474,6 +4456,9 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         const int before = v.mover.animation;
         const WeaponCharacteristics* weapon = heldWeapon(character);
         v.mover.armed = weapon != nullptr;
+        const int weaponClass = heldWeaponClass(character);
+        v.mover.steadyFire = weapon && (weaponClass == kPlasmaWeapon || weaponClass == kLightningWeapon
+                                        || weaponClass == kPulsarWeapon);
         // The clip and the box of the weapon held: a shot with an empty clip
         // reloads if there are bullets in the box
         v.mover.clipEmpty = v.mover.canReload = false;
@@ -3505,9 +4490,15 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
                 v.ledAnimation = -1;
         } else if (v.onPath)
             stepPath(v, character.model, frameMilliseconds);
-        else if (actions)
+        else if (actions) {
+            v.mover.others.clear();
+            if (v.logicLoaded)
+                for (const LevelActor& a : v.logic.actors)
+                    if (a.presence == ActorPresence::Here && a.life != 0)
+                        v.mover.others.push_back({ a.body.x, a.body.y, a.body.z });
             moveCharacter(v.mover, character.model, *actions, actionVariation(character, v.flashlightOn),
                           v.heroLed ? v.ledButtons : buttons, frameMilliseconds, collision);
+        }
         stepLedHero(v, frameMilliseconds);
         lockOn(v, weapon, frameMilliseconds);
         if (weapon && v.mover.reloaded)
@@ -3521,18 +4512,27 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
             if (bullets < used)
                 playWeaponSound(v, 3);
             else {
-                bullets -= used;
                 // The pad shakes and the level's script for shots starts with
                 // the weapon (FUN_004346c0)
                 rumblePad(float(0x80) / 255.0f, 10 * 1000 / 60);
                 if (v.scripts.shotScript() >= 0)
                     v.scripts.startEvent(v.scripts.shotScript(), { weapon->number, 0, 0 });
-                // The shot: +0xC (FUN_0046a0e2)
-                playWeaponSound(v, 0);
-                shoot(v, *weapon);
-                weaponFired(v, character);
+                // The shot: +0xC (FUN_0046a0e2). The weapons that fire on and
+                // on only check they have bullets here (FUN_0046b180): their
+                // bullets and harm go by their clock
+                if (!v.mover.steadyFire) {
+                    bullets -= used;
+                    playWeaponSound(v, 0);
+                    const HeldPart& part = character.rightHands[character.rightHand];
+                    if (weaponClass == kProjectileWeapon && part.hasProjectile)
+                        throwProjectile(v, part, *weapon, 1.0f);
+                    else
+                        shoot(v, *weapon);
+                    weaponFired(v, character);
+                }
             }
         }
+        steadyFire(v, character, weapon, weaponClass, v.heroLed ? v.ledButtons : buttons, int(frameMilliseconds));
         heroSounds(v);
         if (v.mover.state != state || v.mover.animation != before)
             showTitle(v);
@@ -3586,6 +4586,8 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     poseLevelObjects(v, pieces);
     poseLevelActors(v, pieces);
     poseMovers(v, pieces);
+    poseProjectiles(v, pieces);
+    poseBolts(v, pieces);
     poseHeroObject(v, pieces);
     posePickup(v, pieces);
     placePieces(pieces, v.scene, levelLit(v) ? 1 : 0, levelLights(v));
@@ -3640,16 +4642,33 @@ void weaponFired(Viewer& v, const Character& c)
     const HeldPart& part = c.rightHands[c.rightHand];
     if (v.weaponEmittersOf != &part) {
         v.weaponEmitters.clear();
+        v.boltEmitters.clear();
+        const bool lightning = part.weaponClass == kLightningWeapon;
         const auto at = v.weaponSystemsAt.find(&part);
-        if (at != v.weaponSystemsAt.end())
+        if (at != v.weaponSystemsAt.end()) {
             for (size_t k = 0; k < part.systems.size() && at->second + k < v.particleSystems.size(); k++)
-                v.weaponEmitters.emplace_back(&v.particleSystems[at->second + k]);
+                if (!lightning || k < part.muzzleSystems)
+                    v.weaponEmitters.emplace_back(&v.particleSystems[at->second + k]);
+            if (lightning)
+                for (int bolt = 0; bolt < 3; bolt++)
+                    for (size_t k = part.muzzleSystems; k < part.systems.size() && at->second + k < v.particleSystems.size(); k++)
+                        v.boltEmitters.emplace_back(&v.particleSystems[at->second + k]);
+        }
         v.weaponEmittersOf = &part;
     }
     for (ParticleEmitter& e : v.weaponEmitters) {
         std::memcpy(e.place, v.muzzle, sizeof(v.muzzle));
         e.turn = v.mover.heading;
         e.keepEmitting();
+    }
+    // Its light's animation starts again (FUN_0041775d on its pairs of kind 3)
+    if (!part.muzzleLights.empty()) {
+        const int a = part.muzzleLights[0];
+        if (a >= 0 && size_t(a) < part.lightAnimations.size()) {
+            v.muzzleLight.player.finish(v.muzzleLight.look);
+            v.muzzleLight.player.start(&part.lightAnimations[size_t(a)], v.muzzleLight.look);
+            v.muzzleLight.look.shown = true;
+        }
     }
     v.muzzleFlash = 70;  // about two frames of the game
 }
@@ -3663,7 +4682,9 @@ void loadHeldParts(const std::string& data, const std::vector<std::string>& file
             HeldPart part{ file, std::move(models[0]), {} };
             int flash = -1;
             std::vector<int> systems;
-            if (loadWeaponEffects(data, file, flash, systems)) {
+            part.muzzleSystems = 0;
+            if (loadWeaponEffects(data, file, flash, systems, &part.muzzleSystems, &part.muzzleLights, &part.boltLights)) {
+                loadPropertyAnimationsOf(data, file, part.lightAnimations);
                 if (flash > 0 && size_t(flash) < models.size()) {
                     part.flash = std::move(models[size_t(flash)]);
                     part.hasFlash = true;
@@ -3676,6 +4697,21 @@ void loadHeldParts(const std::string& data, const std::vector<std::string>& file
             }
             loadWeaponActions(data, file, part.actions);
             loadWeaponSounds(data, file, part.soundSlots);
+            part.weaponClass = loadWeaponClass(data, file);
+            WeaponProjectile thrown;
+            if (loadWeaponProjectile(data, file, thrown) && size_t(thrown.model) < models.size()) {
+                part.hasProjectile = true;
+                part.projectile = std::move(models[size_t(thrown.model)]);
+                std::vector<ParticleSystem> all;
+                loadParticleSystemsOf(data, file, all);
+                for (int k : thrown.trail)
+                    if (k >= 0 && size_t(k) < all.size())
+                        part.trailSystems.push_back(all[size_t(k)]);
+                for (int k : thrown.blast)
+                    if (k >= 0 && size_t(k) < all.size())
+                        part.blastSystems.push_back(all[size_t(k)]);
+                part.projectileInfo = std::move(thrown);
+            }
             loadHandLight(data, file, part.light);
             out.push_back(std::move(part));
         }
@@ -4014,6 +5050,7 @@ void openInventory(Viewer& v)
     setFlashlight(false, std::array<float, 3>{}.data(), std::array<float, 3>{}.data(), kFlashlightReach);
     setForegroundMesh({}, {}, 0, 0, 0, nullptr);
     setShadows({}, 0);
+    setShadowVolumes({});
     setGlows({});
     setGlowQuads({});
     setCinemaBands(0);
@@ -4022,10 +5059,20 @@ void openInventory(Viewer& v)
     v.inventoryTextures = nullptr;
 }
 
-// Closes it: the game's picture, mesh and models back
+// Closes it: the game's picture, mesh and models back. The left hand is the
+// flashlight the hero has (FUN_004433ec): with the blue lens (0x55) hand3,
+// with the metal cover (0x7F) hand4, unless the plain flashlight (0x4F) is
+// there too; else hand1
 void closeInventory(Viewer& v)
 {
     inventorySound(v, 5);
+    if (v.character < v.characters.size()) {
+        const auto& inventory = v.scripts.state().inventory;
+        const bool plain = hasItem(inventory, 0x4F);
+        const int hand = hasItem(inventory, 0x55) && !plain ? 3 : hasItem(inventory, 0x7F) && !plain ? 4 : 1;
+        Character& c = v.characters[v.character];
+        c.leftHand = leftHandNumber(c, hand);
+    }
     setModel({}, {});
     showMenuScreen(v, MenuScreen::Playing);
     showCamera(v);
@@ -4278,19 +5325,11 @@ void openSavePage(Viewer& v)
     showInventoryStep(v, InventoryStep::Save);
 }
 
-// Leaves the save page: saved, the charm has a use less (FUN_0044632b); back
+// Leaves the save page (the charm lost its use as it saved); back
 // to the items
-void closeSavePage(Viewer& v, bool saved)
+void closeSavePage(Viewer& v)
 {
     InventoryScreen& s = v.inventory;
-    if (saved) {
-        Inventory& inventory = v.scripts.state().inventory;
-        const int count = itemCount(inventory, 0x7E) - 1;
-        if (count > 0)
-            setItemCount(inventory, 0x7E, count);
-        else
-            dropItem(inventory, 0x7E);
-    }
     s.entries = inventoryEntries(v, s.part);
     s.entry = std::min(s.entry, std::max(int(s.entries.size()) - 1, 0));
     showInventoryStep(v, InventoryStep::Items);
@@ -4314,7 +5353,18 @@ void saveKey(Viewer& v, bool up, bool down, bool use, bool back)
         return;
     }
     const auto save = [&](int slot) {
+        // The use is taken before writing, so the save has the charm with
+        // one use less (the game takes it once saved, FUN_0044632b); given
+        // back if it could not save
+        Inventory& inventory = v.scripts.state().inventory;
+        const int uses = itemCount(inventory, 0x7E);
+        if (uses > 1)
+            setItemCount(inventory, 0x7E, uses - 1);
+        else
+            dropItem(inventory, 0x7E);
         const bool done = saveGameTo(v, saveSlotName(slot));
+        if (!done && uses > 0)
+            takeItem(inventory, 0x7E, uses, v.scripts.weapons());
         page.rows.clear();
         page.lines[0] = done ? text(0x10) : text(0x29);  // "Save completed. OK." / "Save could not complete correctly"
         page.lines[1] = done ? text(0x11) : std::string();
@@ -4325,7 +5375,7 @@ void saveKey(Viewer& v, bool up, bool down, bool use, bool back)
     case InventorySavePage::Stage::Slots:
         if (back) {
             inventorySound(v, 4);
-            closeSavePage(v, false);
+            closeSavePage(v);
         } else if (use && page.chosen < rows) {
             inventorySound(v, 0);
             const int slot = page.slots[size_t(page.chosen)];
@@ -4343,14 +5393,14 @@ void saveKey(Viewer& v, bool up, bool down, bool use, bool back)
     case InventorySavePage::Stage::Overwrite:
         if (back || (use && page.chosen == 0)) {
             inventorySound(v, 4);
-            closeSavePage(v, false);
+            closeSavePage(v);
         } else if (use)
             save(page.slot);
         break;
     case InventorySavePage::Stage::Saved:
         if (use || back) {
             inventorySound(v, 1);
-            closeSavePage(v, page.slot >= 0);
+            closeSavePage(v);
         }
         break;
     }
@@ -4539,6 +5589,7 @@ bool saveGameTo(Viewer& v, const std::string& name)
     g.flashlightOn = v.flashlightOn;
     g.leftHand = int(v.characters[v.character].leftHand);
     g.rightHand = int(v.characters[v.character].rightHand);
+    rememberObjects(v);
     g.state = v.scripts.state();
     g.variables = v.scripts.variables();
     g.musicFiles = v.musicFiles;
@@ -4595,6 +5646,7 @@ void showLoading(Viewer& v)
     setGlows({});
     setGlowQuads({});
     setShadows({}, 0);
+    setShadowVolumes({});
     setOverlay(loadingRects(v.menu));
     int width = 0, height = 0;
     windowPixelSize(width, height);
@@ -4628,6 +5680,7 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
     changeLevel(v, 0);
     loadLogic(v);
     v.scripts.state() = g.state;
+    recallObjects(v);
     if (g.variables.size() == v.scripts.variables().size())
         v.scripts.variables() = g.variables;
     v.mover.x = g.place[0];
@@ -4932,8 +5985,8 @@ int& volumeOf(GameSettings& s, int item)
 // The keys of the game's pause (FUN_0045b4ed, FUN_00459f51, FUN_0045ac32,
 // FUN_0045997e; the sounds of menu\ingame2: 3 moving, 0 accepted, 2 not
 // possible, 4 back, 1 done): up and down choose (round), Enter accepts, Esc
-// goes back (on the main screen it only sounds), left and right change a
-// volume by 16. False to quit the program
+// goes back (on the main screen, ours: back to the game; the game only
+// sounds), left and right change a volume by 16. False to quit the program
 bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, bool left, bool right)
 {
     TitleMenu& m = v.menu;
@@ -4958,6 +6011,11 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         playMenuSound(v, sounds, 3);
         return true;
     }
+    if (p.screen == PauseScreen::Video && p.chosen < 5 && (left || right)) {
+        playMenuSound(v, sounds, 3);
+        changeVideoSetting(v, p.chosen, left ? -1 : 1);
+        return true;
+    }
     if (p.screen == PauseScreen::Options && p.chosen < 3 && (left || right)) {
         static const int items[3] = { kEffectsVolume, kMusicVolume, kDialogueVolume };
         int& volume = volumeOf(v.settings, items[p.chosen]);
@@ -4973,11 +6031,15 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         return true;
     }
     if (back) {
-        if (p.screen == PauseScreen::Main)
-            playMenuSound(v, sounds, 2);
-        else {
+        if (p.screen == PauseScreen::Main) {
+            // Ours: back to the game, as Resume Game (the game only sounds 2)
             playMenuSound(v, sounds, 4);
-            p.target = p.screen == PauseScreen::Controls ? PauseScreen::Options : PauseScreen::Main;
+            p.open = false;
+            showMenuScreen(v, MenuScreen::Playing);
+        } else {
+            playMenuSound(v, sounds, 4);
+            p.target = p.screen == PauseScreen::Controls || p.screen == PauseScreen::Video ? PauseScreen::Options
+                                                                                         : PauseScreen::Main;
             p.header = pauseText(m, p.target == PauseScreen::Options ? 0x15 : 5);
         }
         return true;
@@ -5003,8 +6065,21 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
             p.header = m.controlNames.empty() ? std::string() : m.controlNames[0];
             p.target = PauseScreen::Controls;
         } else if (chosen == 4) {
+            p.header = "VIDEO";
+            p.target = PauseScreen::Video;
+        } else if (chosen == 5) {
             p.header = pauseText(m, 5);
             p.target = PauseScreen::Main;
+        }
+        break;
+    case PauseScreen::Video:
+        if (chosen < 5) {
+            playMenuSound(v, sounds, 3);
+            changeVideoSetting(v, chosen, 1);
+        } else {
+            playMenuSound(v, sounds, 4);
+            p.header = pauseText(m, 0x15);
+            p.target = PauseScreen::Options;
         }
         break;
     case PauseScreen::Quit:
@@ -5035,6 +6110,52 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         break;
     }
     return true;
+}
+
+// The menu shows the video settings as they are
+void showVideoSettings(Viewer& v)
+{
+    v.menu.frameRate = v.settings.frameRate;
+    v.menu.verticalSync = v.settings.verticalSync;
+    v.menu.fullscreen = v.settings.fullscreen;
+    v.menu.antialiasing = v.settings.antialiasing;
+    int width = 0, height = 0;
+    windowPixelSize(width, height);
+    const int h = v.settings.resolution;
+    if (!v.settings.fullscreen)  // the window's size
+        v.menu.resolution = std::to_string(width) + " x " + std::to_string(height);
+    else if (h <= 0 || height <= 0)  // the screen's
+        v.menu.resolution = "Screen (" + std::to_string(width) + " x " + std::to_string(height) + ")";
+    else  // that height at the screen's shape
+        v.menu.resolution = std::to_string(int(float(h) * float(width) / float(height) + 0.5f)) + " x "
+                            + std::to_string(h);
+}
+
+// Video (ours), in the rows' order: fullscreen or a window (which 0), the
+// resolution (1: in a window its size, on the whole screen the height
+// drawn), the edges smoothed (2), the frame rate (3) to the next or the one
+// before (step), the vertical sync on or off (4); kept and used at once
+void changeVideoSetting(Viewer& v, int which, int step)
+{
+    if (which == 0) {
+        v.settings.fullscreen = !v.settings.fullscreen;
+        applyDisplaySettings(v.settings);
+    } else if (which == 1) {
+        if (v.settings.fullscreen)
+            v.settings.resolution = nextResolution(v.settings.resolution, step);
+        else {
+            v.settings.windowWidth = nextWindowWidth(v.settings.windowWidth, step);
+            applyDisplaySettings(v.settings);
+        }
+    } else if (which == 2)
+        v.settings.antialiasing = nextAntialiasing(v.settings.antialiasing, step);
+    else if (which == 3)
+        v.settings.frameRate = nextFrameRate(v.settings.frameRate, step);
+    else
+        v.settings.verticalSync = !v.settings.verticalSync;
+    showVideoSettings(v);
+    applyVideoSettings(v.settings);
+    saveSettings(v.settings);
 }
 
 // The game ends and the title comes back (FUN_0044d344 with 3)
@@ -5077,7 +6198,8 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
     const bool left = isControl(game, kActionLeft, code), right = isControl(game, kActionRight, code);
     const char* const sounds = "menu\\menu2.";
     const bool wheel = m.screen == MenuScreen::Title || m.screen == MenuScreen::QuitConfirm
-                       || m.screen == MenuScreen::Options || m.screen == MenuScreen::LoadList;
+                       || m.screen == MenuScreen::Options || m.screen == MenuScreen::LoadList
+                       || m.screen == MenuScreen::Video;
     if (wheel && (up || down)) {
         const int before = m.wheelChosen;
         turnWheel(m, down ? 1 : -1);
@@ -5140,6 +6262,8 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
                 m.stereo = v.settings.stereo;
                 applySoundSettings(v.settings);
                 saveSettings(v.settings);
+            } else if (item == kVideo) {
+                openMenu(v, MenuScreen::Video, kDisplayMode);
             } else if (item == kControllerConfiguration) {
                 showControlKeys(v);
                 m.controlRow = 0;
@@ -5151,6 +6275,23 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
                 m.volume = volumeOf(v.settings, item);
                 showMenuScreen(v, MenuScreen::Volume);
             }
+        }
+    } else if (m.screen == MenuScreen::Video) {
+        // Ours: use or right the next value, left the one before; back to
+        // the options with Video chosen
+        const int item = wheelItem(m);
+        if (back) {
+            playMenuSound(v, sounds, 1);
+            openMenu(v, MenuScreen::Options, kVideo);
+        } else if (use || left || right) {
+            playMenuSound(v, sounds, 3);
+            changeVideoSetting(v,
+                               item == kDisplayMode   ? 0
+                               : item == kResolution    ? 1
+                               : item == kAntialiasing  ? 2
+                               : item == kFrameRate     ? 3
+                                                        : 4,
+                               left ? -1 : 1);
         }
     } else if (m.screen == MenuScreen::Volume) {
         // FUN_0047f060: left 8 lower (under 10: 0), right 8 higher (up to 127)
@@ -5245,9 +6386,15 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
     return true;
 }
 
+uint32_t puzzleButtonsHeld(const Viewer& v);
+void showQuestion(Viewer& v);
+bool useOnText(Viewer& v);
+
 // A frame while a script shows a full-screen picture (functions 8, 63): the
-// game stops; the use key, Enter, Esc or a click close it, or its time runs
-// out. Then the camera comes back. False if there is none (a game frame)
+// game stops. Function 8's goes when its time runs out or one of its buttons
+// is pressed after being let go (FUN_004a456b); function 63's stays behind
+// the message that follows (shown over it, with its keys) and goes with it.
+// Then the camera comes back. False if there is none (a game frame)
 bool documentFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyPress>& keys)
 {
     const LevelScripts::Document* document = v.scripts.document();
@@ -5272,20 +6419,226 @@ bool documentFrame(Viewer& v, const std::vector<int>& codes, const std::vector<K
         setOverlay({});
         v.documentShown = document->name;
         v.documentSince = milliseconds();
+        v.documentLetGo = false;
+        v.documentHadText = false;
         v.useBlocked = true;
     }
+    const uint32_t held = puzzleButtonsHeld(v);
+    if (document->held) {
+        // Function 63's: the message that follows is shown over it, and
+        // closing that one lets the picture go
+        const bool text = v.scripts.message() || v.scripts.question();
+        if (text) {
+            v.documentHadText = true;
+            const LevelScripts::Question* question = v.scripts.question();
+            for (int code : codes) {
+                if (isControl(v.gameKeys, kActionUse, code))
+                    useOnText(v);
+                else if (question && (isControl(v.gameKeys, kActionLeft, code) || isControl(v.gameKeys, kActionRight, code))) {
+                    const int n = int(question->answers.size());
+                    if (n > 0)
+                        v.chosenAnswer = (v.chosenAnswer + (isControl(v.gameKeys, kActionRight, code) ? 1 : n - 1)) % n;
+                }
+            }
+            for (KeyPress key : keys)
+                if (key == KeyPress::Confirm)
+                    useOnText(v);
+            if (v.scripts.message() || v.scripts.question()) {
+                showQuestion(v);
+                return true;
+            }
+        }
+        setOverlay({});
+        // Without a message (or once it is closed): the use button, once let go
+        if (v.documentHadText || (v.documentLetGo && (held & kPuzzleUse) != 0))
+            v.scripts.closeDocument();
+        v.documentLetGo = v.documentLetGo || (held & kPuzzleUse) == 0;
+        return true;
+    }
     bool close = document->milliseconds >= 0 && milliseconds() - v.documentSince >= uint64_t(document->milliseconds);
-    for (int code : codes)
-        close = close || isControl(v.gameKeys, kActionUse, code);
-    for (KeyPress key : keys)
-        close = close || key == KeyPress::Confirm || key == KeyPress::Quit;
-    const bool clicking = mouseButtonHeld(false);
-    close = close || (clicking && !v.menuClicking);
-    v.menuClicking = clicking;
-    // At least a moment on the screen, so that the key that opened it does
-    // not close it
-    if (close && milliseconds() - v.documentSince > 300)
+    if (v.documentLetGo && (held & document->buttons) != 0)
+        close = true;
+    v.documentLetGo = v.documentLetGo || (held & document->buttons) == 0;
+    if (close)
         v.scripts.closeDocument();
+    return true;
+}
+
+// The buttons of a puzzle screen held now (FUN_004a3eea): the game's keys
+// as the pad's bits, turned by the table of FUN_004a3c6f; use and Enter also
+// accept, the flashlight, Esc and the inventory, map, radio and free look
+// keys also go back
+uint32_t puzzleButtonsHeld(const Viewer& v)
+{
+    const GameControls& game = v.gameKeys;
+    uint32_t held = 0;
+    held |= controlHeld(game, kActionRight) ? kPuzzleRight : 0u;
+    held |= controlHeld(game, kActionLeft) ? kPuzzleLeft : 0u;
+    held |= controlHeld(game, kActionUp) ? kPuzzleUp : 0u;
+    held |= controlHeld(game, kActionDown) ? kPuzzleDown : 0u;
+    held |= controlHeld(game, kActionUse) ? kPuzzleUse | kPuzzleAccept : 0u;
+    held |= controlHeld(game, kActionRun) ? kPuzzleRun : 0u;
+    held |= controlHeld(game, kActionFlashlight) ? kPuzzleFlashlight | kPuzzleCancel : 0u;
+    held |= keyHeld(0x1C) ? kPuzzleEnter | kPuzzleAccept : 0u;  // Enter
+    const bool back = keyHeld(0x01) || controlHeld(game, kActionInventory) || controlHeld(game, kActionMap)
+                      || controlHeld(game, kActionRadio) || controlHeld(game, kActionFreeLook);
+    held |= back ? kPuzzleCancel : 0u;
+    return held;
+}
+
+// The 3D objects of a puzzle screen (the wheels of a lock...), over its
+// pictures: each one a model of the file's bank where the screen puts and
+// turns it, seen from its camera (FUN_0046f0e7: its angle of view the
+// game's 2 atan(240 / (2 x value)), FUN_004139b4) and lit by its light
+// (FUN_0046eb00: a point of its colour)
+void showPuzzleObjects(Viewer& v)
+{
+    const PuzzleScreen& s = v.puzzle.screen;
+    if (s.objects.empty() || v.puzzle.models.empty() || s.cameras.empty()) {
+        setModel({}, {});
+        return;
+    }
+    if (v.inventoryTextures != &v.puzzle.models.front()) {
+        std::vector<ModelImage> images;
+        for (const SkeletonModel& model : v.puzzle.models)
+            for (const ModelTexture& texture : model.textures)
+                images.push_back({ texture.size, texture.rgba });
+        setModelTextures(images);
+        v.inventoryTextures = &v.puzzle.models.front();
+    }
+    const PuzzleCamera& camera = s.cameras.front();
+    const float fov = 2.0f * std::atan(240.0f / (2.0f * float(std::max(camera.focal, 1))));
+    setCameraFocal(320.0f / std::tan(fov / 2));
+    constexpr float kDegrees = 3.14159265f / 180.0f;
+    const float cameraAngles[3] = { camera.angles[0] * kDegrees, camera.angles[1] * kDegrees, camera.angles[2] * kDegrees };
+    float cameraTurn[9];
+    turnByAngles(cameraAngles, cameraTurn);
+    // Camera space from the world: the camera's turn backwards
+    auto toCamera = [&](const float p[3], float out[3]) {
+        for (int i = 0; i < 3; i++)
+            out[i] = cameraTurn[i] * p[0] + cameraTurn[3 + i] * p[1] + cameraTurn[6 + i] * p[2];
+    };
+    float light[3] = {}, lightColour[3] = { 1, 1, 1 };
+    if (!s.lights.empty()) {
+        const float d[3] = { s.lights.front().place[0] - camera.place[0], s.lights.front().place[1] - camera.place[1],
+                             s.lights.front().place[2] - camera.place[2] };
+        toCamera(d, light);
+        for (int i = 0; i < 3; i++)
+            lightColour[i] = float((s.lights.front().colour >> (8 * i)) & 0xFF) / 255.0f;
+    }
+    std::vector<ModelPoint> points;
+    std::vector<ModelPart> parts;
+    for (const PuzzleObject& o : s.objects) {
+        if (o.model < 0 || size_t(o.model) >= v.puzzle.models.size())
+            continue;
+        const SkeletonModel& model = v.puzzle.models[size_t(o.model)];
+        int firstTexture = 0;
+        for (int k = 0; k < o.model; k++)
+            firstTexture += int(v.puzzle.models[size_t(k)].textures.size());
+        // Turned about z, then y, then x (FUN_0041f891): x last, about the
+        // world's x (a wheel rolls on it)
+        const float cx = std::cos(o.angles[0] * kDegrees), sx = std::sin(o.angles[0] * kDegrees);
+        const float cy = std::cos(o.angles[1] * kDegrees), sy = std::sin(o.angles[1] * kDegrees);
+        const float cz = std::cos(o.angles[2] * kDegrees), sz = std::sin(o.angles[2] * kDegrees);
+        // Rx * Ry * Rz
+        const float turn[9] = { cy * cz,                -cy * sz,                sy,
+                                sx * sy * cz + cx * sz, -sx * sy * sz + cx * cz, -sx * cy,
+                                -cx * sy * cz + sx * sz, cx * sy * sz + sx * cz, cx * cy };
+        const uint32_t first = uint32_t(points.size());
+        for (const ModelVertex& p : model.vertices) {
+            float world[3], normal[3], place[3], facing[3];
+            const float q[3] = { p.x, p.y, p.z }, n[3] = { p.nx, p.ny, p.nz };
+            for (int i = 0; i < 3; i++) {
+                world[i] = turn[3 * i] * q[0] + turn[3 * i + 1] * q[1] + turn[3 * i + 2] * q[2] + o.place[i] - camera.place[i];
+                normal[i] = turn[3 * i] * n[0] + turn[3 * i + 1] * n[1] + turn[3 * i + 2] * n[2];
+            }
+            toCamera(world, place);
+            toCamera(normal, facing);
+            const float d[3] = { light[0] - place[0], light[1] - place[1], light[2] - place[2] };
+            const float length = std::max(std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), 1e-3f);
+            const float lit = std::max((facing[0] * d[0] + facing[1] * d[1] + facing[2] * d[2]) / length, 0.0f);
+            points.push_back({ place[0], place[1], place[2], facing[0], facing[1], facing[2], p.u, p.v,
+                               lightColour[0] * lit, lightColour[1] * lit, lightColour[2] * lit });
+        }
+        for (const ModelMaterial& material : model.materials) {
+            ModelPart part{ material.texture < 0 ? -1 : material.texture + firstTexture, material.triangles };
+            for (uint32_t& index : part.triangles)
+                index += first;
+            parts.push_back(std::move(part));
+        }
+    }
+    const float ambient[3] = { 0, 0, 0 };
+    setModelLight(ambient);
+    setModel(points, parts);
+}
+
+// A frame while a script shows a puzzle screen (FUN_00473a1a): the game
+// stops; the screen's scripts read the buttons and draw it until one gives
+// its result. Then the camera comes back. False if there is none
+bool puzzleFrame(Viewer& v)
+{
+    const LevelScripts::Puzzle* asked = v.scripts.puzzle();
+    if (!asked) {
+        if (v.puzzleShown) {
+            v.puzzleShown = false;
+            v.puzzle.models.clear();
+            v.inventoryTextures = nullptr;
+            showViewerTextures(v);
+            showCamera(v);
+        }
+        return false;
+    }
+    if (!v.puzzleShown) {
+        if (!openPuzzleView(v.data, asked->name, asked->value, asked->secondValue, v.puzzle)) {
+            std::fprintf(stderr, "Puzzle screen %s could not be read\n", asked->name.c_str());
+            v.scripts.closePuzzle(asked->value, asked->secondValue);  // missing: as if left as it was
+            return false;
+        }
+        v.puzzleShown = true;
+        v.puzzleLast = milliseconds();
+        v.puzzleHeld = puzzleButtonsHeld(v);  // what is held already does not count as pressed
+        setForegroundMesh({}, {}, 0, 0, 0, nullptr);
+        setModel({}, {});
+        setShadows({}, 0);
+        setShadowVolumes({});
+        setGlowQuads({});
+        setLight(1.0f);
+        setFlashlight(false, std::array<float, 3>{}.data(), std::array<float, 3>{}.data(), kFlashlightReach);
+        setOverlay({});
+    }
+    PuzzleScreen& screen = v.puzzle.screen;
+    const uint64_t now = milliseconds();
+    const int elapsed = int(std::min<uint64_t>(now - v.puzzleLast, 100));
+    v.puzzleLast = now;
+    const uint32_t held = puzzleButtonsHeld(v);
+    const uint32_t pressed = held & ~v.puzzleHeld;
+    v.puzzleHeld = held;
+    screen.voicePlaying = v.voiceHandle >= 0 && voicePlaying(v.voiceHandle);
+    screen.step(pressed, held, elapsed);
+    // Its sounds: the game plays them from bank 2, which the screen's file
+    // does not fill (no entry for it in the game's table, FUN_0049bc7b): the
+    // inventory's, read last into that bank, sound (choosing, done, cannot...)
+    for (int slot : screen.sounds)
+        playMenuSound(v, v.inventory.hero == 1 ? "int\\invent1." : "int\\invent2.", slot);
+    screen.sounds.clear();
+    if (screen.voice >= 0)
+        playXaVoice(v, screen.voice);
+    screen.voice = -1;
+    if (screen.stopVoice && v.voiceHandle >= 0)
+        stopVoice(v.voiceHandle);
+    screen.stopVoice = false;
+    for (int missing : screen.missing)
+        std::fprintf(stderr, "Puzzle screen %s: function %d not done\n", v.puzzle.name.c_str(), missing);
+    screen.missing.clear();
+    if (screen.done()) {
+        screen.close();
+        v.scripts.closePuzzle(screen.result(), screen.secondResult());
+        v.useBlocked = true;
+        return true;
+    }
+    drawPuzzleView(v.puzzle, v.puzzlePicture);
+    setPictures(640, 480, v.puzzlePicture.data(), v.puzzlePicture.data());
+    showPuzzleObjects(v);
     return true;
 }
 
@@ -5353,6 +6706,7 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     setGlows({});
     setGlowQuads({});
     setShadows({}, 0);
+    setShadowVolumes({});
     setModel({}, {});
     setForegroundMesh({}, {}, 0, 0, 0, nullptr);
     setOverlay({});
@@ -5420,12 +6774,6 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     return true;
 }
 
-bool hasGame(const std::string& folder)
-{
-    std::error_code error;
-    return std::filesystem::is_directory(std::filesystem::path(folder) / "levels", error);
-}
-
 } // namespace
 
 int main(int argc, char* argv[])
@@ -5444,8 +6792,10 @@ int main(int argc, char* argv[])
         else if (std::strcmp(argv[i], "--original-keys") == 0)
             originalKeys = true;
 #if NEWNIGHTMARE_DEV_TOOLS
-        else if (std::strcmp(argv[i], "--level") == 0 && i + 1 < argc)
+        else if (std::strcmp(argv[i], "--level") == 0 && i + 1 < argc) {
             startLevel = std::atoi(argv[++i]);
+            viewer.testTitle = true;
+        }
         else if (std::strcmp(argv[i], "--camera") == 0 && i + 1 < argc)
             startCamera = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--at") == 0 && i + 1 < argc)
@@ -5459,10 +6809,11 @@ int main(int argc, char* argv[])
     }
     openGamepads();
     // The game's folder: the one given (--data), the one found before, the
-    // program's, GOG's; else the player chooses it once. It is kept
+    // portable package's (UserData\Game), the program's, GOG's; else the
+    // player chooses it once. It is kept
     viewer.settings = loadSettings();
     if (viewer.data.empty()) {
-        for (const std::string& folder : { viewer.settings.gameFolder, programFolder(), gogGameFolder() })
+        for (const std::string& folder : { viewer.settings.gameFolder, portableGameFolder(), programFolder(), gogGameFolder() })
             if (!folder.empty() && hasGame(folder)) {
                 viewer.data = folder;
                 break;
@@ -5510,6 +6861,9 @@ int main(int argc, char* argv[])
     if (startAudio())
         loadSoundBanks(viewer.data, viewer.soundBanks);
     applySoundSettings(viewer.settings);
+    applyVideoSettings(viewer.settings);
+    applyDisplaySettings(viewer.settings);
+    showVideoSettings(viewer);
     viewer.music.setup(&viewer.soundBanks, [&viewer](const std::string& name) { return sampleNamed(viewer, name); });
     if (loadGameFont(viewer.data, viewer.font))
         setOverlayImage(viewer.font.width, viewer.font.height, viewer.font.rgba.data());
@@ -5566,6 +6920,13 @@ int main(int argc, char* argv[])
     viewer.scripts.setWorld(&world);
     while (pollWindowEvents(keys, codes)) {
         padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing, codes, keys);
+        // F11 or Alt+Enter, anywhere: fullscreen or a window (kept)
+        for (auto k = keys.begin(); k != keys.end();)
+            if (*k == KeyPress::ToggleFullscreen) {
+                changeVideoSetting(viewer, 0, 1);
+                k = keys.erase(k);
+            } else
+                ++k;
         // A video: only its keys
         if (movieFrame(viewer, codes, keys)) {
             viewer.titleIdleSince = milliseconds();  // the two minutes count only on the title
@@ -5587,7 +6948,7 @@ int main(int argc, char* argv[])
                 // The logo's shafts of light, on the title and what it opens
                 const MenuScreen s = viewer.menu.screen;
                 const bool logo = s == MenuScreen::Title || s == MenuScreen::QuitConfirm || s == MenuScreen::Options
-                                  || s == MenuScreen::Volume;
+                                  || s == MenuScreen::Volume || s == MenuScreen::Video;
                 setGlowQuads(logo ? titleLogoQuads(viewer, int(std::min<uint64_t>(now - logoBefore, 100)))
                                   : std::vector<GlowQuad>());
                 logoBefore = now;
@@ -5662,6 +7023,7 @@ int main(int argc, char* argv[])
                     // middle of a frame of the game, which sets the hero's
                     // shadow after it
                     setShadows({}, 0);
+                    setShadowVolumes({});
                     showInventoryModels(viewer, elapsed);
                     setOverlay(inventoryRects(viewer.inventory));
                 }
@@ -5685,6 +7047,17 @@ int main(int argc, char* argv[])
             drawFrame(width, height);
             continue;
         }
+        // A puzzle screen: the game waits
+        if (puzzleFrame(viewer)) {
+            codes.clear();
+            keys.clear();
+            windowPixelSize(width, height);
+            viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            viewer.music.takeSignals();  // the game is not playing: no scripts
+            lastFrame = milliseconds();
+            drawFrame(width, height);
+            continue;
+        }
         // A picture of a script on the whole screen: the game waits
         if (documentFrame(viewer, codes, keys)) {
             codes.clear();
@@ -5699,20 +7072,24 @@ int main(int argc, char* argv[])
         bool quit = false;
         // The game's keys: use (action, or answer and close what a script
         // shows), left and right (choose an answer), flashlight
+        // While a scene plays or the game leads the hero (its state 3), the
+        // game takes no action, inventory, flashlight nor aim from the player:
+        // use only goes on with the texts (readHeroControls, FUN_0044eb0c)
+        const bool gameLeads = viewer.radio.running() || viewer.heroLed;
         for (int code : codes) {
             const GameControls& game = viewer.gameKeys;
             const LevelScripts::Question* question = viewer.scripts.question();
             if (isControl(game, kActionUse, code)) {
                 if (useOnText(viewer)) {
-                } else if (!aimingState(viewer.mover.state) && !controlHeld(game, kActionAim))
+                } else if (!gameLeads && !aimingState(viewer.mover.state) && !controlHeld(game, kActionAim))
                     doAction(viewer);  // aiming, it shoots instead
             } else if (question && (isControl(game, kActionLeft, code) || isControl(game, kActionRight, code))) {
                 const int n = int(question->answers.size());
                 if (n > 0)
                     viewer.chosenAnswer = (viewer.chosenAnswer + (isControl(game, kActionRight, code) ? 1 : n - 1)) % n;
-            } else if (isControl(game, kActionInventory, code) && viewer.menuLoaded && !question) {
+            } else if (isControl(game, kActionInventory, code) && viewer.menuLoaded && !question && !gameLeads) {
                 openInventory(viewer);
-            } else if (isControl(game, kActionFlashlight, code)) {
+            } else if (isControl(game, kActionFlashlight, code) && !gameLeads) {
                 viewer.flashlightOn = !viewer.flashlightOn;
                 showCamera(viewer);
             }
@@ -5924,10 +7301,10 @@ int main(int argc, char* argv[])
         // Lost (function 17 with 1): the picture \DOC\GAMEOVER, then the title
         if (viewer.gameOver) {
             if (!viewer.gameOverShown) {
-                viewer.scripts.viewDocument("\\DOC\\GAMEOVER", -1);
+                viewer.scripts.viewDocument("\\DOC\\GAMEOVER", -1, kPuzzleUse | kPuzzleAccept | kPuzzleCancel);
                 viewer.gameOverShown = true;
             } else if (!viewer.scripts.document()) {
-                viewer.scripts.viewDocument("", -1);  // over: the scripts' picture is free again
+                viewer.scripts.viewDocument("", -1, 0);  // over: the scripts' picture is free again
                 viewer.gameOver = viewer.gameOverShown = false;
                 goToTitle(viewer);
             }

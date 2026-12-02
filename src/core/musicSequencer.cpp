@@ -50,6 +50,10 @@ void startSequence(SequencePlayer& p, const MusicSequence& sequence, int left, i
         p.pan[c] = 0x40;
     }
     p.position = sequence.events;
+    p.pace = int64_t(sequence.speed / kStepsPerSecond);
+    const std::vector<uint8_t>& d = sequence.data;
+    if (d.size() >= 10)
+        p.tempo = (int64_t(d[6]) << 24) | (int64_t(d[7]) << 16) | (int64_t(d[8]) << 8) | int64_t(d[9]);
     p.playing = true;
 }
 
@@ -82,7 +86,7 @@ void stepSequence(SequencePlayer& p, std::vector<MusicEvent>& out)
     rampSide(p.left, p.leftTarget, p.leftStep);
     rampSide(p.right, p.rightTarget, p.rightStep);
     const std::vector<uint8_t>& d = p.sequence->data;
-    p.clock += int64_t(p.sequence->speed / kStepsPerSecond);
+    p.clock += p.pace;
     for (int guard = 0; guard < 10000 && p.playing; guard++) {
         // The delta of the next event (variable length)
         size_t at = p.position;
@@ -179,7 +183,16 @@ void stepSequence(SequencePlayer& p, std::vector<MusicEvent>& out)
                     out.push_back({ MusicEvent::Stop });
                     return;
                 }
-                next = byte(1) == 0x33 ? e + 5 : e + 2;  // 0x33: another tempo (FUN_00499c1d, not done)
+                next = e + 2;
+                if (byte(1) == 0x33 && e + 5 <= d.size()) {
+                    // Another tempo (FUN_00499c1d): three bytes, big end first
+                    const int64_t tempo = (int64_t(byte(2)) << 16) | (int64_t(byte(3)) << 8) | int64_t(byte(4));
+                    if (tempo > 0) {
+                        p.pace = p.pace * p.tempo / tempo;
+                        p.tempo = tempo;
+                    }
+                    next = e + 5;
+                }
             }
             break;
         }

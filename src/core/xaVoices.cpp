@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "dataFile.h"
+#include "gameExecutable.h"
 
 namespace {
 
@@ -29,6 +30,37 @@ uint32_t littleEndian32(const uint8_t* p)
 
 } // namespace
 
+// The table of the executable (FUN_0049b9f3): for each file a pointer to its
+// 16 entries, each a pointer to a name; found by its first name
+void XaVoices::readDialogNames(const std::string& dataFolder)
+{
+    dialogFolder_ = (std::filesystem::path(dataFolder) / "Dialog").string();
+    dialogNames_.clear();
+    std::vector<uint8_t> data;
+    if (!readDataFile((std::filesystem::path(dataFolder) / "alone4.exe").string(), data))
+        return;
+    const Executable exe(data);
+    const size_t first = exe.good() ? exe.findText("CA_ING_12") : 0;
+    const size_t entries = first ? exe.findValue(exe.address(first)) : 0;
+    const size_t table = entries ? exe.findValue(exe.address(entries)) : 0;
+    if (table == 0)
+        return;
+    constexpr int kEntries = 16;
+    const uint32_t firstEntries = exe.address(entries);
+    for (size_t at = table;; at += 4) {
+        const uint32_t list = exe.u32(at);
+        // The files' lists follow each other, 16 entries apart
+        if (list < firstEntries || (list - firstEntries) % (4 * kEntries) != 0
+            || (list - firstEntries) / (4 * kEntries) != dialogNames_.size() || exe.place(list) == 0)
+            break;
+        std::vector<std::string>& names = dialogNames_.emplace_back();
+        for (int k = 0; k < kEntries; k++) {
+            const uint32_t name = exe.u32(exe.place(list) + 4 * size_t(k));
+            names.push_back(name ? exe.text(name) : std::string());
+        }
+    }
+}
+
 bool XaVoices::load(const std::string& dataFolder)
 {
     folder_ = (std::filesystem::path(dataFolder) / "xa").string();
@@ -37,6 +69,7 @@ bool XaVoices::load(const std::string& dataFolder)
     if (!readDataFile((std::filesystem::path(dataFolder) / "Xa.txt").string(), data))
         return false;
     unscrambleTable(data);
+    readDialogNames(dataFolder);
     std::istringstream in(std::string(data.begin(), data.end()));
     std::string line;
     while (std::getline(in, line)) {
@@ -46,6 +79,19 @@ bool XaVoices::load(const std::string& dataFolder)
         places_.push_back({ std::atoi(line.c_str()), std::atoi(line.c_str() + comma + 1) });
     }
     return !places_.empty();
+}
+
+std::string XaVoices::dialogFile(int voice) const
+{
+    if (voice < 0 || voice >= count())
+        return {};
+    const auto [file, entry] = places_[size_t(voice)];
+    if (file < 0 || size_t(file) >= dialogNames_.size() || entry < 0 || size_t(entry) >= dialogNames_[size_t(file)].size()
+        || dialogNames_[size_t(file)][size_t(entry)].empty())
+        return {};
+    const std::filesystem::path path = std::filesystem::path(dialogFolder_) / (dialogNames_[size_t(file)][size_t(entry)] + ".wav");
+    std::error_code error;
+    return std::filesystem::exists(path, error) ? path.string() : std::string();
 }
 
 bool XaVoices::read(int voice, std::vector<int16_t>& samples, int& rate) const

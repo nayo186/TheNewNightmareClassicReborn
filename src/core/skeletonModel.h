@@ -47,10 +47,28 @@ struct AnimationTrack {
     std::vector<AnimationKey> positions, rotations, scales;
 };
 
-// A group of tracks of an animation with its own clock, or a fixed pose
+// Something that happens at a moment of an animation (8 bytes, list at
+// +0x2C of the animation, number at +0x12; FUN_004270f0 gathers the ones
+// passed each frame): code 1, a blow that hurts the hero if it is within
+// value cm (FUN_00452b31); 2 a grip; 200, 999, 0x29A, 0x309 sounds and
+// others not studied; 0x66 the hero's left hand 2 while it lasts
+struct AnimationEvent {
+    uint16_t time;   // milliseconds
+    uint16_t code;
+    uint16_t value;
+    uint16_t more;
+};
+
+// A group of tracks of an animation with its own clock. The ones of +0x24
+// (0x14 bytes) also have the slot of their weight and their own moments:
+// the arm's shot over the legs walking (the weight slot 4, set to 1 by the
+// hero's brain as it shoots walking, FUN_00418239; the shot, code 0x65
+// value 0, at its moment 0 or 33)
 struct AnimationGroup {
     uint32_t length, flags;        // milliseconds; 0x01 loops
     std::vector<uint32_t> tracks;
+    uint32_t weightSlot = 0;
+    std::vector<AnimationEvent> events;
 };
 
 // A group of tracks mixed from several sources with weights (aiming up,
@@ -86,17 +104,6 @@ struct AnimationTransition {
 // groups (FUN_00427250: tracks, groups with their own clock, mixes, fixed).
 // How it moves the character (FUN_004285a0): with flag 0x04 straight ahead
 // at its speed; without it, as its first track (the root bone) goes
-// Something that happens at a moment of an animation (8 bytes, list at
-// +0x2C of the animation, number at +0x12; FUN_004270f0 gathers the ones
-// passed each frame): code 1, a blow that hurts the hero if it is within
-// value cm (FUN_00452b31); 2 a grip; 200, 999, 0x29A, 0x309 sounds and
-// others not studied; 0x66 the hero's left hand 2 while it lasts
-struct AnimationEvent {
-    uint16_t time;   // milliseconds
-    uint16_t code;
-    uint16_t value;
-    uint16_t more;
-};
 
 struct ModelAnimation {
     uint32_t length;               // milliseconds (multiples of 33: 30 frames a second)
@@ -120,8 +127,20 @@ struct ModelTexture {
     std::vector<uint32_t> rgba;
 };
 
+// The simpler copy of a model for its shadow volume (+0x38 of the model;
+// FUN_00426830, FUN_00423dc0, FUN_0048a1a0): its own vertices for each of
+// the model's bones (measured from the bone), triangles facing out (their
+// corners counter-clockwise seen from outside) and, for each side k (corner
+// k to corner k + 1), the triangle on its other side (-1 none)
+struct ShadowMesh {
+    std::vector<std::array<uint32_t, 2>> boneVertices;  // first, end
+    std::vector<std::array<float, 3>> vertices;
+    std::vector<std::array<int32_t, 3>> triangles, neighbours;
+};
+
 struct SkeletonModel {
     std::vector<ModelBone> bones;
+    ShadowMesh shadow;  // empty: it casts no shadow
     std::vector<ModelVertex> vertices;
     std::vector<ModelMaterial> materials;
     std::vector<ModelTexture> textures;
@@ -179,8 +198,11 @@ struct BonePose {
     std::vector<std::array<float, 3>> place, angles, scale;
 };
 void sampleBonePose(const SkeletonModel& model, size_t animation, float time, BonePose& out);
+// weightedTime: the clock of its weighted groups (+0x24): each one whose weight
+// is not 0 is taken at that moment (up to its length), the others at their
+// moment 0, where their clock goes back to (FUN_004279c0)
 void sampleBonePose(const SkeletonModel& model, size_t animation, float time, const float weights[kMixSlots],
-                    BonePose& out);
+                    BonePose& out, float weightedTime = 0);
 
 // The skeleton of a bone pose (what poseSkeleton does after sampling)
 void buildSkeleton(const SkeletonModel& model, const BonePose& pose, std::vector<BoneMatrix>& out);
@@ -195,6 +217,10 @@ const AnimationTransition* findTransition(const SkeletonModel& model, size_t fro
 // The vertices of a model with its bones in a pose: every vertex goes with
 // its bone from the bone's rest place
 void skinVertices(const SkeletonModel& model, const std::vector<BoneMatrix>& bones, std::vector<ModelVertex>& out);
+
+// The vertices of a model's shadow mesh with its bones in a pose: x, y, z of
+// each (FUN_00426830)
+void skinShadow(const SkeletonModel& model, const std::vector<BoneMatrix>& bones, std::vector<float>& out);
 
 // The vertices of a part held by a bone (a hand, a weapon), in its rest pose:
 // they are measured from the bone (the wrist)
@@ -217,9 +243,34 @@ bool loadSkeletonModels(const std::string& dataFolder, int level, const std::str
 // The sounds of a weapon: slots of its own sound bank (bank 1, its DSND
 // chunk), bytes +0xC to +0x10 of its WEAP chunk (-1 none). The game plays
 // +0xC as it fires (FUN_0046a0e2), +0xF when it would fire without bullets
+// (the lightning: +0xC and +0xE going round while it reaches someone, +0x12
+// going round while it reaches no one, FUN_0046bb49)
 // (the empty click, FUN_00469cd4), +0xD for the moment 1 of the hero's
 // animations and +0x10 for 2 (if +0xE is -1) and 3 (FUN_0046cda4)
-bool loadWeaponSounds(const std::string& dataFolder, const std::string& relativePath, std::array<int, 5>& out);
+bool loadWeaponSounds(const std::string& dataFolder, const std::string& relativePath, std::array<int, 7>& out);
+
+// The class of a weapon of weapon\<hero>\weaponN (+8 of its WEAP chunk, the
+// switch of FUN_0046d4e3): 0 GE_PlasmaWeapon, 1 GE_ImmediateWeapon,
+// 2 GE_ProjectileWeapon, 4 GE_LightningWeapon, 5 GE_PulsarWeapon (3, the
+// flare: none). -1 if it cannot be read
+int loadWeaponClass(const std::string& dataFolder, const std::string& relativePath);
+
+// What a weapon throws (rocket, grenade, the photopulser's pulse): the
+// description its WEAP chunk points at from +0x24 (0x20 bytes, read by the
+// projectile's FUN_0045e609): +0 the model of the weapon's bank, +8, +9, +0xA
+// slots of the weapon's sounds (the blast, the one going round as it flies,
+// the knock of a grenade on a wall; -1 none), from +0x10 eight pairs of a
+// kind and a number: kind 1 a particle system of the bank, the first four
+// let out as it flies, the last four as it blows up. False if it has none
+struct WeaponProjectile {
+    int model = -1;
+    std::array<int, 3> sounds{ -1, -1, -1 };
+    std::vector<int> trail, blast;
+    // Its pairs of kind 3: property animations of its light, flying and as it
+    // blows up
+    std::vector<int> trailLights, blastLights;
+};
+bool loadWeaponProjectile(const std::string& dataFolder, const std::string& relativePath, WeaponProjectile& out);
 
 bool loadWeaponActions(const std::string& dataFolder, const std::string& relativePath,
                        std::vector<std::array<int16_t, 10>>& out);
@@ -229,7 +280,8 @@ bool loadWeaponActions(const std::string& dataFolder, const std::string& relativ
 // a shot, FUN_0046a0e2), and from +0x14 eight pairs of a kind and a number:
 // kind 1, a particle system of its bank let out on a shot (its smoke)
 bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativePath, int& flashModel,
-                       std::vector<int>& systems);
+                       std::vector<int>& systems, size_t* muzzleSystems = nullptr,
+                       std::vector<int>* muzzleLights = nullptr, std::vector<int>* boltLights = nullptr);
 
 // Reads the models with a skeleton of any file with a G3DB bank after other
 // chunks (lefthand\carnby\hand1: HAND; weapon\carnby\weapon0: WEAP...),

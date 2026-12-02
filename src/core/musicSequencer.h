@@ -32,6 +32,11 @@ struct SequencePlayer {
     bool playing = false;
     size_t position = 0;          // of the next event's delta in its data
     int64_t clock = 0;            // FUN_004987f2's +0xBF0
+    // How much its clock moves a step (+0xBEC: the speed / 200) and its tempo
+    // (+0xBFC: +6 of the DSEQ, microseconds a quarter note). Another tempo
+    // (FF 33, FUN_00499c1d) makes the pace pace x old tempo / new tempo
+    int64_t pace = 0;
+    int64_t tempo = 0;
     // Its volume, left and right (0..127 x 128), and where they move to
     // (-1: they stay) by how much a step
     int left = 127 << 7, right = 127 << 7;

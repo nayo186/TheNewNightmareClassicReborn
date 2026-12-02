@@ -10,6 +10,13 @@
 // The folder of the running program (with its last slash; "" if unknown)
 std::string programFolder();
 
+// The game's folder in the portable package: UserData\Game, next to the
+// program (it may not exist)
+std::string portableGameFolder();
+
+// Whether the game is in that folder (UTF-8): its levels folder
+bool hasGame(const std::string& folder);
+
 // Where GOG installed Alone in the Dark: The New Nightmare (its game number
 // 1207658874), from the registry; "" if it is not installed
 std::string gogGameFolder();

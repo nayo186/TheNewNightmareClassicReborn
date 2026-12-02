@@ -1,0 +1,22 @@
+#pragma once
+
+// The launcher's texts in its three languages (English, Spanish, French:
+// the ones of the game on GOG)
+
+enum class LauncherLanguage { English, Spanish, French };
+
+enum class LauncherText {
+    Interface, Story, Play, OptionsInGame, GameData, Browse, About, Exit,
+    NotFound, NotTheGame, ChooseFolder, Checking, FilesOf, AllFilesOk, FilesMissing, FilesDifferent,
+    Gog, Copy, LanguageEnglish, LanguageSpanish, LanguageFrench, LanguageUnknown,
+    WarningTitle, WarningText, PlayAnyway, Cancel, AboutText, Close, NotStarted,
+};
+
+// The text in that language (UTF-8); some have a %d to fill
+const char* launcherText(LauncherLanguage language, LauncherText text);
+
+// The language's own name ("Español"), for the list of the interface
+const char* languageName(LauncherLanguage language);
+
+// The language of the system (Spanish, French or else English)
+LauncherLanguage systemLanguage();

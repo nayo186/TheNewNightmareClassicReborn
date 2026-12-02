@@ -23,10 +23,6 @@
 #include "dx11/beam_ps.sc.bin.h"
 #include "spirv/beam_vs.sc.bin.h"
 #include "spirv/beam_ps.sc.bin.h"
-#include "dx11/blur_vs.sc.bin.h"
-#include "dx11/blur_ps.sc.bin.h"
-#include "spirv/blur_vs.sc.bin.h"
-#include "spirv/blur_ps.sc.bin.h"
 
 namespace {
 
@@ -52,7 +48,6 @@ const ShaderProgram kPrograms[] = {
     SHADER_PROGRAM(model),
     SHADER_PROGRAM(overlay),
     SHADER_PROGRAM(beam),
-    SHADER_PROGRAM(blur),
 };
 
 bgfx::ShaderHandle createShader(const ShaderCode& code)

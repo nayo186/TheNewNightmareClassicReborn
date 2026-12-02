@@ -18,7 +18,7 @@
 // question before quitting, the options with their volume bars and the keys,
 // the credits), choosing the hero, the inventory
 enum class MenuScreen { Title, QuitConfirm, Options, Volume, Controls, Credits, LoadList, ChooseHero, Inventory,
-                        Book, Pause, Playing };
+                        Book, Pause, Playing, Video };
 
 // The pause of the game (Esc while playing; FUN_0045bd1f and the ones it
 // calls): a panel over the game that opens across, with the game's title
@@ -27,7 +27,8 @@ enum class MenuScreen { Title, QuitConfirm, Options, Volume, Controls, Credits, 
 // Back), the question before quitting (No, Yes) and Controller Setup (the
 // keys of each action, Restore Defaults, Back). Its texts are menu\ingame2's
 // (the game's FUN_0044fd3f(N) is its text N - 1)
-enum class PauseScreen : int { Main = 0, Options = 4, Quit = 8, Controls = 9 };
+// Video (ours: frame rate, vertical sync, Back) after Controller Setup
+enum class PauseScreen : int { Main = 0, Options = 4, Quit = 8, Controls = 9, Video = 10 };
 struct PauseMenu {
     PauseScreen screen = PauseScreen::Main;  // shown (DAT_005080b4)
     PauseScreen target = PauseScreen::Main;  // asked for: the panel closes and opens on it (DAT_005080b8)
@@ -47,6 +48,7 @@ enum MenuItem {
     kTitleNewGame, kTitleLoadGame, kTitleOptions, kTitleCredits, kTitleQuit,
     kConfirmQuit, kContinuePlaying,
     kEffectsVolume, kMusicVolume, kDialogueVolume, kStereo, kControllerConfiguration,
+    kVideo, kFrameRate, kVerticalSync, kDisplayMode, kResolution, kAntialiasing,  // ours: Video in the options, and its rows
     kSavedGame,  // the list of Load Saved Game: kSavedGame + its place in the list
 };
 
@@ -96,6 +98,13 @@ struct TitleMenu {
     // action ("W,Up"), the chosen row of Configure Controls and whether it
     // waits for a key ("???")
     int stereo = 1;
+    // Video's values shown (frames a second, 0 no limit; vertical sync)
+    int frameRate = 60;
+    bool verticalSync = true;
+    bool fullscreen = false;
+    // The resolution's label ("1280 x 960", "Screen (1920 x 1080)")
+    std::string resolution;
+    int antialiasing = 4;  // samples a pixel, 0 off
     int volumeItem = kEffectsVolume;
     int volume = 127;
     std::vector<std::string> controlKeys;

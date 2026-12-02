@@ -79,15 +79,31 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
                 std::vector<int>* sounds = nullptr, bool inLight = false, float heroHeading = 0,
                 bool otherAttacks = false, const std::vector<LevelWay>* ways = nullptr);
 
-// The sounds of its kind an actor makes at a moment of code 201 of its
-// animation, by its value (FUN_00452b31; several pick one at random, some
-// only now and then): numbers 0..23 of the kind's sounds
-void actorEventSounds(int value, std::vector<int>& out);
+// The sounds an actor makes at a moment of its animation (FUN_00452b31):
+// code 201, numbers 0..23 of its kind's sounds by its value (several pick one
+// at random or by turns, some only now and then); code 200, its steps:
+// kStepSound + one of the four slots of its kind in the table of the floor it
+// stands on
+constexpr int kStepSound = 1000;
+void actorEventSounds(LevelActor& actor, const AnimationEvent& e, std::vector<int>& out);
 
-// The actor the hero aims at (the weapons that lock on by themselves, FUN_00438920
-// looks for one): the nearest one here within range (cm) and within the cone
-// (radians either side of where the hero looks). -1: none
-int aimedActor(const std::vector<LevelActor>& actors, const CharacterMover& hero, float range, float cone);
+// The actor the hero aims at and shoots (FUN_00438920 keeps the three
+// nearest at +0xB8, the first is the target; the shot hurts it, FUN_0046a0e2):
+// shown, hurtable, more than 15 cm ahead of the hero (its way along the
+// ground times where it looks), seen from 145 cm over the hero's feet to
+// its aim height without a wall between (a sphere of 5 cm through the map,
+// FUN_00403249) and the nearest under 2000 cm. -1: none
+int aimedActor(const std::vector<LevelActor>& actors, const CharacterMover& hero, const CollisionMap* map);
+
+// The three nearest of those (the hero's list +0xB8, nearest first): the
+// actor and its distance (cm) from 145 cm over the hero's feet to its aim
+// height. Fewer if there are not three
+struct AimedActor {
+    int actor;
+    float distance;
+};
+std::vector<AimedActor> aimedActors(const std::vector<LevelActor>& actors, const CharacterMover& hero,
+                                    const CollisionMap* map);
 
 // The height over its feet (cm) where the hero aims at an actor of a kind
 // (+0x262, set by each class's constructor: the dogs 50, the hybrids 160...)

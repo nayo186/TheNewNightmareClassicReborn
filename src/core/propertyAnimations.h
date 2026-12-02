@@ -38,6 +38,11 @@ struct PropertyAnimation {
 bool loadPropertyAnimations(const std::string& dataFolder, int level, const std::string& fileName,
                             std::vector<PropertyAnimation>& out);
 
+// The same for any file of the data whose G3DB bank comes after its other
+// chunks (WEAP, HAND, DRAM): the weapons' banks
+bool loadPropertyAnimationsOf(const std::string& dataFolder, const std::string& relativePath,
+                              std::vector<PropertyAnimation>& out);
+
 // How a model looks (what the animations change; FUN_00418fe6 starts it so)
 struct ModelLook {
     bool shown = true;
