@@ -351,6 +351,12 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Por qué:** las parejas de tipo 3 del `WEAP` (y de los efectos de los monstruos) no se leían: son animaciones de la luz del arma.
 **Arreglo:** se leen las animaciones de propiedades del banco del arma y, al disparar, la luz del arma toma su color y alcance de ellas, como el juego (`0x46A0E2`).
 
+## Un modelo cerca de la cámara se salía a las bandas negras (2026-12-02)
+
+**Qué pasaba:** en pantalla completa, un personaje muy cerca de la cámara (en una escena, Carnby de espaldas) se dibujaba también sobre la banda negra de la izquierda, fuera de la imagen 4:3.
+**Por qué:** las vistas del dibujo ocupan toda la ventana y solo el fondo está limitado a la imagen; en el juego la pantalla es solo de 640 × 480 y nada puede salirse.
+**Arreglo:** las vistas del fondo y de los modelos se recortan al rectángulo de la imagen (`bgfx::setViewScissor`); el recorte del espejo se cruza con él.
+
 ## Compilar desde cero fallaba por un shader borrado (2026-12-02)
 
 **Qué pasaba:** al armar el paquete en una carpeta de compilación nueva, faltaba `dx11/blur_vs.sc.bin.h`.

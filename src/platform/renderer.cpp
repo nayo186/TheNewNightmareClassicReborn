@@ -820,6 +820,14 @@ void drawFrame(int windowWidth, int windowHeight)
     const float left = (1.0f - sx) * 0.5f * float(windowWidth);
     const float top = (1.0f - sy) * 0.5f * float(windowHeight);
     const float pictureWidth = sx * float(windowWidth), pictureHeight = sy * float(windowHeight);
+    // Nothing is drawn outside the picture (the game's screen is only its
+    // 640 x 480): a model near the camera no longer spills over the black
+    // bands at the sides
+    const uint16_t clipX = uint16_t(std::lround(left)), clipY = uint16_t(std::lround(top));
+    const uint16_t clipWidth = uint16_t(std::lround(left + pictureWidth) - clipX);
+    const uint16_t clipHeight = uint16_t(std::lround(top + pictureHeight) - clipY);
+    bgfx::setViewScissor(kPictureView, clipX, clipY, clipWidth, clipHeight);
+    bgfx::setViewScissor(kModelView, clipX, clipY, clipWidth, clipHeight);
     // For the shaders: the light everywhere (w)
     const float light[4] = { 0, 0, 0, s_lightEverywhere };
     // Where the picture is in the window, in pixels
