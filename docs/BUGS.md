@@ -563,3 +563,10 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Por qué (dos fallos):** en una partida nueva el exe deja todos los niveles con la marca 0x20 ("se puede iluminar", `0x431D29`) y nosotros sin ella; y un nivel iluminado usa otro fondo, `view_NNB` (la sala con las lámparas encendidas), que no cargábamos.
 - **Cómo se resolvió:** el estado nuevo trae la marca 0x20 (y las partidas guardadas antes la reciben al cargarse); un nivel está iluminado con 0x20 y 0x10, como `isLevelLit`; la cámara carga `view_NNB` con el nivel iluminado y se vuelve a cargar cuando la luz cambia. Lo tienen 29 niveles.
 - **Cómo se comprobó:** del nivel 2 (cámara 23, zona 2) al nivel 3: la sala sale con las lámparas encendidas y la estatua bien; tras la radio, al salir de la zona 21 su script vuelve a llamar a la función 35, la luz se apaga y sale el portal con el monstruo, igual que en un vídeo de la versión de GOG. Antes el apagado también pasaba, pero no se veía porque la sala nunca se mostraba encendida.
+
+## El proyecto no compilaba desde una copia nueva del repositorio, y los ejecutables llevaban rutas de la carpeta de compilación (2026-12-03)
+
+- **Qué pasaba:** al clonar el repositorio público en una carpeta vacía y compilar, CMake fallaba al configurar SDL: faltaba `ThirdParty/SDL/cmake/sdltargets.cmake`. Además, los ejecutables publicados llevaban dentro la ruta completa de la carpeta donde se compiló (`...\ThirdParty\...`) (los `__FILE__` de los mensajes de SDL y bgfx).
+- **Por qué:** el `.gitignore` de SDL tiene la regla `*Targets.cmake`, pensada para sus propias compilaciones, y escondía ese archivo, que sí es parte del código. Las rutas las pone el compilador con la carpeta completa de cada archivo.
+- **Cómo se resolvió:** el archivo se añadió a Git a la fuerza (`git add -f`); con MSVC, `/d1trimfile:<carpeta del proyecto>` quita esa parte de las rutas, que quedan como `\ThirdParty\SDL\...`.
+- **Cómo se comprobó:** clon nuevo del repositorio público, `getFFmpeg.py` y `makeRelease.py`: compila y arma el paquete; en sus ejecutables ya no sale la carpeta donde se compiló.

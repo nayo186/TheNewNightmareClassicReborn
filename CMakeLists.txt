@@ -27,6 +27,11 @@ if(MSVC)
     # Several compilers of one project share its .pdb: /FS makes them take
     # turns (without it a parallel build fails with C1041)
     add_compile_options(/FS)
+    # The sources' paths that go into the programs (__FILE__, in the messages
+    # of SDL and bgfx) start at the project's folder, not at the disk where it
+    # was built
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" sourceFolder)
+    add_compile_options("/d1trimfile:${sourceFolder}")
 endif()
 
 set(THIRD_PARTY "${CMAKE_SOURCE_DIR}/ThirdParty")
