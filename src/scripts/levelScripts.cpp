@@ -281,9 +281,8 @@ NativeResult playMovie(ScriptMachine& m, void* c)
 template <bool Lead>
 NativeResult leadHero(ScriptMachine&, void* c)
 {
-    LevelScripts::HeroRequest r;
-    r.kind = Lead ? LevelScripts::HeroRequest::Lead : LevelScripts::HeroRequest::Free;
-    scriptsOf(c).requestHero(r);
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->leadHero(Lead);
     return NativeResult::Continue;
 }
 
@@ -291,10 +290,8 @@ NativeResult leadHero(ScriptMachine&, void* c)
 // forward (4), back (8), run (0xC) (FUN_00437ebc)
 NativeResult holdHeroButtons(ScriptMachine& m, void* c)
 {
-    LevelScripts::HeroRequest r;
-    r.kind = LevelScripts::HeroRequest::Buttons;
-    r.buttons = (m.argument(4) ? 1u : 0u) | (m.argument(8) ? 2u : 0u) | (m.argument(0xC) ? 4u : 0u);
-    scriptsOf(c).requestHero(r);
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->holdHeroButtons((m.argument(4) ? 1u : 0u) | (m.argument(8) ? 2u : 0u) | (m.argument(0xC) ? 4u : 0u));
     return NativeResult::Continue;
 }
 
@@ -310,6 +307,18 @@ NativeResult showThing(ScriptMachine& m, void* c)
         r.b = m.argument(4);
         scriptsOf(c).requestEffect(r);
     }
+    return NativeResult::Continue;
+}
+
+// 44: the water's surface: point argument 4 of the level's list +0x3D4 (-1:
+// none; FUN_0044a113 -> FUN_004189a1, DAT_00505760): the hero's splashes and
+// ring are at its height (FUN_00419136, FUN_004191f3)
+NativeResult setWater(ScriptMachine& m, void* c)
+{
+    LevelScripts::EffectRequest r;
+    r.kind = LevelScripts::EffectRequest::Water;
+    r.a = m.argument(4);
+    scriptsOf(c).requestEffect(r);
     return NativeResult::Continue;
 }
 
@@ -350,9 +359,8 @@ NativeResult startRadio(ScriptMachine& m, void* c)
 // with no script after it (FUN_00465008 -> FUN_0044eaa9)
 NativeResult startScene(ScriptMachine& m, void* c)
 {
-    LevelScripts::HeroRequest lead;
-    lead.kind = LevelScripts::HeroRequest::Lead;
-    scriptsOf(c).requestHero(lead);
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->leadHero(true);
     LevelScripts::RadioRequest r;
     r.name = m.textArgument(0);
     r.script = -1;
@@ -886,8 +894,6 @@ LevelOther* otherOf(void* c, int32_t h)
 // 157: a mark of the scenes (DAT_00505B3C, FUN_00417376) that only makes the
 // game build its picture again: nothing to see
 // 188: FUN_004693da, whose functions are empty
-// 44: a point and angles of the list +0x3D4 of the DRAM kept for the
-// drawing (FUN_0044a113 -> FUN_004189a1, DAT_00505760), which nothing reads
 
 // 2: the object argument 0 at marked place argument 4, turned as it
 // (FUN_00468db1)
@@ -997,19 +1003,15 @@ NativeResult setMusicValue110(ScriptMachine& m, void* c)
 }
 
 // 126, 149: the hero (argument 0) plays animation argument 4 (an identifier)
-// to its end; its moves place it (argument 8; 149: argument 8 and 12 for
-// moving and turning) (FUN_0043838f). 127: whether it still plays (result at 4)
+// to its end; its moves and turns always place it, argument 8 says whether
+// the walls stop it and whether the floor holds it (149: the floor argument
+// 12; the climbs of level 28 go up with it off) (FUN_0043838f, placeHero).
+// 127: whether it still plays (result at 4)
+template <bool OwnFloor>
 NativeResult heroAnimation(ScriptMachine& m, void* c)
 {
     if (ScriptWorld* world = scriptsOf(c).world())
-        world->heroAnimation(m.argument(4), m.argument(8) != 0, m.argument(8) != 0);
-    return NativeResult::Continue;
-}
-
-NativeResult heroAnimationFull(ScriptMachine& m, void* c)
-{
-    if (ScriptWorld* world = scriptsOf(c).world())
-        world->heroAnimation(m.argument(4), m.argument(8) != 0, m.argument(12) != 0);
+        world->heroAnimation(m.argument(4), m.argument(8) != 0, m.argument(OwnFloor ? 12 : 8) != 0);
     return NativeResult::Continue;
 }
 
@@ -1038,20 +1040,20 @@ NativeResult turnHeroFrom(ScriptMachine& m, void* c)
 
 // 76: the hero along the line between marked places argument 4 and 8: its
 // animations still, going on and going back (12, 16, 20), the buttons for
-// both (24, 28) and where it starts on it (32, cm) (FUN_00437870). 78: off
-// it (FUN_00437ce0)
+// both (24, 28) and where it starts on it (32: a share of it, 4096 the whole,
+// FUN_0047846a) (FUN_00437870). 78: off it (FUN_00437ce0)
 NativeResult heroOnPath(ScriptMachine& m, void* c)
 {
     if (ScriptWorld* world = scriptsOf(c).world())
         world->heroOnPath(m.argument(4), m.argument(8), m.argument(12), m.argument(16), m.argument(20),
-                          uint32_t(m.argument(24)), uint32_t(m.argument(28)), float(m.argument(32)));
+                          uint32_t(m.argument(24)), uint32_t(m.argument(28)), float(m.argument(32)) / 4096.0f);
     return NativeResult::Continue;
 }
 
-NativeResult heroOffPath(ScriptMachine&, void* c)
+NativeResult holdHero(ScriptMachine&, void* c)
 {
     if (ScriptWorld* world = scriptsOf(c).world())
-        world->heroOffPath();
+        world->holdHero();
     return NativeResult::Continue;
 }
 
@@ -1136,19 +1138,20 @@ NativeResult actorToMarker(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
-// 82, 115: the actor argument 0 walks to marked place argument 4 (behaviour
-// 5), and then starts numbered script argument 8 (115; 82 none)
-// (FUN_00452697, FUN_004526c9)
-void sendActor(void* c, int32_t h, int marker, int script)
+// 82, 115: the actor argument 0 walks to point argument 4 of the level's map
+// of ways (+0x3D0, not the marked places: FUN_004539ed, FUN_00453a6f read
+// +0x274 there; behaviour 5), and then starts numbered script argument 8
+// (115; 82 none) (FUN_00452697, FUN_004526c9)
+void sendActor(void* c, int32_t h, int way, int script)
 {
     LevelActor* a = actorOf(c, h);
-    const LevelMarker* place = markerOf(c, marker);
+    const LevelLogic* level = scriptsOf(c).level();
     if (!a)
         return;
-    a->goalMarker = marker;
+    a->goalMarker = way;
     a->goalScript = script;
-    if (place)
-        std::copy(place->place, place->place + 3, a->goal);
+    if (level && way >= 0 && size_t(way) < level->ways.size())
+        std::copy(level->ways[size_t(way)].place, level->ways[size_t(way)].place + 3, a->goal);
     a->behaviour = 5;
     a->behaviourFresh = true;
 }
@@ -1400,6 +1403,7 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[158] = startRadio;
     f[112] = startScene;
     f[117] = showThing;
+    f[44] = setWater;
     f[105] = setRain;
     f[174] = flash;
     f[8] = showPicture;
@@ -1430,7 +1434,7 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[196] = actorIs<ActorPresence::Here>;
     f[197] = actorIs<ActorPresence::Away>;
     f[198] = actorIs<ActorPresence::Done>;
-    f[0] = f[41] = f[44] = f[157] = f[188] = f[201] = doNothing;
+    f[0] = f[41] = f[157] = f[188] = f[201] = doNothing;
     f[2] = objectToMarker;
     f[16] = fadeOutWaiting;
     f[181] = fadeScene;
@@ -1443,13 +1447,13 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[17] = endGame;
     f[57] = setMusicValue114;
     f[58] = setMusicValue110;
-    f[126] = heroAnimation;
-    f[149] = heroAnimationFull;
+    f[126] = heroAnimation<false>;
+    f[149] = heroAnimation<true>;
     f[127] = heroAnimating;
     f[163] = turnHeroTo;
     f[185] = turnHeroFrom;
     f[76] = heroOnPath;
-    f[78] = heroOffPath;
+    f[78] = holdHero;
     f[74] = markerLit;
     f[156] = heroAimsAt;
     f[21] = heroHeading;
@@ -1520,13 +1524,6 @@ std::vector<LevelScripts::EffectRequest> LevelScripts::takeEffectRequests()
     return out;
 }
 
-std::vector<LevelScripts::HeroRequest> LevelScripts::takeHeroRequests()
-{
-    std::vector<HeroRequest> out;
-    out.swap(hero_);
-    return out;
-}
-
 LevelScripts::RadioRequest LevelScripts::takeRadioRequest()
 {
     RadioRequest out = radio_;
@@ -1555,6 +1552,11 @@ void LevelScripts::setLevel(LevelLogic* level, int number)
     for (auto& machine : machines_)
         machine = std::make_unique<ScriptMachine>(kStackSize, &variables_);
     cameraRequest_ = levelRequest_ = markerRequest_ = answer_ = -1;
+    // The timers of bank 0 belong to the level left (changeLevel ->
+    // FUN_0044e256 with 1, 0): left running, they would start the new
+    // level's script of the same number; bank 1 goes on
+    for (GameState::Timer& timer : state_.timers[0])
+        timer.milliseconds = -1;
     asking_ = showingMessage_ = showingDocument_ = documentClosed_ = showingMovie_ = movieClosed_ = false;
 }
 

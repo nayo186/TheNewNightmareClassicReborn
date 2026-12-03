@@ -173,6 +173,11 @@ bool readSaveGame(const std::string& name, SaveGame& out)
             std::getline(in, rest);  // a key of a later version: skipped
         }
     }
+    // Saved before the levels started able to be lit: none has the bit, so
+    // give it as a new game does
+    if (std::none_of(s.levels, s.levels + GameState::kLitLevels, [](uint8_t b) { return (b & 0x20) != 0; }))
+        for (int k = 0; k < GameState::kLitLevels; k++)
+            s.levels[k] |= 0x20;
     return true;
 }
 

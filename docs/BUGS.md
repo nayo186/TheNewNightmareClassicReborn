@@ -440,3 +440,126 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Por qué:** el motor giraba solo el haz, sumándole el ángulo de la vista libre; el juego no gira el haz: mueve el cuerpo y el brazo con las mezclas de 4 poses de la animación (las mismas de apuntar), con los ejes de la vista libre en `+0x98`, `+0x9C` (`0x438920` → `0x434B62`), y el foco sale de la mano.
 **Arreglo:** sin blanco al que apuntar, los pesos de las mezclas salen de la vista libre (0,5 y 0,5 al centro) y el haz ya no se gira aparte: sigue a la muñeca.
 
+## Los perros de la cadena no pasaban corriendo junto a Carnby (2026-12-03)
+
+**Qué pasaba:** en el jardín (nivel 131, disparador de paso 4), tras el vídeo de la cadena rota, la toma de detrás de Carnby salía con sus bandas pero sin los perros pasando a su lado; después un perro se quedaba dando vueltas pegado a Carnby.
+**Por qué:** las funciones 82 y 115 (y la orden 39 de las escenas) mandan al actor a un punto **del mapa de caminos** (`+0x3D0`): `FUN_004539ed` y `FUN_00453a6f` leen `+0x274` ahí. El motor lo buscaba en la lista de puntos marcados (`+0x3D8`): el 7 no existía y el 3 era justo donde el script pone a Carnby. Además, al empezar el comportamiento 5 no se calculaba el camino por el mapa (iba en línea recta contra las paredes).
+**Arreglo:** el destino es el punto del mapa de caminos y, al empezar, se calcula el camino hasta él, como el original.
+
+## Carnby no se giraba al pasar los perros (2026-12-03)
+
+**Qué pasaba:** en la misma secuencia, en GOG Carnby se da la vuelta (la animación 426 que pide el script con la función 126) mientras los perros pasan; en el motor se quedaba mirando al frente.
+**Por qué:** el motor creía que el valor 0 de la función 126 (y 149, y la orden 10 de las escenas) quitaba el giro y el avance de la animación. En `placeHero` (`0x434D31`) esas marcas solo eligen si las paredes lo frenan (`moveWithCollisions` o no) y cómo se apoya en el suelo: el giro y el avance de la animación se aplican siempre.
+**Arreglo:** la animación pedida siempre mueve y gira al héroe; la marca solo decide si choca con las paredes.
+
+## La pregunta de la válvula se repetía sin poder contestarla (2026-12-03)
+
+**Qué pasaba:** en el nivel 140, al usar la válvula sale su imagen (`\doc\205_50_B`, función 63) con la pregunta "¿Quieres activar esta válvula?" (función 108). Al contestar, la pregunta volvía a escribirse desde el principio, una y otra vez, y no se podía salir.
+**Por qué:** una pregunta contestada seguía contando como "en pantalla" hasta que el script recogiera la respuesta. Pero mientras se ve la imagen de la función 63 el juego está parado y los scripts no corren: nadie recogía la respuesta, la imagen no se cerraba y la caja de texto volvía a empezar.
+**Arreglo:** una pregunta contestada deja de mostrarse en el acto. Así la imagen se cierra, el script sigue y, con "Sí", sale el vídeo del estanque vaciándose, como en el original.
+
+## Se podía mover a Carnby durante el ataque de los perros antes de la última escalera (2026-12-03)
+
+**Qué pasaba:** en el nivel 33 (disparador de paso 8, antes de las escaleras que llevan al nivel 141) salen las bandas y los perros atacan; en GOG Carnby no se puede mover, en el motor seguía andando con las teclas.
+**Por qué:** ese script no usa la función 124 (el juego lleva al héroe) sino la **78**, que pone al héroe en su estado 2 (`FUN_00437ce0`). El motor la tenía como "sale de la línea" (escaleras de mano) y devolvía el control al jugador. En el original, `FUN_0043420e` actualiza al héroe según su estado y el 2 no hace nada (`FUN_00437cf8` está vacía): ni teclas ni movimiento hasta la función 77.
+**Arreglo:** la función 78 deja al héroe quieto (su animación sigue, pero nada lo desplaza) hasta la 77, la 124 o la 76.
+**Cómo se encontró:** con el registro nuevo (`UserData\play.log`), que dijo el nivel, la cámara y la pared cruzada: "bands" sin "led".
+
+## El dibujo de apuntar salía con una imagen o una pregunta en pantalla (2026-12-03)
+
+**Qué pasaba:** con la imagen de la válvula y su pregunta, al pulsar apuntar salían las balas, la vida y la barra verde.
+**Por qué:** ese dibujo miraba solo si la tecla de apuntar estaba pulsada.
+**Arreglo:** sale solo si el héroe está apuntando de verdad (su estado de apuntar) y no hay imagen, pregunta, mensaje ni secuencia.
+
+## Un golpe al final de una animación quitaba vida en cada fotograma (2026-12-03)
+
+**Qué pasaba:** un "momento" de una animación puesto justo en su último instante (por ejemplo una mordida) se contaba otra vez en cada fotograma mientras el personaje se quedaba en esa última pose: un golpe podía quitar vida varias veces.
+**Por qué:** al juntar los momentos de una animación que no se repite, el motor contaba también los del instante final cuando la animación acababa, y como el reloj se queda en el final, la cuenta se repetía cada fotograma.
+**Arreglo:** como el original (`FUN_00425199` deja el reloj en el final; `FUN_004270f0` cuenta de "antes" incluido a "ahora" sin incluir): los momentos se cuentan una sola vez y uno en el instante final no llega nunca. Las animaciones hacia atrás también cuentan como el original ("ahora" no incluido, "antes" incluido).
+**Comprobado:** el daño de una mordida es el primer ataque de su clase en `NpcCarac.csv` (el índice de ataque `+0x254` del actor se pone a 0 y nada lo cambia) y se resta una vez por momento de golpe, sin pausa de invulnerabilidad (`+0x35C` solo se apaga al morir o al ser agarrado). El registro de juego apunta cada golpe ("blow of actor kind N: -daño, life X").
+
+## Un perro que agarraba a Carnby le quitaba 67 de vida de golpe (2026-12-03)
+
+**Qué pasaba:** en el ataque de los perros del nivel 33, algunos golpes quitaban 67 de vida de una vez (el registro: "blow of actor kind 14: -67").
+**Por qué:** el método `+0x2C` de las clases de monstruo (`FUN_00452105`, el mismo para todas) se había leído como "su golpe propio al héroe", y su número como daño. En realidad **coloca** al monstruo a esa distancia del héroe (67 cm el perro, 125 el OPHTALMICIDE, 170 el ARACHNOCIDE, 180 el ARRACHEUR, 13 el HYBRIDE, 60 ALAN), cara a cara, cuando lo agarra. El agarre en sí (estado 0x12 del héroe) no estaba hecho.
+**Arreglo:** ese número coloca al monstruo y gira a los dos para mirarse; un momento de **código 2** de la animación del monstruo agarra al héroe con sus tres animaciones (el valor del momento y los dos siguientes: perros 200, OPHTALMICIDE 180, ARRACHEUR 150, ARACHNOCIDE 160, HYBRIDE 498 y 502, ALAN 505). Agarrado, cada vuelta de forcejeo le quita el daño por ciclo de `NpcCarac.csv`; se suelta al acabar los ciclos o al pulsar usar las veces de la tabla (cada pulsación nueva), y entonces el monstruo pierde su "daño mientras agarra". Mientras lo agarran, nadie más le pega ni lo agarra.
+
+## El perro se apartaba antes de que Carnby le diera el golpe para soltarse (2026-12-03)
+
+**Qué pasaba:** al agarrar, el perro hacía su animación de sujetar una sola vez y saltaba hacia atrás por su cuenta; el puñetazo de Carnby llegaba después, con el perro ya en el suelo.
+**Por qué:** en el estado de sujetar (9 del perro y del OPHTALMICIDE, ARACHNOCIDE, ARRACHEUR y ALAN; 0xD del HYBRIDE), mientras dura la marca de "recién empezado" (`+0x270`) el original repite la animación de sujetar **sin** quitar la marca; la quita `FUN_00452096`, justo cuando el héroe se suelta, y solo entonces el monstruo hace la de apartarse. El motor quitaba la marca al acabar la animación de sujetar. Además ALAN tenía las dos animaciones al revés y el HYBRIDE esperaba a acabar la de soltar para volver a ponerla.
+**Arreglo:** los seis sujetan hasta que el héroe se suelta (al soltarse, el motor quita la marca del que lo sujetaba), y entonces el puñetazo de Carnby y el salto atrás del monstruo van a la vez. El daño ya era el de `NpcCarac.csv` (el ROTWEILER_ZOMBIE: 3 por ciclo, 3 ciclos, 3 pulsaciones para soltarse y 0 de daño para él).
+
+## Los perros se quedaban empujando una pared (2026-12-03)
+
+**Qué pasaba:** algunos perros caminaban contra una pared o daban vueltas sin acercarse a Carnby.
+**Por qué:** el original marca a un monstruo como **atascado** (`+0x24C`, `FUN_00451e79`) cuando su sitio, en centímetros enteros, no cambia durante más de 10 fotogramas del juego (`+0x248`). Con esa marca, atacando (2) vuelve a perseguir (4), deambulando (3) elige otro punto y persiguiendo (4) rehace el camino al héroe. El motor no tenía la marca: un perro contra una pared seguía empujándola hasta rendirse a los 20 segundos.
+**Arreglo:** la marca se calcula tras cada paso del monstruo (10 fotogramas de 30 por segundo, sea cual sea la velocidad del motor) y la usan los cerebros en los mismos sitios que el original. El registro de juego apunta ahora cada cambio de comportamiento de cada monstruo (dónde está, el punto del mapa de caminos y su meta).
+
+## Carnby no se metía en el agua (2026-12-03)
+
+- **Qué pasaba:** en las alcantarillas (nivel 28) el original muestra a Carnby con el agua hasta la cintura y andando como quien vadea. En el motor andaba por encima del agua, entero y con el paso normal. En el agua menos honda tampoco se le tapaban las piernas.
+- **Por qué:** dos cosas que hace el original y no hacíamos:
+  1. El suelo de choque en el agua está **por debajo** de la superficie que se ve. El original dibuja la malla de la cámara escribiendo profundidad y luego los modelos sin borrarla (`0x489990`, `0x42189A`), así que el agua tapa todo lo que queda por debajo. El motor borraba la profundidad antes de los modelos.
+  2. Las marcas del suelo (0x04 pendiente, 0x08 agua, 0x10 anula el agua) eligen otra columna de la tabla de acciones (`0x43A286`): +2 en el agua, +4 cuesta arriba, +6 cuesta abajo. El motor solo usaba la de la linterna.
+- **Arreglo:** el renderer pone la malla de la sala en la profundidad antes de los modelos; `floorBelow` devuelve la pieza del suelo, `standOnFloor` guarda sus marcas y su normal, y `floorVariation` suma la columna como el original. Vale para todas las zonas con esas marcas (pendientes en 25 niveles, agua en 28, 42, 140 y 144).
+- **Después (el mismo día):** faltaban las ondas alrededor de la cintura, las salpicaduras de los pies y la linterna más baja en el agua. Las ondas y las salpicaduras son sistemas de partículas del héroe (`0x43A655`) a la altura del agua que pone la **función 44 de los scripts** al entrar en el nivel. La teníamos como "no hace nada" porque creíamos que nadie leía ese punto. Hecho en `heroSplashes` (`main.cpp`), con el intervalo de cada emisor al azar como el juego (`setInterval`), y la mirada 0x6A4 más baja en el agua (`lockOn`).
+- **Y luego:** el anillo de ondas se veía entero por delante de Carnby, cruzándole el pecho. Las partículas tumbadas (las ondas) se dibujaban con una sola profundidad para sus cuatro esquinas, así que el anillo entero contaba como "delante". Ahora cada esquina lleva la suya (`cornerDepth` de `GlowQuad`) y la mitad de atrás del anillo queda tapada por el cuerpo.
+- **Cómo se comprobó:** nivel 28, cámara 12. Carnby queda con el agua a la cintura, como en la captura del original, y anda con las animaciones de vadear (433/434 parado, 442/443 andando). En una sala seca (nivel 1, cámara 1) se le ven los pies enteros.
+
+## El PHOCOMELE no salía del agua para atacar (2026-12-03)
+
+- **Qué pasaba:** en las alcantarillas (nivel 28, cámara 4), al cruzar la pared de disparo 23, Carnby aparecía de golpe unos metros atrás, sin ninguna animación. El script de esa pared pone al PHOCOMELE en el comportamiento 0x80, espera 400 ms y devuelve a Carnby al punto marcado 1. Nuestro PHOCOMELE daba el golpe donde estaba, lejos y fuera de la vista.
+- **Cómo se resolvió:** el cerebro del PHOCOMELE, hecho entero como el del exe (`0x45C047`). Espera escondido bajo el agua, sale 2 m detrás del héroe mirando hacia donde mira él y golpea. Con 0x80 lo hace enseguida. Además, sus salpicaduras donde sus huesos tocan el agua (`0x45CA7F`), más fuertes mientras golpea o lo hieren (el sistema `+0x3F5` del nivel). La búsqueda de huesos en el agua es la misma que la del héroe (`bonesAtWater`).
+- **Después:** salía casi entero bajo el agua y no se le podía disparar. El exe lo pone a la z de su registro del nivel (103,6, por encima del agua) y nosotros usábamos la del suelo de choques, en el fondo (−23). Ahora se queda a esa altura, sin bajar al suelo. Además, la animación de salir empieza siempre desde el principio, así que se queda erguido el mismo tiempo antes de saltar (unos 2,8 s), y se le puede herir mientras tanto. Comparado con un vídeo del original.
+- **Cómo se comprobó:** nivel 28, cámara 4, andando hasta la pared 23. El PHOCOMELE sale detrás de Carnby y le golpea; Carnby se hunde arrastrado, con salpicaduras alrededor, y el script lo devuelve atrás.
+
+## Las escaleras de mano: Carnby aparecía arriba y resbalaba (2026-12-03)
+
+- **Qué pasaba:** en las escaleras verticales (función 76 de los scripts; por ejemplo la del nivel 28, cámara 9, zona 7), Carnby aparecía de golpe en lo alto de la escalera (z 308 en vez de 31) y, al bajar, iba deslizándose casi 3 m con una animación que no cuadraba.
+- **Por qué:** el último número de la función 76 (300 en ese nivel) no son centímetros: el exe lo divide entre 4096 (`FUN_0047846a`) y lo multiplica por la longitud de la línea (`FUN_00437870`, `+0x38C`). Es la fracción de la escalera donde empieza: 300 es el 7 %, al pie. Nosotros lo tomábamos como 300 cm. En todos los niveles ese número es menor que 4096 (300, 450, 650, 800, 1000, 1200, 1800, 2000, 3500).
+- **Cómo se resolvió:** el punto de partida como fracción de la línea; el avance de cada fotograma es lo que la animación mueve hacia delante (la y de su movimiento, con su signo, como `FUN_004379da` con `+0xB4`), no la distancia; y la animación empieza desde el principio al subirse (`FUN_00418001`).
+- **Después:** arriba se quedaba trepando sin fin en el mismo sitio. El script de la pared 4 lo pone en lo alto y le devuelve el control (función 77), pero nuestra 77 no le quitaba la línea y volvía a ella. En el exe el héroe tiene un solo estado (`+0x344`): las funciones 77 y 124 lo sacan de la línea. Y los pasos de la escalera sonaban a agua: el exe, en el primer fotograma de la línea (`FUN_00434ea4`), busca el suelo bajo el punto de partida y usa sus sonidos toda la subida (sin suelo, el tipo 0); nosotros seguíamos con el suelo de antes (el agua, tipo 2). Ahora es el de la escalera (tipo 4).
+- **Cómo se comprobó:** nivel 28, cámara 9, en (2861, 1672): usar la zona, aceptar y mantener W. Carnby empieza abajo (z 31), sube por la escalera y al llegar a la pared de disparo 4 (z 177) pasa a la cámara 11, arriba, y sigue andando por las cámaras 11, 10 y 7. El registro dio el suelo de la escalera: tipo 4 (antes, el agua: tipo 2).
+
+## La ventana salía en blanco al arrancar (2026-12-03)
+
+- **Qué pasaba:** al arrancar se veía una ventana vacía con su marco blanco mientras el juego cargaba, y luego pasaba a pantalla completa.
+- **Por qué:** la ventana se creaba visible a 1280 × 960 antes de cargar las opciones, el sonido, los menús y los personajes, y solo después se ponía en su modo; Windows la enseñaba sin pintar.
+- **Cómo se resolvió:** la ventana se crea oculta y se muestra (`showWindow`) tras dibujar el primer fotograma, ya en su modo. Los mensajes de error no se cuelgan de ella mientras está oculta.
+
+## Trepar a un bloque: el personaje lo atravesaba (2026-12-03)
+
+- **Qué pasaba:** en el nivel 28 (cámara 7, zona 0) al pulsar acción junto al bloque, Carnby lo atravesaba andando en vez de trepar.
+- **Por qué (dos fallos):** el script hace 124 (llevar al héroe), 149 (animación 310), espera con 127 y acaba con 77. Nosotros guardábamos la 124 en una cola y la aplicábamos al final del fotograma: al aplicarla borraba la animación que la 149 acababa de pedir, la espera terminaba al momento y el bloque, con su grupo de choques apagado por el script, se cruzaba andando. Además, la 149 dice por separado si las paredes paran al héroe (argumento 8) y si se pega al suelo (12); nosotros lo pegábamos siempre al suelo y tirábamos la subida de la animación (310 sube 100 cm, 311 baja 100).
+- **Cómo se resolvió:** las funciones 124, 77 y 1 (y la 112) actúan al momento, en el orden del script, como en el exe. La 149 lleva sus dos marcas; sin suelo, el héroe sube y baja lo que mueve la animación (`moveBody` con `onFloor`). Afectaba a 13 niveles con los dos personajes (las animaciones pedidas justo tras la 124).
+- **Cómo se comprobó:** nivel 28, cámara 7, en (4152, 1663, 331): acción en la zona 0; Carnby trepa (z de 331 a 432) y sigue arriba. Las escaleras de mano, también con Aline (nivel 1, zona 6): sube desde abajo.
+
+## Al apuntar, el cuerpo giraba solo hacia el monstruo (2026-12-03)
+
+- **Qué pasaba:** al apuntar, Carnby se giraba entero hacia el enemigo, una ayuda que el original no tiene.
+- **Por qué:** era un añadido nuestro. El exe (`0x438920`) solo mueve los ejes de la mirada (`+0x98`, `+0x9C`): con un arma que apunta sola, el torso y el brazo se giran y suben o bajan hacia el blanco, pero no el cuerpo. El disparo sí da al blanco (el más cercano por delante que se vea), como en el original.
+- **Cómo se resolvió:** quitado el giro del cuerpo. Añadido el sonido del exe al fijar un blanco nuevo (sonido general 7).
+
+## El cursor del ratón se quedaba en pantalla jugando con mando (2026-12-03)
+
+- **Cómo se resolvió:** el cursor se oculta al usar el mando (un botón, o un stick o un gatillo más allá de un tercio) y vuelve al mover o pulsar el ratón o una tecla (`cursorFollowsInput` en `window.cpp`). Es propio del motor, no del original.
+
+## Una escena de radio sin sentido al llegar al nivel 2 (2026-12-03)
+
+- **Qué pasaba:** al salir de las alcantarillas (nivel 28) por la escalera, en el nivel 2 arrancaba la escena `radio\28`: cámaras de otros sitios del nivel y, al acabar, una cámara donde no estaba el héroe, sin poder volver.
+- **Por qué:** el nivel 28 pone un temporizador (función 88, banco 0) para su script número 0. Al cambiar de nivel lo dejábamos corriendo y, al cumplirse, lanzaba el script 0 **del nivel 2**, que es esa escena. El exe borra los temporizadores del banco 0 al cambiar de nivel (`changeLevel` → `0x44E256` con 1, 0); los del banco 1 siguen.
+- **Cómo se resolvió:** `LevelScripts::setLevel` borra los temporizadores del banco 0. Al cargar una partida, su estado se pone después y conserva los suyos.
+
+## La estatua del nivel 3 salía con las texturas de Carnby (2026-12-03)
+
+- **Qué pasaba:** al llegar al nivel 3 desde el nivel 2, durante la escena de la radio, la estatua de la sala se pintaba con trozos de Carnby (su cara, su ropa).
+- **Por qué:** el renderizador tiene las texturas de todos los modelos en una lista seguida (personaje, manos, arma, modelos del nivel) y cada modelo sabe dónde empiezan las suyas contándolas. La animación de sacar la radio cambia la mano izquierda (evento 0x66), que tiene otro número de texturas, y no se volvían a enviar: los modelos de detrás tomaban las del vecino. Lo mismo con las armas que cambian las escenas (órdenes 46-48).
+- **Cómo se resolvió:** `refreshViewerTextures` compara cada fotograma la lista de modelos con la enviada y, si cambió, las envía otra vez.
+
+## La sala del nivel 3 a oscuras con la luz encendida (2026-12-03)
+
+- **Qué pasaba:** al llegar al nivel 3, el script enciende la luz del nivel (función 35 la primera vez), pero la sala seguía a oscuras.
+- **Por qué (dos fallos):** en una partida nueva el exe deja todos los niveles con la marca 0x20 ("se puede iluminar", `0x431D29`) y nosotros sin ella; y un nivel iluminado usa otro fondo, `view_NNB` (la sala con las lámparas encendidas), que no cargábamos.
+- **Cómo se resolvió:** el estado nuevo trae la marca 0x20 (y las partidas guardadas antes la reciben al cargarse); un nivel está iluminado con 0x20 y 0x10, como `isLevelLit`; la cámara carga `view_NNB` con el nivel iluminado y se vuelve a cargar cuando la luz cambia. Lo tienen 29 niveles.
+- **Cómo se comprobó:** del nivel 2 (cámara 23, zona 2) al nivel 3: la sala sale con las lámparas encendidas y la estatua bien; tras la radio, al salir de la zona 21 su script vuelve a llamar a la función 35, la luz se apaga y sale el portal con el monstruo, igual que en un vídeo de la versión de GOG. Antes el apagado también pasaba, pero no se veía porque la sala nunca se mostraba encendida.

@@ -36,9 +36,12 @@ enum class KeyPress {
 };
 
 // Opens the window, with that size in pixels (not resizable by its edges:
-// the options give its size). False if SDL fails
+// the options give its size), hidden until showWindow. False if SDL fails
 // (the reason is in lastWindowError)
 bool openWindow(const std::string& title, int width, int height);
+
+// Shows the window opened hidden (once its first frame is drawn)
+void showWindow();
 
 // Closes the window and SDL
 void closeWindow();

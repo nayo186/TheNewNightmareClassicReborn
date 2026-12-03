@@ -38,8 +38,8 @@ bool hasClassBrain(int kind);
 
 // One frame of the class's brain: the behaviour may change, and the animation
 // to play (an identifier) and how much it turns (radians, more is to the left)
-// are given. Returns the damage it does to the hero by its own means this frame
-// (its method +0x2C: a bite while face to face...), 0 if none
+// are given. Returns how far from the hero it is to be set face to face this
+// frame (cm, its method +0x2C, FUN_00452105: as it grabs the hero), 0 none
 int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundings& s, int& identifier, float& turnBy);
 
 // The animation the class dies with (its method +0x68: an identifier, -1 none)

@@ -66,7 +66,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 41 | `463767` | 2 | 2 | 0 | — | hecha | "Inserte el CD N" (espera el disco; la versión de GOG no tiene CD): no hace nada |
 | 42 | `463908` | 15 | 22 | 0,4 | — | ✔ | Toca el vídeo número arg0 de `MOVIES.TXT` (marcas arg4) y espera a que acabe; sin fundido: el juego deja de dibujar la escena mientras dura (`FUN_004187c0`) y borra `+0x310`, `+0x314`, `+0x320` del héroe (`FUN_0043540e`) |
 | 43 | `4639B3` | 36 | 199 | 0 | — | hecha | Esperar N milisegundos |
-| 44 | `463A01` | 5 | 9 | 0,4 | — | hecha | Un punto y ángulos de la lista +0x3D4 para el dibujo (DAT_00505760), que nada lee: no hace nada |
+| 44 | `463A01` | 5 | 9 | 0,4 | — | hecha | La superficie del agua: el punto N (argumento 4) de la lista +0x3D4 del nivel; su altura + 2 es la del agua para las salpicaduras y las ondas del héroe (`0x4189A1`, `0x419136`, `0x43A655`). −1 no cambia la altura |
 | 45 | `463A2B` | 64 | 796 | 0,4,8,12,16 | 20 | hecha | Sonido: tocar (5 argumentos), devuelve su número (FUN_0049a4dd) |
 | 46 | `463AA3` | 0 | 0 | 0,4,8,12,16,20,24,28,32,36,40,44 | 48 |  | Sonido al azar entre varios |
 | 47 | `463BC0` | 0 | 0 | 0 | — | hecha | Sonido: parar N |
@@ -98,13 +98,13 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 73 | `4643B6` | 0 | 0 | 0 | 4 |  | Personaje: ¿linterna encendida? |
 | 74 | `4643ED` | 3 | 3 | 0,4 | 8 | hecha | ¿La linterna alumbra el punto marcado N? (FUN_00422e76) |
 | 75 | `46442F` | 47 | 278 | — | — | hecha | Esperar al fotograma siguiente |
-| 76 | `464439` | 6 | 12 | 0,4,8,12,16,20,24,28,32 | — | hecha | Personaje sobre la línea entre dos puntos marcados (escaleras, cornisas): animaciones quieto/adelante/atrás, botones y punto de partida (FUN_00437870, FUN_004379da) |
+| 76 | `464439` | 6 | 12 | 0,4,8,12,16,20,24,28,32 | — | hecha | Personaje sobre la línea entre dos puntos marcados (escaleras, cornisas): animaciones quieto/adelante/atrás, botones y punto de partida (fracción de la línea: el número entre 4096, `FUN_0047846a`; el avance, la y del movimiento de la animación con su signo) (FUN_00437870, FUN_004379da) |
 | 77 | `4644FE` | 24 | 56 | 0 | — | ✔ | Personaje: devolverle el control (estado 0) |
-| 78 | `46451D` | 6 | 10 | 0 | — | hecha | Personaje fuera de la línea (estado 2, FUN_00437ce0) |
+| 78 | `46451D` | 6 | 10 | 0 | — | hecha | Personaje quieto (estado 2, FUN_00437ce0): `FUN_0043420e` no hace nada con él (`FUN_00437cf8` vacía), ni teclas ni movimiento, hasta la 77 |
 | 79 | `46453C` | 2 | 6 | 0 | 4 | hecha | Botones del mando o teclas: sostenidos (0) o pulsados en este fotograma (1); bits 1 der., 2 izq., 4 adelante, 8 atrás, 0x10 acción, 0x20 correr, 0x80 linterna, 0x100 apuntar |
 | 80 | `464597` | 0 | 0 | 0 | 4 |  | Objeto: método 0x1C (resultado) |
 | 81 | `4645C4` | 2 | 5 | 0 | 4 | hecha | Vida del actor (su método 0x1C, FUN_00452768: +0x252) |
-| 82 | `4645F1` | 2 | 6 | 0,4 | — | hecha | Actor camina al punto marcado N (comportamiento 5) y luego se va (FUN_00452697) |
+| 82 | `4645F1` | 2 | 6 | 0,4 | — | hecha | Actor camina al punto N del **mapa de caminos** (`+0x3D0`, no los puntos marcados; comportamiento 5) y luego se va (FUN_00452697) |
 | 83 | `46461B` | 1 | 1 | 0 | — | hecha | No hace nada |
 | 84 | `464632` | 7 | 43 | 0 | — | hecha | Voz de xa\ número N (FUN_00480e32) |
 | 85 | `464655` | 3 | 36 | — | 0 | hecha | ¿Suena todavía la voz? (FUN_00480ecb) |
@@ -137,7 +137,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 112 | `465008` | 20 | 25 | — | — | hecha | Escena del juego (`\cs\c201_008`, el texto de la pila): el héroe pasa a ser llevado por el juego (estado 3, `FUN_00435b5e`) y la escena arranca como las de la radio, sin script al acabar (`FUN_0044eaa9` con −1) |
 | 113 | `465072` | 1 | 6 | 0,4 | 136 | hecha | Como la 104 con dos números |
 | 114 | `465136` | 0 | 0 | — | — | hecha | No hace nada |
-| 115 | `46513D` | 4 | 8 | 0,4,8 | — | hecha | Actor camina al punto marcado N, arranca el script numerado M y se va (FUN_004526c9) |
+| 115 | `46513D` | 4 | 8 | 0,4,8 | — | hecha | Actor camina al punto N del **mapa de caminos** (`+0x3D0`), arranca el script numerado M y se va (FUN_004526c9) |
 | 116 | `465172` | 9 | 75 | 0 | 4 | hecha | Nivel: el objeto N de la lista de 0x50 (+0x3C4 del DRAM) |
 | 117 | `4651B4` | 9 | 36 | 0,4 | — | ✔ | Muestra una cosa (sistema de partículas) N ms; −1 siempre (FUN_0044f81d) |
 | 118 | `4651DE` | 5 | 12 | 0 | — | hecha | Cosa de 0x50 (partículas) deja de verse (FUN_0044f833) |
@@ -148,7 +148,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 123 | `4652D1` | 0 | 0 | 0,4 | — |  | FUN_00418689 (encender/apagar) |
 | 124 | `465301` | 15 | 34 | 0 | — | ✔ | Personaje: estado 3 (lo lleva el script) |
 | 125 | `465320` | 1 | 6 | — | 0 | hecha | Segundo resultado de la última pantalla de puzle (FUN_00473a10) |
-| 126 | `465337` | 1 | 1 | 0,4,8 | — | hecha | Personaje toca la animación N hasta su final; sus movimientos lo colocan o no (FUN_0043838f) |
+| 126 | `465337` | 1 | 1 | 0,4,8 | — | hecha | Personaje toca la animación N hasta su final; el argumento 8 dice a la vez si las paredes lo paran y si se pega al suelo (FUN_0043838f: `+0x3BC`, `+0x3BD`; `placeHero`) |
 | 127 | `465388` | 5 | 18 | 0 | 4 | hecha | ¿Toca todavía esa animación? (+0x3B4) |
 | 128 | `4653B7` | 22 | 27 | 0 | 4 | ✔ | Nivel: ¿ningún actor presente? (ninguno en estado 1, aquí, o 3, apareciendo; FUN_00452821) |
 | 129 | `4653E6` | 4 | 10 | 0 | 4 | hecha | Nivel: el objeto N de la lista de 0x18 (+0x3C8 del DRAM) |
@@ -171,7 +171,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 146 | `46590F` | 0 | 0 | 128 | — |  | Mensaje con un texto de la pila (FUN_0043d661) |
 | 147 | `46596A` | 0 | 0 | 0 | — |  | Dibujo (FUN_00418845, FUN_004a456b) |
 | 148 | `46599B` | 5 | 10 | 0,4 | — | hecha | Actor al punto marcado N (FUN_004546c4) |
-| 149 | `4659C5` | 5 | 18 | 0,4,8,12 | — | hecha | Como la 126, con mover y girar por separado |
+| 149 | `4659C5` | 5 | 18 | 0,4,8,12 | — | hecha | Como la 126, con las paredes (8) y el suelo (12) por separado: sin suelo, el personaje sube y baja lo que mueve la animación (trepar a un bloque: nivel 28, zonas 0 y 2, animaciones 310 y 311, ±100 cm) |
 | 150 | `465A29` | 0 | 0 | 0 | — |  | Sonido: FUN_0049972e |
 | 151 | `465A43` | 0 | 0 | — | 0 |  | Sonido: FUN_00499885 (resultado) |
 | 152 | `465A5F` | 0 | 0 | 0 | — |  | FUN_004a165a: ¿vibración del mando? |

@@ -112,7 +112,7 @@ struct Brain {
     float turning;     // +0x54: of 4096 a frame of 30 a second
     int identifier = 1;
     float turnBy = 0;
-    int hit = 0;       // damage done to the hero by its method +0x2C
+    int placeAt = 0;   // cm from the hero to be set face to face (its method +0x2C)
 
     // setModelAnimation: asks for the animation and says whether it ended
     // (or looped) the frame before
@@ -155,6 +155,8 @@ struct Brain {
     }
     bool othersAttack() const { return s.otherAttacks; }
     bool heroFree() const { return s.heroFree; }
+    // +0x24C: it has not moved for a while (FUN_00451e79)
+    bool stuck() const { return a.stuck; }
     // Can it attack now: no other attacks and the hero is free
     bool mayAttack() const { return !othersAttack() && heroFree(); }
     // FUN_0042f4db: turns to face a point, as fast as its turning
@@ -172,9 +174,14 @@ struct Brain {
     // the height of its middle)
     bool lineFree(const float* point) const
     {
+        const float here[3] = { body.x, body.y, body.z };
+        return lineFreeBetween(here, point);
+    }
+    bool lineFreeBetween(const float* start, const float* point) const
+    {
         if (!s.collision)
             return true;
-        const float from[3] = { body.x, body.y, body.z + 60.0f }, to[3] = { point[0], point[1], point[2] + 60.0f };
+        const float from[3] = { start[0], start[1], start[2] + 60.0f }, to[3] = { point[0], point[1], point[2] + 60.0f };
         float out[3];
         return !moveSphere(*s.collision, from, to, 20.0f, out);
     }
@@ -197,7 +204,6 @@ struct Brain {
                 a.wayPoints = wayBetween(*s.ways, from, to);
         }
     }
-    void goToMarkerGoal() {}  // the goal was put by the scripts (behaviour 5)
     void goToRandomWay()
     {
         if (s.ways && !s.ways->empty())
@@ -235,6 +241,10 @@ struct Brain {
     {
         anim(walk);
         if (fresh()) {
+            // The way to the scripts' place by the map of ways (FUN_004539ed),
+            // as for any goal: straight, it would run into the walls
+            const float place[3] = { a.goal[0], a.goal[1], a.goal[2] };
+            goTo(place);
             settle();
             a.invulnerable = true;
             return;
@@ -255,7 +265,8 @@ struct Brain {
 // ---------------------------------------------------------------------------
 // TYNDALOS, ROTWEILER, ROTWEILER_ZOMBIE (FUN_00461140, FUN_0046137f). Its
 // distances: 0x33C 120, 0x33E 100 (a leap), 0x340 100, 0x342 50 (a bite),
-// 0x344 182, 0x346 160 (it grabs the hero face to face, 0x348: 67 of damage)
+// 0x344 182, 0x346 160 (it grabs the hero face to face, set 0x348 = 67 cm
+// from it)
 void dogBrain(Brain& b)
 {
     LevelActor& a = b.a;
@@ -278,7 +289,7 @@ void dogBrain(Brain& b)
     case 2:
         b.anim(0x29);
         b.turnToHero();
-        if (!b.lineFreeToHero() || !b.sees())
+        if (!b.lineFreeToHero() || b.stuck() || !b.sees())
             b.behave(4);
         else if (!b.mayAttack())
             b.behave(1);
@@ -302,7 +313,7 @@ void dogBrain(Brain& b)
         if (!b.fresh()) {
             if (b.sees() && b.heroFree())
                 b.behave(4);
-            else if (b.followWay())
+            else if (b.followWay() || b.stuck())
                 b.unsettle();
         } else {
             b.goToRandomWay();
@@ -314,9 +325,11 @@ void dogBrain(Brain& b)
         if (!b.fresh()) {
             if (b.sees() && b.lineFreeToHero() && b.mayAttack())
                 b.behave(2);
+            else if (b.stuck())
+                b.unsettle();
             else if (b.followWay())
                 b.behave(b.sees() && b.lineFreeToHero() && b.mayAttack() ? 2 : 3);
-        } else if (b.sees() && b.lineFreeToHero() && b.mayAttack())
+        } else if (b.sees() && b.lineFreeToHero() && !b.stuck() && b.mayAttack())
             b.behave(2);
         else {
             b.goTo(b.s.hero);
@@ -342,7 +355,8 @@ void dogBrain(Brain& b)
         }
         break;
     case 9:
-        // Letting the hero go (the game holds it meanwhile: not done)
+        // Holding the hero (0x5C, until it breaks free: FUN_00452096 ends
+        // the fresh mark, +0x270), then pushed away (0x5D)
         if (!b.fresh()) {
             if (b.anim(0x5D)) {
                 a.invulnerable = false;
@@ -353,14 +367,15 @@ void dogBrain(Brain& b)
                 } else
                     b.behave(0x15);
             }
-        } else if (b.anim(0x5C))
-            b.settle();
+        } else
+            b.anim(0x5C);
         break;
     case 0xB:
-        // Grabs the hero face to face and bites (its method +0x2C: 67)
+        // Grabs the hero face to face (a moment of its animation 0x5B holds
+        // the hero), then set 67 cm from it (its method +0x2C)
         if (!b.fresh()) {
             if (b.anim(0x5B)) {
-                b.hit = 67;
+                b.placeAt = 67;
                 b.behave(9);
             }
         } else if (!b.faceToFace() || !b.heroFree()) {
@@ -384,11 +399,13 @@ void dogBrain(Brain& b)
         b.anim(0x97);
         break;
     case 0xE:
-        // A leap, then on 2 m ahead
+        // A leap, then on to the point of the map of ways nearest to 2 m
+        // ahead (FUN_0044cccc into +0x274)
         if (b.anim(0xB7)) {
             const float ahead[3] = { b.body.x - std::sin(b.body.heading) * 200.0f,
                                      b.body.y + std::cos(b.body.heading) * 200.0f, b.body.z };
-            b.goTo(ahead);
+            const int way = b.s.ways ? nearestWay(*b.s.ways, ahead) : -1;
+            b.goTo(way >= 0 ? (*b.s.ways)[size_t(way)].place : ahead);
             b.behave(0xC);
         }
         break;
@@ -466,7 +483,7 @@ void wander(Brain& b, int walk)
     if (!b.fresh()) {
         if (b.sees() && b.heroFree())
             b.behave(4);
-        else if (b.followWay())
+        else if (b.followWay() || b.stuck())
             b.unsettle();
     } else {
         b.goToRandomWay();
@@ -481,6 +498,8 @@ void hunt(Brain& b, int walk, bool waitsItsTurn)
     if (!b.fresh()) {
         if (attack)
             b.behave(2);
+        else if (b.stuck())
+            b.unsettle();
         else if (b.followWay())
             b.behave(b.sees() && b.lineFreeToHero() && (!waitsItsTurn || b.mayAttack()) ? 2 : 3);
     } else if (attack)
@@ -494,7 +513,7 @@ void hunt(Brain& b, int walk, bool waitsItsTurn)
 // ---------------------------------------------------------------------------
 // OPHTALMICIDE (FUN_00457ae0, FUN_00457ce5): sees 50 m; leaps from 390 to
 // 410 cm (0x10), bites from 100 to 120 (0x13), barks nearer than 65 (0x12),
-// grabs the hero face to face from 100 to 150 (0xB, its bite +0x2C: 125)
+// grabs the hero face to face from 100 to 150 (0xB, then set 125 cm from it, +0x2C)
 void ophtalmicideBrain(Brain& b)
 {
     LevelActor& a = b.a;
@@ -507,7 +526,7 @@ void ophtalmicideBrain(Brain& b)
     case 2:
         b.anim(0x29);
         b.turnToHero();
-        if (!b.lineFreeToHero() || !b.sees())
+        if (!b.lineFreeToHero() || b.stuck() || !b.sees())
             b.behave(4);
         else if (!b.mayAttack())
             b.behave(1);
@@ -538,6 +557,8 @@ void ophtalmicideBrain(Brain& b)
                 b.behave(2);
             else if (b.d <= 200)
                 b.behave(1);
+            else if (b.stuck())
+                b.unsettle();
             else if (b.followWay()) {
                 b.turnToHero();
                 if (b.d <= 200 && b.sees() && b.lineFreeToHero() && b.mayAttack())
@@ -576,8 +597,8 @@ void ophtalmicideBrain(Brain& b)
                 else
                     b.behave(2);
             }
-        } else if (b.anim(0x5C))
-            b.settle();
+        } else
+            b.anim(0x5C);
         break;
     case 0xB:
         if (!b.fresh()) {
@@ -615,7 +636,7 @@ void ophtalmicideBrain(Brain& b)
             if (b.anim(0x5B))
                 b.behave(9);
         } else {
-            b.hit = 125;
+            b.placeAt = 125;
             b.anim(0x5B);
             b.settle();
         }
@@ -688,7 +709,7 @@ void ophtalmicideBrain(Brain& b)
 // ARACHNOCIDE (FUN_0042d0c0, FUN_0042d25e): it hangs from the ceiling
 // (+0x24D 0) until the hero comes within 40 cm under it, then drops
 // (0xD: falling faster and faster, 500 cm/s more each second); falling on
-// the hero within 30 cm it grabs it (0x10: its bite +0x2C, 170), else it
+// the hero within 30 cm it grabs it (0x10: then set 170 cm from it, +0x2C), else it
 // lands (0x11). On the floor it walks (4) and strikes within 60 cm (0xB:
 // 0xF, then 2 if it missed, 0xC if it hit). Shot on the ceiling it falls (0xE)
 bool arachnocideFalls(Brain& b)
@@ -785,8 +806,8 @@ void arachnocideBrain(Brain& b)
                 } else
                     b.behave(2);
             }
-        } else if (b.anim(7))
-            b.settle();
+        } else
+            b.anim(7);  // holding the hero until it breaks free
         break;
     case 0xB:
         if (b.anim(0xF))
@@ -832,7 +853,7 @@ void arachnocideBrain(Brain& b)
             b.anim(6);
             b.settle();
             a.invulnerable = true;
-            b.hit = 170;
+            b.placeAt = 170;
             b.body.z = a.floorZ;
             a.offFloor = false;
             a.own[0] = 1;
@@ -937,7 +958,7 @@ void ratluxBrain(Brain& b)
 // ---------------------------------------------------------------------------
 // ARRACHEUR (FUN_0042c010, FUN_0042c206): sees 30 m; ahead it strikes from
 // 205 to 225 cm (0xB: 7), from 156 to 176 (0xD: 6), nearer than 129 (0xC:
-// 8); face to face from 148 to 168 it grabs the hero (0xE: 9, its blow +0x2C
+// 8); face to face from 148 to 168 it grabs the hero (0xE: 9, set at +0x2C
 // 180, then it holds it, 10, and lets go, 11)
 void arracheurBrain(Brain& b)
 {
@@ -950,7 +971,7 @@ void arracheurBrain(Brain& b)
     case 2: {
         b.anim(2);
         b.turnToHero();
-        if (!b.lineFreeToHero()) {
+        if (!b.lineFreeToHero() || b.stuck()) {
             b.behave(4);
             break;
         }
@@ -973,7 +994,7 @@ void arracheurBrain(Brain& b)
         if (!b.fresh()) {
             if (b.heroFree())
                 b.behave(4);
-            else if (b.followWay())
+            else if (b.followWay() || b.stuck())
                 b.unsettle();
         } else {
             b.goToRandomWay();
@@ -987,6 +1008,8 @@ void arracheurBrain(Brain& b)
         if (!b.fresh()) {
             if (b.lineFreeToHero())
                 b.behave(2);
+            else if (b.stuck())
+                b.unsettle();
             else if (b.followWay()) {
                 if (b.lineFreeToHero())
                     b.behave(2);
@@ -1024,8 +1047,8 @@ void arracheurBrain(Brain& b)
                 else
                     b.behave(2);
             }
-        } else if (b.anim(10))
-            b.settle();
+        } else
+            b.anim(10);  // holding the hero until it breaks free
         break;
     case 0xB:
     case 0x80:
@@ -1053,7 +1076,7 @@ void arracheurBrain(Brain& b)
         } else {
             b.settle();
             a.invulnerable = true;
-            b.hit = 180;
+            b.placeAt = 180;
             b.anim(9);
         }
         break;
@@ -1098,7 +1121,7 @@ void hurtThen(Brain& b, int id, int then)
 // HYBRIDE and HYBRIDE_2 (FUN_0043f710, FUN_0043f8cf): walks with 2 or 27
 // (chosen once, +0x34C), turns on the spot to face the hero (0x1C, 0x1D:
 // 0x1E), strikes nearer than 70 cm ahead (0x1E: 10) and grabs it from 70 to
-// 100 (0xB: 6, its blow 13, it holds it, 7, and lets go, 8). Hurt from the
+// 100 (0xB: 6, set 13 cm from it, it holds it, 7, and lets go, 8). Hurt from the
 // front or the back (0x14, 0x15: 0x11..0x14), hurt twice running it reels
 // (0x16..0x19: 0xB, 0x19, 0xC, 0x1A)
 void hybrideBrain(Brain& b)
@@ -1166,17 +1189,18 @@ void hybrideBrain(Brain& b)
             if (b.anim(4))
                 b.behave(0xD);
         } else {
-            b.hit = 13;
+            b.placeAt = 13;
             b.anim(4);
             b.settle();
         }
         break;
     case 0xD:
+        // Holding the hero (7) until it breaks free, then letting it go (8)
         if (!b.fresh()) {
-            if (b.anim(8))
-                b.behave(0xE);
-        } else if (b.anim(7))
-            b.settle();
+            b.anim(8);
+            b.behave(0xE);
+        } else
+            b.anim(7);
         break;
     case 0xE:
         if (b.anim(8)) {
@@ -1357,7 +1381,7 @@ void alanBrain(Brain& b)
     case 2:
         b.anim(4);
         b.turnToHero();
-        if (!b.lineFreeToHero() || !b.sees())
+        if (!b.lineFreeToHero() || b.stuck() || !b.sees())
             b.behave(4);
         else if (b.faceToFace() && b.d < 120)
             b.behave(0xC);
@@ -1374,11 +1398,12 @@ void alanBrain(Brain& b)
         b.goToScriptsPlace(4);
         break;
     case 9:
+        // Holding the hero (9) until it breaks free, then letting it go (10)
         if (!b.fresh()) {
-            if (b.anim(9))
+            if (b.anim(10))
                 b.behave(0xD);
-        } else if (b.anim(10))
-            b.settle();
+        } else
+            b.anim(9);
         break;
     case 0xB:
         if (!b.fresh()) {
@@ -1389,7 +1414,7 @@ void alanBrain(Brain& b)
             b.behave(2);
         } else {
             b.settle();
-            b.hit = 60;
+            b.placeAt = 60;
             b.anim(8);
         }
         break;
@@ -1550,19 +1575,60 @@ void obedBrain(Brain& b)
 }
 
 // ---------------------------------------------------------------------------
-// PHOCOMELE (FUN_0045bf40, FUN_0045c047): it waits (0xB: 1) and strikes
-// when the hero is there (0xC: 4), then waits again (1)
+// PHOCOMELE (FUN_0045bf40, FUN_0045c047): it waits hidden under the water
+// (1, 2: its method +0x30 with 0) 5 seconds (+0x340, 5000 at first: the
+// first time at once), then comes up 2 m behind the hero, looking where the
+// hero looks, at the height of its record (0xB: hero's place - its forward x
+// 200, +0x33C; z from +0x5C -> +0x20; only if the way
+// there from the hero is free, else it tries again), turns to the hero and
+// strikes (0xC: 1, then 4), and waits again. The scripts' 0x80 comes up
+// behind the hero and strikes at once (level 28's trigger 23: it throws the
+// hero back)
 void phocomeleBrain(Brain& b)
 {
     LevelActor& a = b.a;
+    constexpr float kBehind = 200.0f;  // +0x33C
+    if (!a.started) {
+        a.started = true;
+        a.own[0] = 5000;  // +0x340
+        // It stays at the height of its record (+0x5C -> +0x20), over the
+        // water, not on the floor under it
+        a.offFloor = true;
+        a.body.z = a.place[2];
+    }
+    const auto comeUpBehindHero = [&](bool always) {
+        const float forward[2] = { -std::sin(b.s.heroHeading), std::cos(b.s.heroHeading) };
+        const float place[3] = { b.s.hero[0] - forward[0] * kBehind, b.s.hero[1] - forward[1] * kBehind, a.place[2] };
+        if (!always && !b.lineFreeBetween(b.s.hero, place))
+            return false;
+        b.body.x = place[0];
+        b.body.y = place[1];
+        b.body.z = place[2];
+        b.body.heading = b.s.heroHeading;
+        // Its animation to come up from its beginning (in the game the one
+        // it had was started again as it hid, FUN_00418001, and then changed)
+        b.body.time = 0;
+        a.animationOver = false;
+        b.turnBy = 0;
+        a.shown = true;
+        return true;
+    };
     switch (a.behaviour) {
     case 1:
-        b.anim(1);
-        if (b.sees() && b.heroFree())
-            b.behave(0xB);
-        break;
     case 2:
-        b.behave(0xB);
+        b.anim(1);
+        if (!b.heroFree())
+            break;
+        if (b.fresh()) {
+            a.shown = false;
+            b.settle();
+        } else {
+            a.own[0] = int16_t(std::min(int(a.own[0]) + int(b.s.milliseconds), 30000));
+            if (a.own[0] > 5000) {
+                a.own[0] = 0;
+                b.behave(0xB);
+            }
+        }
         break;
     case 5:
         b.goToScriptsPlace(5);
@@ -1572,15 +1638,35 @@ void phocomeleBrain(Brain& b)
         hurtThen(b, 2, 1);
         break;
     case 0xB:
-        b.anim(1);
-        b.turnToHero();
-        if (b.d < 200 && b.lineFreeToHero())
+        if (b.fresh()) {
+            if (comeUpBehindHero(false))
+                b.settle();
+        } else {
+            b.turnToHero();
+            b.anim(1);
             b.behave(0xC);
+        }
         break;
     case 0xC:
+        b.turnToHero();
+        if (b.fresh()) {
+            if (b.anim(1)) {
+                a.invulnerable = true;
+                b.settle();
+            }
+        } else if (b.anim(4)) {
+            a.invulnerable = false;
+            b.behave(1);
+        }
+        break;
     case 0x80:
-        a.invulnerable = true;
-        if (b.anim(4)) {
+        b.turnToHero();
+        if (b.fresh()) {
+            comeUpBehindHero(true);
+            a.invulnerable = true;
+            b.anim(4);
+            b.settle();
+        } else if (b.anim(4)) {
             a.invulnerable = false;
             b.behave(1);
         }
@@ -1589,6 +1675,8 @@ void phocomeleBrain(Brain& b)
         b.anim(1);
         break;
     }
+    // Thrashing in the water while it strikes or is hurt (+0x344)
+    a.thrashing = a.behaviour == 7 || a.behaviour == 8 || a.behaviour == 0x80 || (a.behaviour == 0xC && !b.fresh());
 }
 
 } // namespace
@@ -1663,7 +1751,7 @@ int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundi
         b.behave(3);
     identifier = b.identifier;
     turnBy = b.turnBy;
-    return b.hit;
+    return b.placeAt;
 }
 
 int classDeathAnimation(const LevelActor& a)

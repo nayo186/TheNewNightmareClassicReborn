@@ -222,7 +222,8 @@ bool moveSphere(const CollisionMap& map, const float from[3], const float to[3],
     return true;
 }
 
-bool floorBelow(const CollisionMap& map, const float point[3], float& floorZ, int* floorKind)
+bool floorBelow(const CollisionMap& map, const float point[3], float& floorZ, int* floorKind,
+                const CollisionPiece** floorPiece)
 {
     const float x = (point[0] - map.boxMin[0]) / map.cellSize[0], y = (point[1] - map.boxMin[1]) / map.cellSize[1];
     if (map.cells.empty() || x < 0 || y < 0 || x >= kCollisionCells || y >= kCollisionCells)
@@ -252,6 +253,8 @@ bool floorBelow(const CollisionMap& map, const float point[3], float& floorZ, in
         if (!found || z > floorZ) {
             floorZ = z;
             found = true;
+            if (floorPiece)
+                *floorPiece = &piece;
             if (floorKind)
                 *floorKind = piece.group >= 0 && size_t(piece.group) < map.groupFloor.size()
                                  ? map.groupFloor[size_t(piece.group)]

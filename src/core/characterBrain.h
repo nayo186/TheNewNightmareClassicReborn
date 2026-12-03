@@ -64,6 +64,7 @@ enum class CharacterState : uint32_t {
     Reload = 0xB,
     Dead = 0x10,
     Hurt = 0x11,
+    Held = 0x12,  // an actor holds it (FUN_004351ad; case 0x12 of FUN_00436236)
     HalfTurn = 0x13,
     HalfTurnAiming = 0x14,
 };
@@ -121,14 +122,35 @@ struct CharacterMover {
     // (then it lies, 0x8D)
     int hurtAnimation = 14;
     bool lying = false;
+    // Held (state 0x12, +0x354 to +0x364): its first animation of it (an
+    // identifier: it starts with it, struggles with the next one and gets
+    // free with the one after), the step of the three, the cycles left
+    // (each one hurts it) and the presses of the action button left to get
+    // free (NpcCarac.csv of the actor holding it)
+    int holdAnimation = 0;
+    int holdStep = 0;
+    int holdCycles = 0;
+    int holdPresses = 0;
+    bool holdActionWas = false;  // the action button was down the frame before
+    int holdBites = 0;           // cycles of struggling over this frame (each hurts it)
+    bool holdBroken = false;     // it broke free this frame (the actor is hurt, FUN_00452096)
     float sinceDeath = 0;  // milliseconds lying
     // The kind of floor under its feet, for the footsteps (-1: none)
     int floorKind = -1;
+    // The marks of the floor under it (kFloorSlope, kFloorWater...) and its
+    // slope (the floor's normal), FUN_004032c2 into +0xDC..+0xE0
+    uint8_t floorFlags = 0;
+    float floorNormal[3] = { 0, 0, 1 };
 };
 
 // A blow reaches the character (FUN_00435281): hurt with that animation (an
 // identifier), or dead if its life is over (FUN_00435338)
 void hitCharacter(CharacterMover& character, int animation, bool dead);
+
+// An actor grabs the character (FUN_004351ad): held with its three
+// animations from that identifier on, for that many cycles or presses of the
+// action button (NpcCarac.csv of the actor), unless it is dead
+void grabCharacter(CharacterMover& character, int animation, int cycles, int presses);
 
 // Whether a state holds the weapon up (aiming, shooting)
 bool aimingState(CharacterState state);
@@ -148,10 +170,18 @@ void moveCharacter(CharacterMover& character, const SkeletonModel& model,
 // through its transition, the pose to show is left in pose, and the body
 // moves as the animation says (FUN_004285a0) and turns by it and by turnBy
 // (radians, more is to the left), against the walls of the collision map
-// (nullptr: anywhere). Says whether the animation looped or ended this frame
+// (nullptr: anywhere), on its floor or, not onFloor, up and down as the
+// animation moves it (a climb). Says whether the animation looped or ended
+// this frame
 AnimationClock moveBody(CharacterMover& body, const SkeletonModel& model, int animation, float milliseconds,
-                        float turnBy, const CollisionMap* collision);
+                        float turnBy, const CollisionMap* collision, bool onFloor = true);
 
 // Puts the character on the floor of the collision map under it, if there is
 // one (FUN_004032c2)
 void standOnFloor(CharacterMover& character, const CollisionMap& collision);
+
+// The columns of the actions its floor adds (characterAnimationFor,
+// FUN_0043a286): 2 in water (unless the floor cancels it), else on a slope 4
+// looking up it and 6 looking down it (the floor's normal against where it
+// looks, beyond 0x200 of 4096); 0 otherwise. The flashlight adds 1 more
+int floorVariation(const CharacterMover& character);

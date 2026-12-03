@@ -360,6 +360,22 @@ void photosaureAfter(LevelActor& actor, bool over)
 
 } // namespace
 
+// Stuck or not after its move (FUN_00451e79): its place in whole
+// centimetres the same as before for more than 10 frames of 30 a second
+static void noteStuck(LevelActor& actor, float milliseconds)
+{
+    const CharacterMover& body = actor.body;
+    if (std::trunc(body.x) != std::trunc(actor.stillAt[0]) || std::trunc(body.y) != std::trunc(actor.stillAt[1])
+        || std::trunc(body.z) != std::trunc(actor.stillAt[2])) {
+        actor.stillAt[0] = body.x;
+        actor.stillAt[1] = body.y;
+        actor.stillAt[2] = body.z;
+        actor.stillFor = 0;
+    } else
+        actor.stillFor += milliseconds;
+    actor.stuck = actor.stillFor > 10 * 1000.0f / 30.0f;
+}
+
 // A frame of an actor whose class has a brain of its own: dying with its
 // class's animation, or its brain choosing; its animation plays and moves it,
 // and its blows hurt the hero
@@ -415,7 +431,25 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
         s.ways = ways;
         s.collision = collision;
         s.milliseconds = milliseconds;
-        damage = classBrain(actor, model, s, identifier, turnBy);
+        // Set face to face with the hero at that distance (its method +0x2C,
+        // FUN_00452105): along the line from the hero to it, each looking at
+        // the other
+        const int placeAt = classBrain(actor, model, s, identifier, turnBy);
+        if (placeAt > 0) {
+            float dx = body.x - hero[0], dy = body.y - hero[1];
+            const float d = std::sqrt(dx * dx + dy * dy);
+            if (d > 0.01f) {
+                dx /= d;
+                dy /= d;
+            } else {
+                dx = -std::sin(body.heading);
+                dy = std::cos(body.heading);
+            }
+            body.x = hero[0] + dx * float(placeAt);
+            body.y = hero[1] + dy * float(placeAt);
+            body.heading = std::atan2(dx, -dy);
+            actor.facesHero = true;
+        }
     }
     int wanted = animationWithIdentifier(model, identifier);
     if (wanted < 0)
@@ -423,6 +457,7 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
     if (wanted < 0 && !model.animations.empty())
         wanted = 0;
     const AnimationClock clock = moveBody(body, model, wanted, milliseconds, turnBy, actor.offFloor ? nullptr : collision);
+    noteStuck(actor, milliseconds);
     actor.lastIdentifier = identifier;
     actor.animationOver = clock != AnimationClock::Running && body.animation == wanted && !body.blending;
     if (actor.presence == ActorPresence::Dying) {
@@ -446,6 +481,10 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
             if (actor.blowLanded)
                 damage += npc && !npc->name.empty() ? std::max(npc->firstAttackDamage(), 0) : 0;
         }
+        // A moment of code 2 grabs the hero, wherever it is (FUN_004351ad):
+        // its value is the hero's first animation of being held
+        if (e.code == 2 && heroAlive)
+            actor.grabsHero = e.value;
         actorMoment(actor, e, sounds);
     }
     return heroAlive ? damage : 0;
@@ -571,6 +610,8 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
     for (const AnimationEvent& e : body.events) {
         if (e.code == 1 && heroAlive && distanceTo(body, hero) <= float(e.value) && heroAhead(body, hero))
             damage += npc && !npc->name.empty() ? std::max(npc->firstAttackDamage(), 0) : 0;
+        if (e.code == 2 && heroAlive)
+            actor.grabsHero = e.value;  // grabs the hero (FUN_004351ad)
         actorMoment(actor, e, sounds);
     }
 

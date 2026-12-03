@@ -13,6 +13,7 @@
 // back to other functions; here they get handles instead (a kind and a
 // number), which those functions understand.
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -26,6 +27,9 @@
 // The state of the game the scripts change (the game's object at
 // game + 0x100, FUN_00432020): kept from level to level
 struct GameState {
+    // A new game: the first 0x98 levels can be lit (FUN_00431d29)
+    GameState() { std::fill(levels, levels + kLitLevels, uint8_t(0x20)); }
+    static constexpr int kLitLevels = 0x98;
     uint8_t levels[256] = {};      // per level (+0x274): low 4 bits a value, 0x10 lit, 0x20 can be lit
     uint8_t story[16] = {};        // bits of what has happened (+0x1080; functions 179, 180)
     uint8_t done[16] = {};         // bits: numbers the ranked list takes no more (+0x103C)
@@ -80,21 +84,31 @@ public:
     // The game ends (FUN_0044d344): 0 its end (the last video), 1 lost (the
     // picture \DOC\GAMEOVER), 3 back to the title
     virtual void endGame(int how) = 0;
-    // The hero plays an animation (an identifier) to its end, its moves
-    // placing it or not (FUN_0043838f), and whether it still plays (FUN_004383fc)
-    virtual void heroAnimation(int identifier, bool moveAlong, bool turnAlong) = 0;
+    // The hero led by the scripts (function 124: state 3, FUN_00437d10) or by
+    // the player again (77, FUN_00436037), at once: what the script asks of
+    // it next (an animation) comes after
+    virtual void leadHero(bool led) = 0;
+    // The buttons held for the hero while led (function 1, FUN_00437ebc: 1
+    // forward, 2 back, 4 run)
+    virtual void holdHeroButtons(uint32_t buttons) = 0;
+    // The hero plays an animation (an identifier) to its end, its moves and
+    // turns placing it, the walls stopping it or not and the floor holding it
+    // or not (off: it goes up and down as the animation does, a climb;
+    // FUN_0043838f, placeHero), and whether it still plays (FUN_004383fc)
+    virtual void heroAnimation(int identifier, bool walls, bool floor) = 0;
     virtual bool heroAnimating() const = 0;
     // The hero turns to face a marked place (or away from it) in some
     // milliseconds (FUN_00438014)
     virtual void turnHeroTo(int marker, int milliseconds, bool away) = 0;
     // The hero goes along the line between two marked places (a ladder, a
-    // ledge: FUN_00437870), from `start` cm on it: while the buttons of
-    // forwardMask are held it plays `forward` and goes on as it moves, with
-    // backMask `back` and goes back, else `idle`; until heroOffPath
-    // (function 78: its state 2, FUN_00437ce0)
+    // ledge: FUN_00437870), from `start` of it (0 its first place, 1 the
+    // other): while the buttons of forwardMask are held it plays `forward`
+    // and goes on as it moves, with backMask `back` and goes back, else `idle`
     virtual void heroOnPath(int from, int to, int idle, int forward, int back, uint32_t forwardMask,
                             uint32_t backMask, float start) = 0;
-    virtual void heroOffPath() = 0;
+    // Function 78: the hero's state 2 (FUN_00437ce0): the game does nothing
+    // with it (FUN_00437cf8): no keys, no moves, until function 77, 124 or 76
+    virtual void holdHero() = 0;
     // Whether the flashlight lights a marked place (FUN_00422e76)
     virtual bool markerLit(int marker) const = 0;
     // Whether the hero aims at a marked place, within some degrees
@@ -192,25 +206,16 @@ public:
     // The effects the scripts asked for, for the viewer; asking clears them:
     // a particle system of the level shown for some milliseconds (function
     // 117: the thing's number, -1 always; FUN_0044f81d), the rain on or off
-    // (105, FUN_0044a179) and a flash of light over the whole scene (174:
-    // its strength 0..255 for 100 milliseconds, FUN_00423059: lightning)
+    // (105, FUN_0044a179), a flash of light over the whole scene (174:
+    // its strength 0..255 for 100 milliseconds, FUN_00423059: lightning) and
+    // the water's surface (44: a point of the level's list, -1 none;
+    // FUN_0044a113)
     struct EffectRequest {
-        enum Kind { ShowThing, Rain, Flash } kind = ShowThing;
-        int a = 0, b = 0;  // ShowThing: thing, milliseconds; Rain: on; Flash: strength
+        enum Kind { ShowThing, Rain, Flash, Water } kind = ShowThing;
+        int a = 0, b = 0;  // ShowThing: thing, milliseconds; Rain: on; Flash: strength; Water: point
     };
     std::vector<EffectRequest> takeEffectRequests();
     void requestEffect(const EffectRequest& request) { effects_.push_back(request); }
-
-    // What the scripts asked of the hero, for the viewer; asking clears them:
-    // led by the scripts (function 124: state 3, FUN_00437d10) or by the
-    // player again (77, FUN_00436037), and the buttons held for it while led
-    // (1, FUN_00437ebc: 1 forward, 2 back, 4 run)
-    struct HeroRequest {
-        enum Kind { Lead, Free, Buttons } kind = Lead;
-        uint32_t buttons = 0;
-    };
-    std::vector<HeroRequest> takeHeroRequests();
-    void requestHero(const HeroRequest& request) { hero_.push_back(request); }
 
     // A scene of the radio (function 158: its file, "\radio\76", and the
     // numbered script to start when it is over), for the viewer; asking
@@ -233,7 +238,9 @@ public:
         std::string text;
         std::vector<std::string> answers;
     };
-    const Question* question() const { return asking_ ? &question_ : nullptr; }
+    // Answered, it is no longer shown, though the script takes the answer
+    // only when it runs again (not while a picture of function 63 stops the game)
+    const Question* question() const { return asking_ && answer_ < 0 ? &question_ : nullptr; }
     void answer(int chosen);
 
     // A full-screen picture (functions 8, 63: "\doc\101_51_A", a VRM of
@@ -348,7 +355,6 @@ private:
     int soundChannel_ = 0;
     const std::vector<WeaponCharacteristics>* weapons_ = nullptr;
     std::vector<InventoryItem> pickups_;
-    std::vector<HeroRequest> hero_;
     std::vector<EffectRequest> effects_;
     MessageStyle messageStyle_ = MessageStyle::Box;
     std::string subtitle_;

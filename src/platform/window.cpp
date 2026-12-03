@@ -54,14 +54,49 @@ int directInputCode(SDL_Scancode sdl)
     return -1;
 }
 
+// The mouse's pointer hides while the pad is played (a button, a stick or a
+// trigger pushed past a third) and shows again when the mouse moves or is
+// clicked, or a key is pressed
+void cursorFollowsInput(const SDL_Event& event)
+{
+    switch (event.type) {
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        SDL_HideCursor();
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (event.gaxis.value > 32767 / 3 || event.gaxis.value < -32767 / 3)
+            SDL_HideCursor();
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_WHEEL:
+    case SDL_EVENT_KEY_DOWN:
+        SDL_ShowCursor();
+        break;
+    default:
+        break;
+    }
+}
+
 } // namespace
 
 bool openWindow(const std::string& title, int width, int height)
 {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
         return false;
-    s_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    // Hidden until its first frame is drawn (showWindow): not a blank
+    // window while the game loads and goes fullscreen
+    s_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
     return s_window != nullptr;
+}
+
+void showWindow()
+{
+    if (!(SDL_GetWindowFlags(s_window) & SDL_WINDOW_HIDDEN))
+        return;
+    SDL_ShowWindow(s_window);
+    SDL_RaiseWindow(s_window);
+    SDL_SyncWindow(s_window);
 }
 
 void closeWindow()
@@ -79,6 +114,7 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
             return false;
         gamepadEvent(event);
+        cursorFollowsInput(event);
 #if NEWNIGHTMARE_DEV_TOOLS
         if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
             keys.push_back(KeyPress::PlaceCharacter);
@@ -194,7 +230,9 @@ std::string lastWindowError()
 
 void showErrorMessage(const std::string& title, const std::string& message)
 {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), message.c_str(), s_window);
+    // Not over the window while it is still hidden
+    SDL_Window* over = s_window && !(SDL_GetWindowFlags(s_window) & SDL_WINDOW_HIDDEN) ? s_window : nullptr;
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), message.c_str(), over);
 }
 
 void setFullscreen(bool on)

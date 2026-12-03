@@ -43,8 +43,9 @@ public:
     virtual void turnHeroTo(int marker, int milliseconds) = 0;
     virtual bool heroTurning() const = 0;
     // 10: the hero plays an animation (an identifier, FUN_0043838f) until
-    // its end; whether its moves place the hero (two flags of placeHero)
-    virtual void playHeroAnimation(int identifier, bool moveAlong, bool turnAlong) = 0;
+    // its end; its moves always place the hero, the walls stopping it or not
+    // (the flags of placeHero)
+    virtual void playHeroAnimation(int identifier, bool walls) = 0;
     virtual bool heroAnimationPlaying() const = 0;
     // 11: the black bands of the scenes on or off (FUN_0043c89f: they come
     // in 3 pixels a frame up to 40 at the top and the bottom). (12,
@@ -90,11 +91,11 @@ public:
     // 35: it is put at a marked place (FUN_0042a526)
     virtual void moverAt(int mover, int marker) = 0;
     // 38, 39, 41, 52, 53: an actor's behaviour (FUN_00452586); it walks to a
-    // marked place (FUN_00452697) until its behaviour is not 5 any more
+    // point of the map of ways (FUN_00452697) until its behaviour is not 5 any more
     // (FUN_004547ab); it is put at one (FUN_004546c4); it appears or goes
     // away (FUN_0045148d, FUN_00451506; with another value, to act)
     virtual void setActorBehaviour(int actor, int behaviour) = 0;
-    virtual void actorGoesTo(int actor, int marker) = 0;
+    virtual void actorGoesTo(int actor, int way) = 0;
     virtual bool actorGoing(int actor) const = 0;
     virtual void actorAt(int actor, int marker) = 0;
     virtual void actorAppears(int actor, bool toAct) = 0;

@@ -951,6 +951,23 @@ void drawFrame(int windowWidth, int windowHeight)
         }
     }
 
+    // The room's mesh into the depth before the models, as the game draws it
+    // (FUN_00489990: depth tested and written, not cleared before the models):
+    // what of a model is under or behind it is hidden, as the hero up to the
+    // waist in the water (its surface in the mesh, the floor he stands on
+    // below it)
+    bgfx::TransientVertexBuffer roomDepthPoints;
+    if (s_focal > 0.0f && bgfx::isValid(s_maskTexture) && copyPoints(s_foregroundPoints, s_textureLayout, roomDepthPoints)
+        && setTriangles(roomDepthPoints, s_roomTriangles)) {
+        const float everywhere[4] = { 0, 1, 0, 0 };
+        bgfx::setTexture(2, s_maskSampler, s_maskTexture);
+        bgfx::setUniform(s_cameraUniform, camera);
+        bgfx::setUniform(s_shakeUniform, shake);
+        bgfx::setUniform(s_highlightUniform, everywhere);
+        bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+        bgfx::submit(kModelView, s_beamProgram);
+    }
+
     bgfx::TransientVertexBuffer modelPoints;
     if (s_focal > 0.0f && copyPoints(s_modelPoints, s_modelLayout, modelPoints)) {
         for (const ModelPart& part : s_modelParts) {
@@ -1072,12 +1089,15 @@ void drawFrame(int windowWidth, int windowHeight)
         for (size_t n = first; n < end; n++) {
             const GlowQuad& q = s_glowQuads[n];
             // The depth as cameraToClip gives it (kept short of the far plane)
-            const float z = q.depth > 0.0f
-                                ? std::clamp(kFar / (kFar - kNear) - kNear * kFar / ((kFar - kNear) * q.depth), 0.0f, 0.99999f)
-                                : 0.0f;
+            const auto clipDepth = [](float depth) {
+                return depth > 0.0f
+                           ? std::clamp(kFar / (kFar - kNear) - kNear * kFar / ((kFar - kNear) * depth), 0.0f, 0.99999f)
+                           : 0.0f;
+            };
             OverlayVertex c[4];
             for (int k = 0; k < 4; k++)
-                c[k] = OverlayVertex{ -sx + shakeX + 2.0f * sx * q.x[k] / 640.0f, sy + shakeY - 2.0f * sy * q.y[k] / 480.0f, z,
+                c[k] = OverlayVertex{ -sx + shakeX + 2.0f * sx * q.x[k] / 640.0f, sy + shakeY - 2.0f * sy * q.y[k] / 480.0f,
+                                      clipDepth(q.cornerDepth[k] > 0.0f ? q.cornerDepth[k] : q.depth),
                                       q.u[k], q.v[k], q.colour };
             points.insert(points.end(), { c[0], c[1], c[2], c[2], c[1], c[3] });
         }

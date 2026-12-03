@@ -19,13 +19,16 @@ struct CollisionPlane {
 // point is inside when its distance to every edge is 0 or more)
 struct CollisionPiece {
     int16_t group = 0;       // its group: a piece of a group turned off does not count
-    uint8_t flags = 0;       // 0x02: can be stood on
+    uint8_t flags = 0;       // 0x02: can be stood on; floors: 0x04 a slope, 0x08 water, 0x10 not water
     uint8_t height = 0;      // added to the floor found on it
     CollisionPlane plane;
     std::vector<CollisionPlane> edges;
 };
 
 constexpr uint8_t kPieceFloor = 0x02;
+constexpr uint8_t kFloorSlope = 0x04;     // the hero walks up or down it (FUN_00434ea4: +0xDC)
+constexpr uint8_t kFloorWater = 0x08;     // the hero wades (+0xDF)
+constexpr uint8_t kFloorNotWater = 0x10;  // cancels the water (+0xE0)
 constexpr int kCollisionCells = 16;
 
 struct CollisionMap {
@@ -69,5 +72,6 @@ bool moveSphere(const CollisionMap& map, const float from[3], const float to[3],
 
 // The floor under a point: the highest piece that can be stood on in its cell
 // that a line straight down from the point meets, plus that piece's height
-// (FUN_004032c2). False if there is none
-bool floorBelow(const CollisionMap& map, const float point[3], float& floorZ, int* floorKind = nullptr);
+// (FUN_004032c2). False if there is none. floorPiece: the piece found
+bool floorBelow(const CollisionMap& map, const float point[3], float& floorZ, int* floorKind = nullptr,
+                const CollisionPiece** floorPiece = nullptr);

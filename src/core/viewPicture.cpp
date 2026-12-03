@@ -34,10 +34,11 @@ std::vector<uint32_t> maskedSequence(int count, uint32_t step, uint32_t mask)
 
 } // namespace
 
-bool loadViewSheet(const std::string& dataFolder, int level, int camera, bool lit, ViewSheet& out)
+bool loadViewSheet(const std::string& dataFolder, int level, int camera, ViewLayer layer, ViewSheet& out)
 {
     char name[64];
-    std::snprintf(name, sizeof(name), "view_%02d%c", camera, lit ? 'S' : 'D');
+    const char letter = layer == ViewLayer::Lit ? 'S' : layer == ViewLayer::LightsOn ? 'B' : 'D';
+    std::snprintf(name, sizeof(name), "view_%02d%c", camera, letter);
     std::filesystem::path path = std::filesystem::path(dataFolder) / "levels" / std::to_string(level) / name;
     std::vector<uint8_t> data;
     if (!readDataFile(path.string(), data) || data.size() < kPixelsOffset)
@@ -80,10 +81,10 @@ bool loadViewSheet(const std::string& dataFolder, int level, int camera, bool li
     return true;
 }
 
-bool loadViewPicture(const std::string& dataFolder, int level, int camera, bool lit, ViewPicture& out)
+bool loadViewPicture(const std::string& dataFolder, int level, int camera, ViewLayer layer, ViewPicture& out)
 {
     ViewSheet sheet;
-    if (!loadViewSheet(dataFolder, level, camera, lit, sheet))
+    if (!loadViewSheet(dataFolder, level, camera, layer, sheet))
         return false;
     out.rgba.resize(size_t(kViewWidth) * kViewHeight);
     for (int y = 0; y < kViewHeight; y++)

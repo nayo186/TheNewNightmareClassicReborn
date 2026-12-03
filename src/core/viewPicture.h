@@ -1,7 +1,8 @@
 #pragma once
 
-// Backgrounds of the cameras: levels\<level>\view_NND (in the dark) and
-// view_NNS (lit). LMVR format, explained in docs/FORMATOS.md.
+// Backgrounds of the cameras: levels\<level>\view_NND (in the dark),
+// view_NNB (in the dark with the level's lights on) and view_NNS (lit by the
+// flashlight). LMVR format, explained in docs/FORMATOS.md.
 
 #include <cstdint>
 #include <string>
@@ -29,13 +30,18 @@ struct ViewSheet {
 // Bit of a pixel of the dark sheet that marks the background
 constexpr uint8_t kBackgroundBit = 0x80;
 
-// Whole sheet of a background of a camera, lit (view_NNS) or in the dark
-// (view_NND). False if the file is missing or is not an LMVR picture
-bool loadViewSheet(const std::string& dataFolder, int level, int camera, bool lit, ViewSheet& out);
+// Which picture of a camera: the room in the dark (view_NND), the same with
+// the level's lights on (view_NNB, loadCamera 0x44C0CE when the level is lit)
+// or as the flashlight shows it (view_NNS)
+enum class ViewLayer { Dark, LightsOn, Lit };
 
-// Background of a camera of a level, lit or in the dark. False if the file is
-// missing or is not an LMVR picture
-bool loadViewPicture(const std::string& dataFolder, int level, int camera, bool lit, ViewPicture& out);
+// Whole sheet of a picture of a camera. False if the file is missing or is
+// not an LMVR picture
+bool loadViewSheet(const std::string& dataFolder, int level, int camera, ViewLayer layer, ViewSheet& out);
+
+// A picture of a camera of a level (640 x 480). False if the file is missing
+// or is not an LMVR picture
+bool loadViewPicture(const std::string& dataFolder, int level, int camera, ViewLayer layer, ViewPicture& out);
 
 // Numbers of the levels of <dataFolder>\levels, in order
 std::vector<int> levelNumbers(const std::string& dataFolder);

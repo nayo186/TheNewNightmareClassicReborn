@@ -319,7 +319,7 @@ void ParticleEmitter::emit(int milliseconds)
                 live(p, left);
                 break;
             }
-        owed_ += system_->interval;
+        owed_ += interval_ > 0 ? interval_ : system_->interval;
     }
     owed_ -= milliseconds;
 }

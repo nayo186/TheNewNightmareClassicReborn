@@ -165,6 +165,7 @@ CharacterState nextState(CharacterState state, uint32_t buttons, AnimationClock 
         // The blow plays to its end, then it stands
         return clock == AnimationClock::Running ? state : CharacterState::Idle;
     case CharacterState::Dead:
+    case CharacterState::Held:
         return state;
     }
     return CharacterState::Idle;
@@ -203,22 +204,23 @@ void beginBlend(CharacterMover& c, const SkeletonModel& model, const AnimationTr
 }
 
 // Plays an animation on (FUN_00425199) and gathers the moments of it passed
-// (FUN_004270f0): from the time before to the time after, round the end if
-// it looped; backwards ones the other way
+// (FUN_004270f0): from the time before (included) to the time after (not
+// included), round the end if it looped; backwards ones the other way. Ended,
+// its clock stays at the end and no moment is gathered again: one at the very
+// end never comes (else a blow there hurt the hero every frame)
 AnimationClock advanceGathering(CharacterMover& c, const ModelAnimation& a, float elapsed)
 {
     const float before = c.time;
     const AnimationClock clock = advanceAnimation(a, c.time, elapsed);
-    const float after = c.time, length = float(a.length);
+    const float after = c.time;
     const bool backwards = (a.flags & kAnimationBackwards) != 0;
     for (const AnimationEvent& e : a.events) {
         const float t = float(e.time);
         bool passed;
         if (!backwards)
-            passed = clock == AnimationClock::Looped ? (t >= before || t < after)
-                                                     : (t >= before && (t < after || (clock == AnimationClock::Ended && t <= length)));
+            passed = clock == AnimationClock::Looped ? (t >= before || t < after) : (t >= before && t < after);
         else
-            passed = clock == AnimationClock::Looped ? (t < before || t >= after) : (t < before && t >= after);
+            passed = clock == AnimationClock::Looped ? (t <= before || t > after) : (t <= before && t > after);
         if (passed)
             c.events.push_back(e);
     }
@@ -296,6 +298,7 @@ const char* characterStateName(CharacterState state)
     case CharacterState::HalfTurnAiming: return "half-turn aiming";
     case CharacterState::Hurt: return "hurt";
     case CharacterState::Dead: return "dead";
+    case CharacterState::Held: return "held";
     }
     return "?";
 }
@@ -305,14 +308,33 @@ void standOnFloor(CharacterMover& c, const CollisionMap& collision)
     const float centre[3] = { c.x, c.y, c.z + kCharacterCentreHeight };
     float floorZ;
     int kind = -1;
-    if (floorBelow(collision, centre, floorZ, &kind)) {
+    const CollisionPiece* piece = nullptr;
+    if (floorBelow(collision, centre, floorZ, &kind, &piece)) {
         c.z = floorZ;
         c.floorKind = kind;
-    }
+        c.floorFlags = piece ? piece->flags : 0;
+        for (int i = 0; i < 3; i++)
+            c.floorNormal[i] = piece ? piece->plane.normal[i] : (i == 2 ? 1.0f : 0.0f);
+    } else
+        c.floorFlags = 0;
+}
+
+int floorVariation(const CharacterMover& c)
+{
+    if ((c.floorFlags & kFloorWater) && !(c.floorFlags & kFloorNotWater))
+        return 2;
+    if (!(c.floorFlags & kFloorSlope))
+        return 0;
+    const float along = -std::sin(c.heading) * c.floorNormal[0] + std::cos(c.heading) * c.floorNormal[1];
+    if (along < -float(0x200) / 4096.0f)
+        return 4;
+    if (along > float(0x200) / 4096.0f)
+        return 6;
+    return 0;
 }
 
 AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wanted, float milliseconds, float turnBy,
-                        const CollisionMap* collision)
+                        const CollisionMap* collision, bool onFloor)
 {
     // The animation (FUN_004287d0): the same one plays on; another one starts
     // at once, or through its transition (blending, maybe waiting for a window)
@@ -414,10 +436,12 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
     c.heading = std::remainder(c.heading, 2 * kPi);
     const float cs = std::cos(c.heading), sn = std::sin(c.heading);
     const float dx = cs * move[0] - sn * move[1], dy = sn * move[0] + cs * move[1];
+    // Up and down only off the floor (on it, the floor gives the height)
+    const float dz = onFloor ? 0.0f : move[2];
     if (collision) {
         // Through the walls of the map, then onto its floor (FUN_00434d31)
         const float from[3] = { c.x, c.y, c.z + kCharacterCentreHeight };
-        float to[3] = { c.x + dx, c.y + dy, from[2] };
+        float to[3] = { c.x + dx, c.y + dy, from[2] + dz };
         // First the others (FUN_004029ee with its flag 2): where their
         // spheres overlap, it goes back by the overlap, away from them
         for (const std::array<float, 3>& o : c.others) {
@@ -433,10 +457,14 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
         moveSphere(*collision, from, to, kCharacterRadius, end);
         c.x = end[0];
         c.y = end[1];
-        standOnFloor(c, *collision);
+        if (onFloor)
+            standOnFloor(c, *collision);
+        else
+            c.z = end[2] - kCharacterCentreHeight;
     } else {
         c.x += dx;
         c.y += dy;
+        c.z += dz;
     }
     return clock;
 }
@@ -452,9 +480,20 @@ void moveCharacter(CharacterMover& c, const SkeletonModel& model, const std::vec
               && (c.state == CharacterState::Shoot || c.state == CharacterState::ShootWalking
                   || c.state == CharacterState::ShootWalkingBack);
     int wanted = actionAnimation(model, actions, stateAction(c.state), variation);
-    const bool helpless = c.state == CharacterState::Hurt || c.state == CharacterState::Dead;
+    const bool helpless =
+        c.state == CharacterState::Hurt || c.state == CharacterState::Dead || c.state == CharacterState::Held;
     if (c.state == CharacterState::Hurt)
         wanted = animationWithIdentifier(model, c.hurtAnimation);
+    c.holdBites = 0;
+    c.holdBroken = false;
+    if (c.state == CharacterState::Held) {
+        // Each new press of the action button counts to get free (+0x360)
+        const bool action = (buttons & kButtonAction) != 0;
+        if (c.holdStep == 1 && action && !c.holdActionWas)
+            c.holdPresses--;
+        c.holdActionWas = action;
+        wanted = animationWithIdentifier(model, c.holdAnimation + c.holdStep);
+    }
     if (c.state == CharacterState::Dead)
         wanted = animationWithIdentifier(model, c.lying ? 0x8D : 0x8C);
     // Turning with the buttons
@@ -469,6 +508,29 @@ void moveCharacter(CharacterMover& c, const SkeletonModel& model, const std::vec
             c.lying = true;  // fallen: it lies (0x8D)
         if (c.lying)
             c.sinceDeath += milliseconds;
+    }
+    if (c.state == CharacterState::Held) {
+        // Case 0x12 of FUN_00436236: grabbed (0), struggling (1: each cycle
+        // over hurts it; out of cycles or of presses it breaks free,
+        // FUN_00452096) and getting free (2: then it stands)
+        const bool over = wanted < 0 || (c.animation == wanted && !c.blending && clock != AnimationClock::Running);
+        if (c.holdStep == 1) {
+            if (over) {
+                c.holdBites++;
+                c.holdCycles--;
+            }
+            if (c.holdPresses < 1 || c.holdCycles < 1) {
+                c.holdBroken = true;
+                c.holdStep = 2;
+            }
+        } else if (over && c.holdStep == 0)
+            c.holdStep = 1;
+        else if (over)
+            c.nextState = CharacterState::Idle;
+        if (c.holdStep < 2 || !over)
+            c.nextState = CharacterState::Held;
+        c.reloaded = false;
+        return;
     }
     c.reloaded = c.state == CharacterState::Reload && clock != AnimationClock::Running;
     // Shooting walking lasts as long as the arm's shot over the legs (state
@@ -501,6 +563,20 @@ void hitCharacter(CharacterMover& c, int animation, bool dead)
     c.sinceDeath = 0;
     c.animation = -1;  // the blow starts at once
     c.blending = false;
+}
+
+void grabCharacter(CharacterMover& c, int animation, int cycles, int presses)
+{
+    if (c.state == CharacterState::Dead)
+        return;
+    c.state = c.nextState = CharacterState::Held;
+    c.holdAnimation = animation;
+    c.holdStep = 0;
+    c.holdCycles = cycles;
+    c.holdPresses = presses;
+    c.holdActionWas = true;  // a press already down does not count
+    c.holdBites = 0;
+    c.holdBroken = false;
 }
 
 bool aimingState(CharacterState state)

@@ -191,7 +191,7 @@ struct LevelActor {
     bool behaviourFresh = true;  // the behaviour has just started (+0x270)
     int life = -1;          // life points (+0x252; -1: not given yet, from NpcCarac.csv)
     int walkVariant = -1;   // added to its walking animation, chosen once by its class (+0x34C; -1: not yet)
-    // What the scripts set (docs/SCRIPTS.md): the marked place it walks to
+    // What the scripts set (docs/SCRIPTS.md): the point of the map of ways it walks to
     // with behaviour 5 and the numbered script started once there (+0x274,
     // +0x278; functions 82, 115; -1 none), the numbered script started when
     // it dies (+0x2A8; 121), how far it sees (+0x258, 102; -1: its class's)
@@ -212,9 +212,18 @@ struct LevelActor {
     bool animationOver = false;
     bool invulnerable = false;
     bool offFloor = false;
-    bool blowLanded = false; // its last blow (moment of code 1) reached the hero (+0x250, FUN_00451f76)   // it does not stand on the floors (the ARACHNOCIDE on the ceiling)
+    bool blowLanded = false; // its last blow (moment of code 1) reached the hero (+0x250, FUN_00451f76)
+    // A moment of code 2 of its animation grabbed the hero this frame
+    // (FUN_00452b31 -> FUN_004351ad): the hero's first animation of being
+    // held (an identifier; it goes on with the next two). -1 none; the
+    // viewer takes it and clears it
+    int grabsHero = -1;
+    // It was set face to face with the hero this frame (its method +0x2C,
+    // FUN_00452105): the viewer turns the hero to it and clears it
+    bool facesHero = false;
     float fall = 0;          // how fast it falls (cm a frame, +0x344 of the ARACHNOCIDE)
     float floorZ = 0;        // the floor it falls to (+0x34C)
+    bool thrashing = false;  // the PHOCOMELE strikes or is hurt (+0x344): its bigger splashes
     bool started = false;    // its class's values were set (its constructor)
     bool wasHere = false;    // it was here the frame before
     bool appearing = false;  // playing its class's animation to appear (+0x60)
@@ -253,6 +262,12 @@ struct LevelActor {
     // +0x284 how many, +0x288 their numbers), and the one it goes to now
     std::vector<int> wayPoints;
     size_t wayAt = 0;
+    // Stuck (+0x24C, FUN_00451e79): it has not moved a whole centimetre for
+    // more than 10 frames of the game (+0x248 counts them); its brain then
+    // looks for another way. Where it was last seen moving, and since when
+    float stillAt[3] = {};
+    float stillFor = 0;
+    bool stuck = false;
     CharacterMover body;    // its animation and where it is (core/actorBrain)
 };
 
@@ -304,6 +319,16 @@ struct LevelLogic {
     uint8_t ambientLit[3] = {}, ambientDark[3] = {};
     int rainSystem = -1;
     int splashSystem = -1;
+    // The PHOCOMELE's bigger splashes as it strikes or is hurt (+0x3F5;
+    // FUN_0045c8d4)
+    int thrashSystem = -1;
+    // The hero's ring on the water when the splashes find no bone at its
+    // surface (+0x3F7; FUN_0043a4fd)
+    int ringSystem = -1;
+    // The points of the water's surface (+0x3D4, +0x3A4 how many; 0x20 bytes
+    // each for the game, FUN_0044a113): function 44 of the scripts takes one,
+    // and its height + 2 is the water's (DAT_00505768, 0x4BC4B0)
+    std::vector<std::array<float, 3>> waterPoints;
     // The slots of the level's sound bank (-1: none) for the game's sounds
     // (+0x34 of the DRAM: 32 general ones, FUN_0044cac0) and for the 24
     // sounds of each kind of actor (+0x74, 0x30 bytes a kind, FUN_0044cb04)

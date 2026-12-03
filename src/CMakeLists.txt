@@ -105,6 +105,8 @@ target_link_libraries(Launcher PRIVATE SDL3-static zlibstatic)
 # The version of this build, shown by the launcher (tools/makeRelease.py sets it)
 set(NEWNIGHTMARE_VERSION "dev" CACHE STRING "Version of this build (release tag without v)")
 target_compile_definitions(Launcher PRIVATE NEWNIGHTMARE_VERSION="${NEWNIGHTMARE_VERSION}")
+# The game too: its play log says which version wrote it
+target_compile_definitions(NewNightmare PRIVATE NEWNIGHTMARE_VERSION="${NEWNIGHTMARE_VERSION}")
 if(MSVC)
     target_compile_options(Launcher PRIVATE /utf-8)
     target_compile_definitions(Launcher PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -200,6 +200,9 @@ struct GlowQuad {
     // Its depth in camera space: hidden behind the models and the foreground
     // nearer than it (FUN_0041e6df draws with the depth test); 0, over all
     float depth = 0;
+    // Each corner's own depth, for the flat ones lying on the ground (a ring
+    // on the water: its far side behind the hero); 0, the depth above
+    float cornerDepth[4] = {};
     // How it is blended, the game's ways (FUN_0048a9f0, the table of
     // FUN_004891e0): 0 half over what is behind (alpha of the colour), 1
     // added, 2 darkening what is behind by its colour, 3 added by its alpha

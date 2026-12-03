@@ -212,7 +212,7 @@ bool RadioScene::startOrder(int order, size_t at, RadioActions& actions)
         actions.turnHeroTo(argument(at, 1), argument(at, 2));
         break;
     case 10:
-        actions.playHeroAnimation(argument(at, 1), argument(at, 2) != 0, argument(at, 3) != 0);
+        actions.playHeroAnimation(argument(at, 1), argument(at, 2) != 0);
         break;
     case 11:
         actions.setCinemaBands(argument(at, 1) != 0);

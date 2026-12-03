@@ -391,3 +391,55 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Probarlo de verdad: un paquete con una versión inventada más vieja (`makeRelease.py 0.0.9`) en una carpeta aparte, que se actualiza a la release publicada.
 - En PowerShell, `-DVAR=0.1.0-alpha.1` sin comillas se parte en el punto (CMake recibe "0" y un argumento suelto): poner el argumento entero entre comillas.
 
+## Un número de punto no siempre es de la lista que parece (2026-12-03)
+
+- Si un script manda a un actor al "punto 7" y el nivel solo tiene 6 puntos marcados, el número es de otra lista. Mirar en el ejecutable qué tabla indexa ese campo (aquí `+0x274` se usa como índice del mapa de caminos, de 0x20 bytes por punto) en vez de suponerlo por el nombre de la función.
+- Para probar una secuencia de un disparador, basta con poner al héroe justo sobre la línea del disparador (`--level --camera --at`): salta sola al arrancar y se puede capturar entera.
+
+## Un estado "esperando respuesta" no debe depender de que el script corra (2026-12-03)
+
+- Si una pantalla para el juego (y con él los scripts) y espera a que se cierre una pregunta, la pregunta tiene que darse por cerrada en cuanto el jugador contesta, no cuando el script recoge la respuesta. Si no, cada parte espera a la otra y se queda en bucle.
+- Para reproducir un fallo de "usar" en una zona, mirar si la zona pide mirar hacia un lado (flag 0x02 y su ángulo): si el héroe está de espaldas, la acción no salta y parece otro fallo.
+- En herramientas de pruebas que mandan teclas, dejar claro si los códigos van en hexadecimal: "69" como 0x69 es el 9 del teclado numérico, no la E.
+
+## Un registro de juego ahorra horas de búsqueda (2026-12-03)
+
+- Buscar a ciegas dónde ocurre una escena (probar niveles, comparar fondos) costó mucho y no la encontró. Un registro con la hora, el nivel, la cámara, la posición y los cambios de estado (bandas, héroe llevado o quieto, vídeos, preguntas, paredes de disparo cruzadas) la encontró en una sola partida del jugador.
+- Mejor apuntar solo los cambios de estado (comparando con el fotograma anterior) que una línea por fotograma: se lee de un vistazo.
+- Como en Alone: un registro por sesión y el anterior guardado aparte (`play.prev.log`), también en la versión de los jugadores, para que lo manden con sus informes.
+- Al traducir el estado de un personaje, mirar quién lo usa (el `switch` de su actualización), no solo quién lo pone: un estado cuya rama está vacía significa "quieto", no "libre".
+
+## Momentos de una animación: copiar los bordes exactos del original (2026-12-03)
+
+- Al juntar los sucesos de una animación entre dos instantes, decidir qué borde se incluye importa: si la animación se para en su final y el final se incluye, el suceso del último instante se repite en cada fotograma (aquí, un golpe que quitaba vida varias veces). Copiar del ejecutable qué borde entra (antes sí, ahora no) en lugar de "arreglar" a ojo el caso del final.
+
+## Un número de un método no es daño solo porque sale al atacar (2026-12-03)
+
+- Se tomó el argumento de un método virtual que se llama al atacar como "daño" sin mirar qué hace el método. Era una **distancia** (coloca al monstruo frente al héroe). Antes de dar nombre a un número, descompilar la función que lo recibe y seguir qué toca (aquí, posición y orientación, nada de vida).
+- Si una mecánica entera (agarrar y forcejear) no está hecha, sus efectos aparecen mal "aproximados" en otro sitio. Al ver un valor raro en el registro (67 de un golpe cuando los demás son 5), buscar la mecánica que falta en lugar de ajustar el número.
+- Los datos del juego dicen mucho: listar los momentos de las animaciones de todos los modelos de todos los niveles (un volcado temporal) dio de una vez qué animación de cada monstruo agarra y con qué animaciones del héroe.
+
+## Contadores por fotograma en un motor con otra velocidad (2026-12-03)
+
+- El original cuenta "fotogramas sin moverse" a 30 por segundo. A más fotogramas por segundo, un monstruo que anda despacio puede no avanzar un centímetro entero en un fotograma y contaría como parado. Mejor guardar el último sitio donde se movió y medir el **tiempo** desde entonces (10 fotogramas = 333 ms).
+- Para entender un comportamiento raro de los monstruos, apuntar en el registro cada cambio de comportamiento de cada actor (con su sitio y su meta): se vio enseguida un perro saltando entre "deambular" y "perseguir" varias veces por segundo.
+
+## Si el original tapa al personaje, mirar la profundidad antes que inventar un recorte (2026-12-03)
+
+- **Funciona: medir antes de suponer.** Para "el agua le llega a la cintura" se compararon dos alturas en el mismo punto: el suelo del mapa de choques (−23) y la malla de la cámara (86). En los suelos secos coinciden; en el agua hay 109 cm. Eso dijo enseguida que el efecto no estaba en el modelo ni en una animación, sino en **qué tapa a qué**.
+- **Funciona: leer el estado de dibujo del original.** La función que dibuja la malla encendía la prueba de profundidad y la escribía, y nadie la borraba antes de los modelos. Copiarlo (la malla en la profundidad antes de los modelos) basta para el agua, los charcos poco hondos y cualquier otro sitio donde el escenario deba tapar al personaje. No hay que hacer recortes a mano por zona.
+- **No funciona: fiarse de una nota antigua sin volver al código.** Una nota decía "cuesta abajo 4, arriba 6". Al mirar de nuevo las comparaciones (`<` y `>`) y qué columna de la matriz es "adelante", estaba al revés.
+- **Funciona: hacerlo general desde el principio.** Las marcas del suelo (pendiente, agua, sin agua) se leyeron de todos los niveles de una vez para saber dónde salen, en vez de arreglar solo la zona que se vio.
+- **No funciona: dar por "inútil" una función del juego porque no se encontró quién lee lo que guarda.** La función 44 de los scripts guardaba un punto "que nada lee"; sí se leía, a través de dos funciones pequeñas que suman una constante. Para encontrarlas sirvió **decompilar el ejecutable entero en un solo archivo** y buscar ahí el nombre de la variable, en lugar de ir función por función.
+- **Funciona: dar a cada esquina de una partícula tumbada su propia profundidad.** Un sprite de cara a la cámara puede ir con una sola profundidad, pero un anillo plano sobre el agua alrededor de un personaje tiene una mitad delante y otra detrás de él: con una sola profundidad se dibuja entero encima o entero debajo.
+- **Funciona: cuando un script "teletransporta" al héroe sin animación, mirar qué le hace al actor justo antes.** El salto lo hace el script, pero la escena la hace el cerebro del monstruo con el comportamiento que el script le pone. En el cerebro, las funciones pequeñas de vectores (resta, escala) dicen si se coloca delante o detrás del héroe, y el código máquina dice el valor que Ghidra pierde en las llamadas a métodos (mostrar u ocultar).
+- **Funciona: seguir los punteros del objeto hasta el dato del nivel.** El exe ponía al monstruo a una altura `*(+0x5C) + 0x20`; buscar quién escribe `+0x5C` llevó al lector de registros, y así se vio que era la z de su registro en el nivel, no la del suelo. Usar la del suelo lo dejaba bajo el agua.
+- **Funciona: comprobar las unidades de un número de script mirando la conversión del exe y todos sus usos.** Un argumento que parecía centímetros (300) pasaba por una división entre 4096 antes de usarse: era una fracción en coma fija. Listar ese argumento en todos los niveles (siempre menor que 4096) lo confirmó sin jugar.
+- **Funciona: cuando el original tiene un solo campo de estado y el motor nuevo varios booleanos, cada cambio de estado debe apagar todos los demás.** Una escalera (estado 1) no se soltaba con "devolver el control" (estado 0) porque esa función solo apagaba su propio booleano.
+- **No funciona: guardar en una cola las órdenes de un script que cambian el estado del personaje y aplicarlas al final del fotograma.** Si el script pide después otra cosa al personaje (una animación) en el mismo fotograma, la orden atrasada la borra. Las órdenes deben aplicarse al momento, en el orden del script, como hace el original.
+- **Funciona: cuando un personaje "atraviesa" algo en una escena, mirar el registro de altura.** Si la z no cambia mientras la animación debería subirlo, el motor está tirando el movimiento vertical de la animación o pegándolo al suelo.
+- **Funciona: cuando algo salta "sin motivo" justo tras cambiar de nivel, buscar estado que sobrevive al cambio.** Un temporizador que guarda solo un número de script lanza el script de ese número del nivel nuevo. Mirar qué borra el original al cambiar de nivel.
+- **Funciona: si una lista de texturas compartida se indexa contando las de cada modelo, volver a enviarla cuando cambia la lista, no en cada sitio que la cambia.** Comparar cada fotograma la lista de modelos con la enviada encuentra los casos que se olvidan (un evento de animación que cambia una mano).
+- **Funciona: buscar en los datos archivos que el motor no carga.** Una letra más en los nombres (`view_NNB`) era el fondo con las luces encendidas; el exe elegía la letra con una cuenta (`B` o `D`) que el descompilador no enseña porque va en los argumentos de `sprintf`: mirar los bytes de la llamada.
+- **No funcionó: buscar a mano dónde los scripts usan una función.** Mirando solo las zonas de acción se escapó la zona 21 al salir, que apaga la luz del nivel 3 tras la radio. Lo que funciona es listar con una herramienta todas las llamadas de todos los tipos de script (entrada, salida, acción, numerados, temporizadores) y revisarlas todas.
+- **Cuidado con los efectos que pasan sin verse.** La función 35 ya cambiaba la luz del nivel, pero el fondo no cambiaba y nadie lo notaba. Tener la función hecha no basta: hay que comprobar en pantalla, contra un vídeo del juego original, que su efecto se ve.

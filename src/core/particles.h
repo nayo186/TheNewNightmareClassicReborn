@@ -84,6 +84,9 @@ public:
     void keepEmitting() { sinceShown_ = 0; }
     // Lets particles out for some milliseconds (FUN_0041f480)
     void emit(int milliseconds);
+    // One particle let out every that many milliseconds from now on, at
+    // least 10 (its +0x14, the system's at first; FUN_0041fa4c)
+    void setInterval(int milliseconds) { interval_ = milliseconds < 10 ? 10 : milliseconds; }
     // A frame: the particles move and live; it lets more out while shown
     // (FUN_0041f5eb)
     void step(int milliseconds);
@@ -103,4 +106,5 @@ private:
     std::vector<Particle> particles_;
     int sinceShown_ = 0;  // +0x1C; lets out while under the system's emitTime
     int owed_ = 0;        // +0x13C
+    int interval_ = 0;    // +0x14; 0: the system's
 };

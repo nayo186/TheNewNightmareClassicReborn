@@ -273,6 +273,14 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
     }
     out.rainSystem = int8_t(block[0x3F1]);
     out.splashSystem = int8_t(block[0x3F3]);
+    out.thrashSystem = int8_t(block[0x3F5]);
+    out.ringSystem = int8_t(block[0x3F7]);
+    const int waterCount = readI16(block + 0x3A4);
+    const uint32_t water = readU32(block + 0x3D4);
+    for (int k = 0; water != 0 && k < waterCount && water + 0x20 * size_t(k) + 12 <= size; k++) {
+        const uint8_t* p = block + water + 0x20 * size_t(k);
+        out.waterPoints.push_back({ readFloat(p), readFloat(p + 4), readFloat(p + 8) });
+    }
 
     // The slots of the sound bank for the general sounds and the actors'
     for (size_t k = 0; k < out.generalSounds.size(); k++)

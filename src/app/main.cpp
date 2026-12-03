@@ -44,6 +44,7 @@
 #include "levelScripts.h"
 #include "renderer.h"
 #include "audio.h"
+#include "playLog.h"
 #include "userData.h"
 #include "soundBanks.h"
 #include "actorBrain.h"
@@ -322,9 +323,16 @@ struct Viewer {
     // (an identifier), a marked place to walk to (passed when the way from
     // where it started turns back) and a turn to face one
     bool heroLed = false;
+    // Its state 2 (function 78, FUN_00437cf8): left as it is, nothing moves it
+    bool heroHeld = false;
+    // The actor holding the hero in its state 0x12 (+0x358; -1 none)
+    int heldBy = -1;
+    // The behaviour of each actor last written in the play log
+    std::vector<int> actorBehaviourLogged;
     uint32_t ledButtons = 0;
     int ledAnimation = -1;
-    bool ledMove = true, ledTurn = true;  // whether its moves place and turn the hero (placeHero)
+    bool ledWalls = true;  // whether the walls stop its moves (placeHero)
+    bool ledFloor = true;  // whether the floor holds it (else it goes up and down as it moves)
     // The hero on the line between two marked places (function 76,
     // FUN_00437870: ladders, ledges): its animations, the buttons that move
     // it on and back, how long the line is and where on it the hero is (cm)
@@ -351,6 +359,10 @@ struct Viewer {
     int shakeAmplitude = 0;
     float shakeLeft = 0;
     bool bandsOn = false;
+    // The play log (UserData\play.log): what was written last, to note
+    // only the changes, and where the hero was the frame before
+    std::string playLogState;
+    float playLogAt[3] = {};
     float bands = 0;
     // The game's input this frame (ScriptWorld::inputBits): held and pressed
     uint32_t inputHeld = 0, inputPressed = 0;
@@ -497,6 +509,9 @@ struct Viewer {
         // aim height
         PropertyPlayer lightPlayer;
         LightLook lightLook;
+        // A PHOCOMELE's splashes where its bones meet the water (FUN_0045c8d4,
+        // FUN_0045ca7f): the level's +0x3F3, and +0x3F5 as it thrashes
+        ParticleEmitter splashes[3], thrashes[3];
     };
     // A light a weapon's animation drives (the holder of kind 3 that
     // GE_Weapon makes at +0x10, FUN_00416a87(3)): the one at the muzzle as it
@@ -520,6 +535,12 @@ struct Viewer {
     std::vector<ObjectParts> objectParts;
     ParticleEmitter rain;
     bool rainOn = false, rainFresh = true;
+    // The hero in the water (FUN_0043a655): three splashes where its bones
+    // meet the water's surface and a ring at its hips when none does; the
+    // surface's height (function 44 of the scripts: its point + 2)
+    ParticleEmitter heroSplashes[3], heroRing;
+    float waterHeight = 2.0f;
+    float lastHeroPlace[3] = {};
     float rainBox[3] = {};
     int flashLeft = 0;
     float flashStrength = 0;
@@ -548,6 +569,16 @@ struct Viewer {
     // The left hand held before an animation took the radio out (event 0x66
     // with 2, FUN_004497bd; -1: none)
     int savedLeftHand = -1;
+    // The models whose textures the renderer has, in its order
+    // (showViewerTextures): when the list changes (a hand changed by an
+    // animation or a scene) they are given again
+    std::vector<const SkeletonModel*> texturedModels;
+    // Whether the camera shown has the level's lights on (its view_NNB): a
+    // switch of the lights (function 35) shows it again (FUN_0044BD50)
+    bool shownLightsOn = false;
+    // The actor aimed at the frame before (DAT_00505C10; -1 none): a new one
+    // sounds
+    int lastAimed = -1;
     size_t missingShown = 0;  // functions of the scripts not done, in the title
     CharacterMover mover;
     CharacterControls controls;
@@ -564,6 +595,85 @@ struct Viewer {
 int currentLevel(const Viewer& v)
 {
     return v.levels[v.levelIndex];
+}
+
+// A line of the play log (UserData\play.log) with the time, the level, the
+// camera and where the hero is, to know where something happened
+void playLog(const Viewer& v, const std::string& what)
+{
+    char line[256];
+    const int camera = v.cameras.empty() ? -1 : v.cameras[v.cameraIndex];
+    std::snprintf(line, sizeof(line), "%8.1f s  level %d camera %d  hero %.0f,%.0f,%.0f  ", double(milliseconds()) / 1000.0,
+                  v.levels.empty() ? -1 : currentLevel(v), camera, double(v.mover.x), double(v.mover.y), double(v.mover.z));
+    playLogLine(line + what);
+}
+
+// What changed since the last frame, in the play log
+// (the level and camera, the bands, the hero led or held by the game, a scene of the
+// radio, a video, a picture, a question or a message, the life, and whether
+// the hero moves)
+void logChanges(Viewer& v)
+{
+    const float moved = std::hypot(v.mover.x - v.playLogAt[0], v.mover.y - v.playLogAt[1]);
+    v.playLogAt[0] = v.mover.x;
+    v.playLogAt[1] = v.mover.y;
+    v.playLogAt[2] = v.mover.z;
+    std::string state;
+    state += v.bandsOn ? "bands " : "";
+    state += v.heroLed ? "led(buttons " + std::to_string(v.ledButtons) + ") " : "";
+    state += v.heroHeld ? "held " : "";
+    state += v.mover.state == CharacterState::Held ? "grabbed " : "";
+    // The hero's state while it holds its weapon up (aiming, shooting...)
+    state += aimingState(v.mover.state) ? std::string(characterStateName(v.mover.state)) + " " : "";
+    state += (v.inputHeld & 0x100u) ? "aim-key " : "";
+    state += v.radio.running() ? "radio-scene " : "";
+    state += v.scripts.movie() >= 0 ? "video " + std::to_string(v.scripts.movie()) + " " : "";
+    state += v.scripts.document() ? "picture " + v.scripts.document()->name + " " : "";
+    state += v.scripts.question() ? "question " : "";
+    state += v.scripts.message() ? "message " : "";
+    state += moved > 0.5f && moved < 500.0f ? "moving " : "";
+    state += "life " + std::to_string(v.scripts.state().life);
+    const int camera = v.cameras.empty() ? -1 : v.cameras[v.cameraIndex];
+    const std::string where = std::to_string(v.levels.empty() ? -1 : currentLevel(v)) + "/" + std::to_string(camera);
+    if (where + state != v.playLogState) {
+        v.playLogState = where + state;
+        playLog(v, state);
+    }
+}
+
+// Frames slower than the 100 ms a frame may move the game: past it the game
+// goes on in slow motion (the time beyond is lost)
+struct SlowFrames {
+    uint64_t since = 0;    // start of the 2 seconds counted
+    int count = 0;         // frames over 100 ms in them
+    uint64_t lost = 0;     // milliseconds the game did not move
+    uint64_t slowest = 0;  // the longest frame
+};
+
+// Counts a frame and, every 2 seconds with at least two slow frames, writes
+// in the play log how slow the game went (one alone is a loading, not slow
+// motion)
+void logSlowFrames(const Viewer& v, SlowFrames& s, uint64_t now, uint64_t frame)
+{
+    constexpr uint64_t kMostMoved = 100, kPeriod = 2000;
+    if (s.since == 0)
+        s.since = now;
+    if (frame > kMostMoved) {
+        s.count++;
+        s.lost += frame - kMostMoved;
+        s.slowest = std::max(s.slowest, frame);
+    }
+    if (now - s.since < kPeriod)
+        return;
+    if (s.count >= 2) {
+        const uint64_t elapsed = now - s.since;
+        const uint64_t speed = 100 * (elapsed - std::min(s.lost, elapsed)) / elapsed;
+        playLog(v, "slow motion: the game at " + std::to_string(speed) + "% of its speed in "
+                       + std::to_string(elapsed) + " ms (" + std::to_string(s.count) + " frames over "
+                       + std::to_string(kMostMoved) + " ms, the slowest " + std::to_string(s.slowest) + " ms)");
+    }
+    s = SlowFrames{};
+    s.since = now;
 }
 
 // Puts in the title what is shown: level, camera, light, character and
@@ -609,21 +719,33 @@ void showTitle(const Viewer& v)
     setWindowTitle(title);
 }
 
-// Loads both pictures of the current camera (dark and lit) and updates the title
+bool levelLit(const Viewer& v);
+
+// Loads both pictures of the current camera (dark and lit) and updates the
+// title. With the level's lights on, the dark one is the room with them on
+// (view_NNB; loadCamera, 0x44C0CE), if the camera has it
 void showCamera(Viewer& v)
 {
     ViewPicture dark, lit;
     const int camera = v.cameras.empty() ? 0 : v.cameras[v.cameraIndex];
     v.scripts.setShownCamera(camera);
-    v.shown =!v.cameras.empty() && loadViewPicture(v.data, currentLevel(v), camera, false, dark)
-              && loadViewPicture(v.data, currentLevel(v), camera, true, lit);
+    v.shownLightsOn = levelLit(v);
+    const ViewLayer darkLayer =
+        v.shownLightsOn && !v.cameras.empty()
+                && loadViewPicture(v.data, currentLevel(v), camera, ViewLayer::LightsOn, dark)
+            ? ViewLayer::LightsOn
+            : ViewLayer::Dark;
+    v.shown = !v.cameras.empty()
+              && (darkLayer == ViewLayer::LightsOn
+                  || loadViewPicture(v.data, currentLevel(v), camera, ViewLayer::Dark, dark))
+              && loadViewPicture(v.data, currentLevel(v), camera, ViewLayer::Lit, lit);
     if (v.shown)
         setPictures(kViewWidth, kViewHeight, dark.rgba.data(), lit.rgba.data());
 
     // The scene and the foreground
     ViewSheet darkSheet;
     v.sceneShown = v.shown && loadViewScene(v.data, currentLevel(v), camera, v.scene)
-                   && loadViewSheet(v.data, currentLevel(v), camera, false, darkSheet);
+                   && loadViewSheet(v.data, currentLevel(v), camera, darkLayer, darkSheet);
     if (v.sceneShown) {
         std::vector<MeshVertex> points;
         for (const ScenePoint& p : v.scene.points)
@@ -1078,13 +1200,22 @@ int firstTextureOf(const Viewer& v, const SkeletonModel* model)
 
 // Gives the renderer the textures of the character, its hands and the
 // level's models (viewerModels)
-void showViewerTextures(const Viewer& v)
+void showViewerTextures(Viewer& v)
 {
     std::vector<ModelImage> images;
-    for (const SkeletonModel* model : viewerModels(v))
+    v.texturedModels = viewerModels(v);
+    for (const SkeletonModel* model : v.texturedModels)
         for (const ModelTexture& texture : model->textures)
             images.push_back({ texture.size, texture.rgba });
     setModelTextures(images);
+}
+
+// Gives the textures again if the models shown changed since they were given
+// (firstTextureOf counts on the renderer having them in the same order)
+void refreshViewerTextures(Viewer& v)
+{
+    if (viewerModels(v) != v.texturedModels)
+        showViewerTextures(v);
 }
 
 // The things of the level that are shown and have a model (FUN_0046850c),
@@ -1560,6 +1691,8 @@ void hurtHero(Viewer& v, const LevelActor& by, int damage)
 {
     int& life = v.scripts.state().life;
     life = std::max(life - damage, 0);
+    playLog(v, "blow of actor kind " + std::to_string(by.kind) + ": -" + std::to_string(damage) + ", life "
+                   + std::to_string(life));
     // From the hero to the actor, against where the hero looks (0x800 of
     // 4096: half): ahead 2, behind 0, at a side 1
     const float dx = v.mover.x - by.body.x, dy = v.mover.y - by.body.y;
@@ -1570,6 +1703,35 @@ void hurtHero(Viewer& v, const LevelActor& by, int damage)
     showTitle(v);
 }
 
+// Held (state 0x12 of FUN_00436236): each cycle of struggling over takes
+// the holder's damage per cycle (FUN_00435338, which may kill the hero);
+// broken free, the holder loses its damage while holding and shots hurt it
+// again (FUN_00452096)
+void heldEffects(Viewer& v)
+{
+    LevelActor* holder = v.heldBy >= 0 && size_t(v.heldBy) < v.logic.actors.size() ? &v.logic.actors[size_t(v.heldBy)]
+                                                                                  : nullptr;
+    const NpcCharacteristics* npc = holder && holder->kind >= 0 && holder->kind < kNpcKinds
+                                        ? &v.npcs[size_t(holder->kind)]
+                                        : nullptr;
+    const bool known = npc && !npc->name.empty();
+    if (v.mover.holdBites > 0 && known) {
+        int& life = v.scripts.state().life;
+        life = std::max(life - std::max(npc->holdDamage(), 0) * v.mover.holdBites, 0);
+        playLog(v, "held, bitten: life " + std::to_string(life));
+        if (life < 1)
+            hitCharacter(v.mover, 0, true);
+        showTitle(v);
+    }
+    if (v.mover.holdBroken && holder) {
+        if (known)
+            holder->life -= std::max(npc->damageWhileHolding(), 0);
+        holder->invulnerable = false;
+        holder->behaviourFresh = false;  // +0x270: it stops holding and lets go
+        playLog(v, "broke free: actor life " + std::to_string(holder->life));
+    }
+}
+
 // One frame of the brains of the actors that are here or dying, against
 // the hero (the character led, or far away if there is none)
 void updateActors(Viewer& v, float frameMilliseconds)
@@ -1578,7 +1740,8 @@ void updateActors(Viewer& v, float frameMilliseconds)
         return;
     const bool hero = v.character < v.characters.size() && v.placed && !v.still;
     const float heroAt[3] = { hero ? v.mover.x : 1e9f, hero ? v.mover.y : 1e9f, hero ? v.mover.z : 1e9f };
-    const bool heroAlive = hero && v.mover.state != CharacterState::Dead;
+    // Held, the hero cannot be hurt nor grabbed by others (+0x35C off)
+    const bool heroAlive = hero && v.mover.state != CharacterState::Dead && v.mover.state != CharacterState::Held;
     for (LevelActor& actor : v.logic.actors) {
         // Its death starts its numbered script, once (FUN_00453878)
         if ((actor.presence == ActorPresence::Dying || actor.presence == ActorPresence::Done) && actor.deathScript >= 0) {
@@ -1609,6 +1772,39 @@ void updateActors(Viewer& v, float frameMilliseconds)
         const int damage = updateActor(actor, v.levelModels[size_t(actor.model)], heroAt, heroAlive, frameMilliseconds,
                                        v.logic.hasCollision ? &v.logic.collision : nullptr, npc, &sounds, inLight,
                                        v.mover.heading, otherAttacks, &v.logic.ways);
+        // Its behaviour, in the play log as it changes: where it is and the
+        // point of the map of ways it goes to
+        const size_t index = size_t(&actor - v.logic.actors.data());
+        if (v.actorBehaviourLogged.size() != v.logic.actors.size())
+            v.actorBehaviourLogged.assign(v.logic.actors.size(), -1);
+        if (v.actorBehaviourLogged[index] != actor.behaviour) {
+            v.actorBehaviourLogged[index] = actor.behaviour;
+            char line[160];
+            const int way = actor.wayAt < actor.wayPoints.size() ? actor.wayPoints[actor.wayAt] : -1;
+            std::snprintf(line, sizeof(line), "actor %zu kind %d behaviour %d at %.0f,%.0f way %d goal %.0f,%.0f", index,
+                          actor.kind, actor.behaviour, double(actor.body.x), double(actor.body.y), way,
+                          double(actor.goal[0]), double(actor.goal[1]));
+            playLog(v, line);
+        }
+        // Set face to face: the hero looks at it (FUN_00452105)
+        if (actor.facesHero) {
+            actor.facesHero = false;
+            if (hero)
+                v.mover.heading = std::atan2(-(actor.body.x - v.mover.x), actor.body.y - v.mover.y);
+        }
+        // It grabs the hero (FUN_004351ad): held for the cycles and presses
+        // of its kind
+        if (actor.grabsHero >= 0) {
+            const int first = actor.grabsHero;
+            actor.grabsHero = -1;
+            if (heroAlive && v.mover.state != CharacterState::Held) {
+                const bool known = npc && !npc->name.empty();
+                grabCharacter(v.mover, first, known ? npc->holdCycles() : 1, known ? npc->pressesToGetFree() : 1);
+                v.heldBy = int(&actor - v.logic.actors.data());
+                playLog(v, "grabbed by actor kind " + std::to_string(actor.kind) + ", animations from "
+                               + std::to_string(first));
+            }
+        }
         // Behaviour 5 got there: its numbered script (FUN_00451853)
         if (actor.goalReached) {
             actor.goalReached = false;
@@ -1937,6 +2133,7 @@ void loadBulletPictures(Viewer& v)
 }
 
 void findMuzzle(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones);
+void heroSplashes(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones, int frameMilliseconds);
 void weaponFired(Viewer& v, const Character& c);
 // The lights the weapons' and actors' property animations drive that are on
 // now, with their places (animatedLights)
@@ -2026,6 +2223,16 @@ void loadLevelParticles(Viewer& v, const char* file)
             const bool system = kind == 1 && (e & 3) != 3 && number >= 0 && size_t(number) < v.particleSystems.size();
             effects.emitters.emplace_back(system ? &v.particleSystems[size_t(number)] : nullptr);
         }
+        if (actor.kind == 5) {
+            const auto systemOf = [&](int number) {
+                return number >= 0 && size_t(number) < v.particleSystems.size() ? &v.particleSystems[size_t(number)]
+                                                                                 : nullptr;
+            };
+            for (int k = 0; k < 3; k++) {
+                effects.splashes[k] = ParticleEmitter(systemOf(v.logic.splashSystem));
+                effects.thrashes[k] = ParticleEmitter(systemOf(v.logic.thrashSystem));
+            }
+        }
         v.actorEffects.push_back(std::move(effects));
     }
     const int rain = v.logic.rainSystem;
@@ -2034,6 +2241,16 @@ void loadLevelParticles(Viewer& v, const char* file)
                                  : nullptr);
     v.rainOn = (v.logic.flags & 4) != 0;
     v.rainFresh = true;
+    // The hero's splashes, if the level has them (flag 0x08, FUN_0043a4fd)
+    const auto systemOf = [&](int number) {
+        return (v.logic.flags & 8) && number >= 0 && size_t(number) < v.particleSystems.size()
+                   ? &v.particleSystems[size_t(number)]
+                   : nullptr;
+    };
+    for (ParticleEmitter& e : v.heroSplashes)
+        e = ParticleEmitter(systemOf(v.logic.splashSystem));
+    v.heroRing = ParticleEmitter(systemOf(v.logic.ringSystem));
+    v.waterHeight = 2.0f;
     v.flashLeft = 0;
     v.flareHand = nullptr;  // the glows' image is made again with these textures
 }
@@ -2147,6 +2364,7 @@ void changeZone(Viewer& v, int k, bool in)
     if (k < 0 || size_t(k) >= v.logic.zoneTriggers.size())
         return;
     const ZoneTrigger& zone = v.logic.zoneTriggers[size_t(k)];
+    playLog(v, "zone " + std::to_string(k) + (in ? " in" : " out"));
     v.scripts.startScript(in ? zone.enterScript : zone.leaveScript);
     if (in)
         v.zonesIn.push_back(k);
@@ -2179,6 +2397,7 @@ void doAction(Viewer& v)
         if (std::fabs(facing - float(zone.faceAngle)) > float(zone.faceMargin))
             return;
     }
+    playLog(v, "zone " + std::to_string(v.actionZone) + " action");
     v.scripts.startScript(zone.actionScript);
 }
 
@@ -2189,10 +2408,14 @@ void doAction(Viewer& v)
 // FUN_00436037): nothing held, nothing asked
 void leadHero(Viewer& v, bool led)
 {
+    // One state of the hero (+0x344): led or free, it is off its line
     v.heroLed = led;
+    v.heroHeld = false;
+    v.onPath = false;
     v.ledButtons = 0;
     v.ledAnimation = -1;
-    v.ledMove = v.ledTurn = true;
+    v.ledWalls = true;
+    v.ledFloor = true;
     v.walkMarker = -1;
     v.turning = false;
 }
@@ -2292,11 +2515,17 @@ public:
         ::openBook(v_, file, false);
     }
     void endGame(int how) override { v_.endGameAsked = how; }
-    void heroAnimation(int identifier, bool moveAlong, bool turnAlong) override
+    void leadHero(bool led) override { ::leadHero(v_, led); }
+    void holdHeroButtons(uint32_t buttons) override
+    {
+        v_.ledButtons = buttons;
+        v_.ledAnimation = -1;
+    }
+    void heroAnimation(int identifier, bool walls, bool floor) override
     {
         v_.ledAnimation = identifier;
-        v_.ledMove = moveAlong;
-        v_.ledTurn = turnAlong;
+        v_.ledWalls = walls;
+        v_.ledFloor = floor;
     }
     bool heroAnimating() const override { return v_.ledAnimation >= 0; }
     void turnHeroTo(int marker, int milliseconds, bool away) override { turnHeroToMarker(v_, marker, milliseconds, away); }
@@ -2309,6 +2538,8 @@ public:
         const float* a = markers[size_t(from)].place;
         const float* b = markers[size_t(to)].place;
         v_.onPath = true;
+        v_.heroHeld = false;
+        v_.heroLed = false;
         v_.pathFrom = from;
         v_.pathTo = to;
         v_.pathIdle = idle;
@@ -2317,9 +2548,28 @@ public:
         v_.pathForwardMask = forwardMask;
         v_.pathBackMask = backMask;
         v_.pathLength = std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
-        v_.pathAt = std::clamp(start, 0.0f, v_.pathLength);
+        // A share of the line (FUN_00437870: +0x38C = start x its length)
+        v_.pathAt = std::clamp(start * v_.pathLength, 0.0f, v_.pathLength);
+        // Its animation from its start (FUN_00418001)
+        v_.mover.time = 0;
+        // Its steps sound as the floor under where it starts on the line, all
+        // along it (the first frame of FUN_004379da: FUN_00434ea4 there); no
+        // floor: kind 0 (FUN_00403443)
+        if (v_.logic.hasCollision) {
+            const float t = v_.pathLength > 0 ? v_.pathAt / v_.pathLength : 0.0f;
+            const float centre[3] = { a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t,
+                                      a[2] + (b[2] - a[2]) * t + kCharacterCentreHeight };
+            float floorZ;
+            int kind = -1;
+            v_.mover.floorKind = floorBelow(v_.logic.collision, centre, floorZ, &kind) ? kind : 0;
+        }
     }
-    void heroOffPath() override { v_.onPath = false; }
+    void holdHero() override
+    {
+        v_.onPath = false;
+        v_.heroLed = false;
+        v_.heroHeld = true;
+    }
     bool markerLit(int marker) const override
     {
         if (!v_.beamOn || marker < 0 || size_t(marker) >= v_.logic.markers.size())
@@ -2391,11 +2641,11 @@ public:
     bool heroWalking() const override { return v_.walkMarker >= 0; }
     void turnHeroTo(int marker, int milliseconds) override { turnHeroToMarker(v_, marker, milliseconds, false); }
     bool heroTurning() const override { return v_.turning; }
-    void playHeroAnimation(int identifier, bool moveAlong, bool turnAlong) override
+    void playHeroAnimation(int identifier, bool walls) override
     {
         v_.ledAnimation = identifier;
-        v_.ledMove = moveAlong;
-        v_.ledTurn = turnAlong;
+        v_.ledWalls = walls;
+        v_.ledFloor = walls;
     }
     bool heroAnimationPlaying() const override { return v_.ledAnimation >= 0; }
     void playVoice(int voice) override { playXaVoice(v_, voice); }
@@ -2529,13 +2779,13 @@ public:
     }
     void actorGoesTo(int k, int at) override
     {
+        // A point of the map of ways, as functions 82 and 115 (FUN_00452697)
         LevelActor* a = actor(k);
-        const LevelMarker* place = marker(at);
-        if (!a || !place)
+        if (!a || at < 0 || size_t(at) >= v_.logic.ways.size())
             return;
         a->goalMarker = at;
         a->goalScript = -1;
-        std::copy(place->place, place->place + 3, a->goal);
+        std::copy(v_.logic.ways[size_t(at)].place, v_.logic.ways[size_t(at)].place + 3, a->goal);
         a->behaviour = 5;
         a->behaviourFresh = true;
     }
@@ -2680,6 +2930,69 @@ void rainSquare(const Viewer& v, float out[3])
 // square), and the flash
 // How long the lightning of function 174 lasts (FUN_00465f85 -> FUN_00423059)
 
+// The places in the world of up to `most` bones of a model near the water's
+// height (FUN_00419136: nearer than half the widest side of the bone's piece
+// of the shadow mesh; FUN_0041921f counts the shadow mesh's bones), on the
+// water; how many
+int bonesAtWater(const ShadowMesh& mesh, const std::vector<BoneMatrix>& bones, float heading, const float feet[3],
+                 float waterHeight, float out[][3], int most)
+{
+    float turn[9];
+    turnAboutZ(heading, turn);
+    int found = 0;
+    for (size_t b = 0; b < mesh.boneVertices.size() && b < bones.size() && found < most; b++) {
+        float lows[3] = { 3e38f, 3e38f, 3e38f }, highs[3] = { -3e38f, -3e38f, -3e38f };
+        for (uint32_t k = mesh.boneVertices[b][0]; k < mesh.boneVertices[b][1] && k < mesh.vertices.size(); k++)
+            for (int i = 0; i < 3; i++) {
+                lows[i] = std::min(lows[i], mesh.vertices[k][size_t(i)]);
+                highs[i] = std::max(highs[i], mesh.vertices[k][size_t(i)]);
+            }
+        const float wide = mesh.boneVertices[b][1] > mesh.boneVertices[b][0]
+                               ? std::max({ highs[0] - lows[0], highs[1] - lows[1], highs[2] - lows[2] })
+                               : 0.0f;
+        const float* p = bones[b].m[3];
+        float at[3];
+        for (int k = 0; k < 3; k++)
+            at[k] = turn[3 * k] * p[0] + turn[3 * k + 1] * p[1] + turn[3 * k + 2] * p[2] + feet[k];
+        if (std::fabs(at[2] - waterHeight) >= wide * 0.5f)
+            continue;
+        out[found][0] = at[0];
+        out[found][1] = at[1];
+        out[found][2] = waterHeight;
+        found++;
+    }
+    return found;
+}
+
+// A PHOCOMELE in the water (FUN_0045ca7f), while shown: up to three of its
+// bones at the water's height each a splash there, every so often by chance
+// (up to 400 x their number ms); as it thrashes (+0x344) the bigger ones,
+// every 200 x their number ms
+void actorSplashes(Viewer& v, const LevelActor& actor, Viewer::ActorEffects& effects, int milliseconds)
+{
+    for (int k = 0; k < 3; k++) {
+        effects.splashes[k].step(milliseconds);
+        effects.thrashes[k].step(milliseconds);
+    }
+    if (!effects.splashes[0].system() || !actor.shown || actor.presence != ActorPresence::Here || actor.model < 0
+        || size_t(actor.model) >= v.levelModels.size() || actor.body.pose.place.empty())
+        return;
+    const SkeletonModel& model = v.levelModels[size_t(actor.model)];
+    std::vector<BoneMatrix> bones;
+    buildSkeleton(model, actor.body.pose, bones);
+    const float feet[3] = { actor.body.x, actor.body.y, actor.body.z };
+    float at[3][3];
+    const int found = bonesAtWater(model.shadow, bones, actor.body.heading, feet, v.waterHeight, at, 3);
+    ParticleEmitter* emitters = actor.thrashing ? effects.thrashes : effects.splashes;
+    for (int k = 0; k < found; k++) {
+        if (!emitters[k].system())
+            continue;
+        std::copy(at[k], at[k] + 3, emitters[k].place);
+        emitters[k].keepEmitting();
+        emitters[k].setInterval(actor.thrashing ? 400 * found / 2 : std::rand() % (400 * found));
+    }
+}
+
 // The actors' effects a frame on: their particles come out of their bone 1
 // or 3 (FUN_00454472, +0x334), turned as they are, and their models' animations
 // go on
@@ -2709,6 +3022,7 @@ void stepActorEffects(Viewer& v, int milliseconds)
             if (!known || effects.flashTime >= float(v.levelModels[5].animations[0].length))
                 effects.flashShown = false;
         }
+        actorSplashes(v, actor, effects, milliseconds);
         bool any = startsDying && actor.deathFlash >= 0;
         for (const ParticleEmitter& e : effects.emitters)
             any = any || e.system();
@@ -2766,6 +3080,10 @@ void stepEffects(Viewer& v, int milliseconds)
         } else if (r.kind == LevelScripts::EffectRequest::Rain) {
             if (v.logic.flags & 2)
                 v.rainOn = r.a != 0;
+        } else if (r.kind == LevelScripts::EffectRequest::Water) {
+            // -1 only turns off a mark nothing reads: the height stays
+            if (r.a >= 0 && size_t(r.a) < v.logic.waterPoints.size())
+                v.waterHeight = v.logic.waterPoints[size_t(r.a)][2] + 2.0f;
         } else {
             v.flashStrength = float(r.a) / 255.0f;
             v.flashLeft = kFlashMilliseconds;
@@ -2863,6 +3181,7 @@ void stepLevel(Viewer& v, float frameMilliseconds)
                 const PassTrigger& trigger = v.logic.passTriggers[size_t(crossing.wall)];
                 if (trigger.camera >= 0 && trigger.camera != camera)
                     continue;
+                playLog(v, "pass trigger " + std::to_string(crossing.wall) + (crossing.entering ? " entering" : " leaving"));
                 v.scripts.startScript(crossing.entering ? trigger.enterScript : trigger.leaveScript);
             }
         }
@@ -2883,13 +3202,10 @@ void stepLevel(Viewer& v, float frameMilliseconds)
         v.stepKnown = true;
     }
     v.scripts.runFrame(frameMilliseconds);
-    for (const LevelScripts::HeroRequest& r : v.scripts.takeHeroRequests()) {
-        if (r.kind == LevelScripts::HeroRequest::Buttons) {
-            v.ledButtons = r.buttons;
-            v.ledAnimation = -1;
-        } else
-            leadHero(v, r.kind == LevelScripts::HeroRequest::Lead);
-    }
+    // The level's lights switched (function 35): the camera again, with the
+    // room as it looks now (FUN_0044BD50 asks for the same camera)
+    if (!v.cameras.empty() && levelLit(v) != v.shownLightsOn)
+        showCamera(v);
     stepRadio(v, frameMilliseconds);
     stepLevelObjects(v, frameMilliseconds);
     stepMovers(v, frameMilliseconds);
@@ -2979,7 +3295,10 @@ void addAimingScreen(Viewer& v, std::vector<OverlayRect>& rects, int millisecond
         return;
     const Character& c = v.characters[v.character];
     const WeaponCharacteristics* weapon = heldWeapon(c);
-    if (!weapon || weapon->number < 0 || !controlHeld(v.gameKeys, kActionAim) || v.heroLed)
+    // Only while the hero aims (not the key alone: with a question, a
+    // picture of the scripts or a sequence on, it does not)
+    if (!weapon || weapon->number < 0 || !controlHeld(v.gameKeys, kActionAim) || v.heroLed || v.radio.running()
+        || !aimingState(v.mover.state) || v.scripts.question() || v.scripts.message() || v.scripts.document())
         return;
     // The bullets
     const std::string name = std::string("BALLES_") + (c.file[0] == 'A' ? "aline" : "carnby") + std::to_string(weapon->number);
@@ -3160,28 +3479,33 @@ void setLookWeights(CharacterMover& mover, float x, float y)
     mover.mixWeights[3] = (1 - x) * (1 - y);
 }
 
-// While aiming with a weapon that locks onto targets, the hero turns towards
-// the nearest actor ahead (FUN_00438920 looks for one), and its aim follows it
-// up and down: from 145 cm over its feet to the target's aim height (+0x262),
+// While aiming, the nearest actor ahead is the target (FUN_00438920 looks
+// for one); a new one sounds (the general sound 7 at full volume). With a
+// weapon that locks onto targets the hero's torso and arm turn to it, not its
+// body (only the axes +0x98, +0x9C, through FUN_00434b62): from 145 cm over
+// its feet to the target's aim height (+0x262),
 // each of its side and up axes gives (1 + its share of the way) / 2. Without
 // a target, where the free look points (FUN_00438920 puts the look's axes in
 // +0x98, +0x9C when not aiming): the hero's body and arm turn there with the
 // flashlight, which follows the hand; straight ahead it is 0.5, 0.5
-void lockOn(Viewer& v, const WeaponCharacteristics* weapon, float frameMilliseconds)
+void lockOn(Viewer& v, const WeaponCharacteristics* weapon)
 {
     const float lookX = 0.5f - 0.5f * v.lookYaw / kLookSideways;  // more is to the right
-    const float lookY = 0.5f + 0.5f * (v.lookPitch >= 0 ? v.lookPitch / kLookUp : v.lookPitch / kLookDown);
+    // In water (FUN_00438920): the up axis 0x6A4 of 4096 lower, not under 0
+    // (at rest 0x15C instead of 0x800), the arm and light kept over it
+    const bool wading = (v.mover.floorFlags & kFloorWater) && !(v.mover.floorFlags & kFloorNotWater);
+    const float waterDrop = wading ? float(0x6A4) / 4096.0f : 0.0f;
+    const float lookY = 0.5f + 0.5f * (v.lookPitch >= 0 ? v.lookPitch / kLookUp : v.lookPitch / kLookDown) - waterDrop;
     setLookWeights(v.mover, std::clamp(lookX, 0.0f, 1.0f), std::clamp(lookY, 0.0f, 1.0f));
-    if (!weapon || !weapon->autolock || !aimingState(v.mover.state) || !v.logicLoaded)
-        return;
-    const int target = aimedActor(v.logic.actors, v.mover, v.logic.hasCollision ? &v.logic.collision : nullptr);
-    if (target < 0)
+    const int target = weapon && aimingState(v.mover.state) && v.logicLoaded
+                           ? aimedActor(v.logic.actors, v.mover, v.logic.hasCollision ? &v.logic.collision : nullptr)
+                           : -1;
+    if (target >= 0 && target != v.lastAimed)
+        playLevelSound(v, v.logic.generalSounds[7], nullptr);
+    v.lastAimed = target;
+    if (target < 0 || !weapon->autolock)
         return;
     const LevelActor& a = v.logic.actors[size_t(target)];
-    const float wanted = std::atan2(-(a.body.x - v.mover.x), a.body.y - v.mover.y);
-    const float left = std::remainder(wanted - v.mover.heading, 2.0f * 3.14159265f);
-    const float part = std::min(1.0f, frameMilliseconds * 0.01f);
-    v.mover.heading += left * part;
     const float way[3] = { a.body.x - v.mover.x, a.body.y - v.mover.y, a.body.z + aimHeight(a.kind) - (v.mover.z + 145.0f) };
     const float length = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
     if (length < 1.0f)
@@ -3189,7 +3513,7 @@ void lockOn(Viewer& v, const WeaponCharacteristics* weapon, float frameMilliseco
     // At heading 0 the hero looks along +y: its side (x) axis is +x
     const float side = (way[0] * std::cos(v.mover.heading) + way[1] * std::sin(v.mover.heading)) / length;
     const float up = way[2] / length;
-    setLookWeights(v.mover, std::clamp((side + 1) / 2, 0.0f, 1.0f), std::clamp((up + 1) / 2, 0.0f, 1.0f));
+    setLookWeights(v.mover, std::clamp((side + 1) / 2, 0.0f, 1.0f), std::clamp((up + 1) / 2 - waterDrop, 0.0f, 1.0f));
 }
 
 // A shot hits an actor: the effects of its weapon's impact go off
@@ -3591,8 +3915,10 @@ void shoot(Viewer& v, const WeaponCharacteristics& weapon)
         return;
     LevelActor& a = v.logic.actors[size_t(target)];
     const NpcCharacteristics* npc = a.kind >= 0 && a.kind < kNpcKinds ? &v.npcs[size_t(a.kind)] : nullptr;
-    if (hurtActor(a, weapon.damage, npc, std::hypot(a.body.x - v.mover.x, a.body.y - v.mover.y), weapon.number))
+    if (hurtActor(a, weapon.damage, npc, std::hypot(a.body.x - v.mover.x, a.body.y - v.mover.y), weapon.number)) {
+        playLog(v, "shot hits actor " + std::to_string(target) + ": its life " + std::to_string(a.life));
         actorHit(v, size_t(target), weapon.impact);
+    }
 }
 
 // The variation of the actions (FUN_0043a286): 1 with the flashlight on and
@@ -3866,7 +4192,8 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
                 bool seen = true;
                 for (int k = 0; k < 4 && seen; k++) {
                     const float corner[3] = { p.place[0] + cx[k], p.place[1] + cy[k], p.place[2] };
-                    seen = project(corner, q.x[k], q.y[k], depth);
+                    seen = project(corner, q.x[k], q.y[k], q.cornerDepth[k]);
+                    depth = q.cornerDepth[k];
                 }
                 if (!seen)
                     continue;
@@ -3909,6 +4236,16 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
                 draw(e);
     if (v.rainOn)
         draw(v.rain);
+    for (const ParticleEmitter& e : v.heroSplashes)
+        if (e.system())
+            draw(e);
+    for (const Viewer::ActorEffects& effects : v.actorEffects)
+        for (int k = 0; k < 3; k++) {
+            draw(effects.splashes[k]);
+            draw(effects.thrashes[k]);
+        }
+    if (v.heroRing.system())
+        draw(v.heroRing);
     return out;
 }
 
@@ -4187,11 +4524,12 @@ void freeLook(Viewer& v, CharacterKeys& keys, float frameMilliseconds)
     v.mouseFrom[1] = mouseY;
 }
 
-// Whether the level is lit (its state's bit 0x10: the lights switched on)
+// Whether the level is lit (isLevelLit, 0x4320E7): its state's bits 0x20
+// (it can be lit) and 0x10 (the lights switched on)
 bool levelLit(const Viewer& v)
 {
     const int level = currentLevel(v);
-    return level >= 0 && level < 256 && (v.scripts.state().levels[level] & 0x10) != 0;
+    return level >= 0 && level < 256 && (v.scripts.state().levels[level] & 0x30) == 0x30;
 }
 
 // The lights of the level's set that shine all around, this frame: the
@@ -4320,8 +4658,8 @@ void posePickup(const Viewer& v, std::vector<PosedPiece>& out);
 
 // A frame of the hero on its line (FUN_004379da): with the buttons of its
 // forward mask held it plays its forward animation and goes on by as much as
-// the animation moves it, with the back mask its back one and goes back, else
-// its still one; it stands on the line where it has got (between its ends)
+// the animation moves it ahead, with the back mask its back one and goes back
+// by that, else its still one; it stands on the line where it has got (between its ends)
 // turned as the places at both ends say, in between
 void stepPath(Viewer& v, const SkeletonModel& model, float milliseconds)
 {
@@ -4335,7 +4673,8 @@ void stepPath(Viewer& v, const SkeletonModel& model, float milliseconds)
         body.x = body.y = body.z = 0;
         body.heading = 0;
         moveBody(body, model, asked, milliseconds, 0, nullptr);
-        const float moved = std::sqrt(body.x * body.x + body.y * body.y + body.z * body.z);
+        // Its move ahead (y of the model's move, +0xB4), with its sign
+        const float moved = body.y;
         body.x = v.mover.x;
         body.y = v.mover.y;
         body.z = v.mover.z;
@@ -4444,6 +4783,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         updateActors(v, frameMilliseconds);
         std::vector<PosedPiece> pieces;
         if (v.sceneShown) {
+            refreshViewerTextures(v);
             poseLevelObjects(v, pieces);
             poseLevelActors(v, pieces);
             poseMovers(v, pieces);
@@ -4482,17 +4822,23 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
             // once it plays itself (not the one before it waiting for a window
             // of its transition, nor the blend into it) and reaches its end;
             // a looping one plays on until another is asked for
-            const float was[4] = { v.mover.x, v.mover.y, v.mover.z, v.mover.heading };
-            const AnimationClock clock = moveBody(v.mover, character.model, asked, frameMilliseconds, 0, collision);
-            if (!v.ledMove) {
-                v.mover.x = was[0];
-                v.mover.y = was[1];
-                v.mover.z = was[2];
-            }
-            if (!v.ledTurn)
-                v.mover.heading = was[3];
+            // Its moves and turns always place the hero (placeHero, FUN_00434d31);
+            // the flags only say whether the walls stop it (moveWithCollisions
+            // or not) and the floor holds it (FUN_00434ea4, or not: it goes up
+            // and down as the animation moves it)
+            const AnimationClock clock = moveBody(v.mover, character.model, asked, frameMilliseconds, 0,
+                                                  v.ledWalls ? collision : nullptr, v.ledFloor);
             if (!v.mover.blending && v.mover.animation == asked && clock == AnimationClock::Ended)
                 v.ledAnimation = -1;
+        } else if (v.heroHeld) {
+            // Left as it is (its state 2): its animation plays on, but nothing
+            // places it (FUN_0043420e does not call placeHero)
+            const float was[4] = { v.mover.x, v.mover.y, v.mover.z, v.mover.heading };
+            moveBody(v.mover, character.model, v.mover.animation, frameMilliseconds, 0, nullptr);
+            v.mover.x = was[0];
+            v.mover.y = was[1];
+            v.mover.z = was[2];
+            v.mover.heading = was[3];
         } else if (v.onPath)
             stepPath(v, character.model, frameMilliseconds);
         else if (actions) {
@@ -4501,11 +4847,14 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
                 for (const LevelActor& a : v.logic.actors)
                     if (a.presence == ActorPresence::Here && a.life != 0)
                         v.mover.others.push_back({ a.body.x, a.body.y, a.body.z });
-            moveCharacter(v.mover, character.model, *actions, actionVariation(character, v.flashlightOn),
+            moveCharacter(v.mover, character.model, *actions,
+                          actionVariation(character, v.flashlightOn) + floorVariation(v.mover),
                           v.heroLed ? v.ledButtons : buttons, frameMilliseconds, collision);
+            if (v.mover.holdBites > 0 || v.mover.holdBroken)
+                heldEffects(v);
         }
         stepLedHero(v, frameMilliseconds);
-        lockOn(v, weapon, frameMilliseconds);
+        lockOn(v, weapon);
         if (weapon && v.mover.reloaded)
             reloadInventoryItem(v, weapon->item);
         if (weapon && v.mover.fired) {
@@ -4552,6 +4901,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     }
     updateActors(v, frameMilliseconds);
     restartAfterDeath(v);
+    refreshViewerTextures(v);
     // The pose: the one the brain gives (it blends animations), or the
     // animation looked at standing still
     std::vector<BoneMatrix> bones;
@@ -4575,6 +4925,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     }
     findMuzzle(v, character, bones);
     aimFlashlight(v, character, bones);
+    heroSplashes(v, character, bones, frameMilliseconds);
     // The hero's light: 20 cm over its bone 3 (FUN_0043a655 with the
     // hero's +0x24, 0x42BFA9: the place of bone 3), while the flashlight is on
     // (the state's +0x0A, 0x435751)
@@ -4596,6 +4947,56 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     poseHeroObject(v, pieces);
     posePickup(v, pieces);
     placePieces(pieces, v.scene, levelLit(v) ? 1 : 0, levelLights(v));
+}
+
+// The hero in the water (FUN_0043a655 with FUN_00419136, FUN_004191f3): up
+// to three of its bones whose height is near the water's (less than half the
+// widest side of the bone's piece of the shadow mesh; FUN_0041921f counts the
+// shadow mesh's bones) each show a splash there, ahead by its move x 230 /
+// the frame's milliseconds (66 at most), letting particles out every so
+// often by chance (up to 700 x their number ms, 150 running); with none, if
+// its hips (bone 1) are under the water, the ring on the water at them
+void heroSplashes(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones, int frameMilliseconds)
+{
+    const float here[3] = { v.mover.x, v.mover.y, v.mover.z };
+    float ahead[3] = {};
+    const int ms = std::min(frameMilliseconds, 66);
+    if (ms > 0)
+        for (int i = 0; i < 3; i++)
+            ahead[i] = (here[i] - v.lastHeroPlace[i]) * 230.0f / float(ms);
+    std::copy(here, here + 3, v.lastHeroPlace);
+    for (ParticleEmitter& e : v.heroSplashes)
+        e.step(frameMilliseconds);
+    v.heroRing.step(frameMilliseconds);
+    if (!v.heroSplashes[0].system() || !heroOwnModelShown(v))
+        return;
+    float at[3][3];
+    const int shown = bonesAtWater(c.model.shadow, bones, v.mover.heading, here, v.waterHeight, at, 3);
+    for (int k = 0; k < shown; k++) {
+        ParticleEmitter& e = v.heroSplashes[k];
+        e.place[0] = at[k][0] + ahead[0];
+        e.place[1] = at[k][1] + ahead[1];
+        e.place[2] = v.waterHeight;
+        e.keepEmitting();
+    }
+    const bool running = v.mover.state == CharacterState::Run;
+    const int often = running ? 150 : 700;
+    for (int k = 0; k < shown; k++)
+        v.heroSplashes[k].setInterval(std::rand() % (often * shown));
+    if (shown == 0 && bones.size() > 1 && v.heroRing.system()) {
+        float turn[9];
+        turnAboutZ(v.mover.heading, turn);
+        const float* p = bones[1].m[3];
+        float hips[3];
+        for (int k = 0; k < 3; k++)
+            hips[k] = turn[3 * k] * p[0] + turn[3 * k + 1] * p[1] + turn[3 * k + 2] * p[2] + here[k];
+        if (hips[2] < v.waterHeight) {
+            v.heroRing.place[0] = hips[0];
+            v.heroRing.place[1] = hips[1];
+            v.heroRing.place[2] = v.waterHeight;
+            v.heroRing.keepEmitting();
+        }
+    }
 }
 
 // Where the held weapon's muzzle is in the world (for its smoke): the middle
@@ -4785,7 +5186,7 @@ const ItemInfo& itemInfo(Viewer& v, int item)
 // What the scripts gave the hero with the game telling it (function 23):
 // "You take..." until the use key closes it
 void showItemModel(Viewer& v, Viewer::ShownItem& shown, int item);
-void showViewerTextures(const Viewer& v);
+void showViewerTextures(Viewer& v);
 
 void showPickups(Viewer& v)
 {
@@ -6787,8 +7188,8 @@ int main(int argc, char* argv[])
     Viewer viewer;
     RendererChoice renderer = RendererChoice::Auto;
     int startLevel = -1, startCamera = -1;
-    float startAt[2] = {};
-    bool startAtGiven = false;
+    float startAt[3] = {};
+    int startAtGiven = 0;  // how many of x, y, z
     bool originalKeys = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc)
@@ -6805,10 +7206,12 @@ int main(int argc, char* argv[])
         else if (std::strcmp(argv[i], "--camera") == 0 && i + 1 < argc)
             startCamera = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--at") == 0 && i + 1 < argc)
-            startAtGiven = std::sscanf(argv[++i], "%f,%f", &startAt[0], &startAt[1]) == 2;
+            startAtGiven = std::sscanf(argv[++i], "%f,%f,%f", &startAt[0], &startAt[1], &startAt[2]);
 #endif
     }
 
+    playLogStart();
+    playLogLine(std::string("version ") + NEWNIGHTMARE_VERSION);
     if (!openWindow(kTitle, 1280, 960)) {
         std::fprintf(stderr, "SDL: %s\n", lastWindowError().c_str());
         return 1;
@@ -6895,10 +7298,12 @@ int main(int argc, char* argv[])
     showCamera(viewer);
     loadLogic(viewer);
     placeCharacterAtStart(viewer, camera != viewer.cameras.end());  // a camera asked for stays
-    if (startAtGiven && viewer.placed) {
+    if (startAtGiven >= 2 && viewer.placed) {
         // To test: the hero at a place of the world (x, y), on its floor
         viewer.mover.x = startAt[0];
         viewer.mover.y = startAt[1];
+        if (startAtGiven == 3)
+            viewer.mover.z = startAt[2];  // on the floor under that height
         if (viewer.logic.hasCollision)
             standOnFloor(viewer.mover, viewer.logic.collision);
     }
@@ -6922,9 +7327,13 @@ int main(int argc, char* argv[])
     std::vector<KeyPress> keys;
     std::vector<int> codes;  // keys of the game pressed (DirectInput codes)
     uint64_t lastFrame = milliseconds();
+    SlowFrames slowFrames;
     ViewerWorld world(viewer);
     viewer.scripts.setWorld(&world);
+    int framesDrawn = 0;  // the window shows once the first is drawn
     while (pollWindowEvents(keys, codes)) {
+        if (framesDrawn < 2 && ++framesDrawn == 2)
+            showWindow();
         padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing, codes, keys);
         // F11 or Alt+Enter, anywhere: fullscreen or a window (kept)
         for (auto k = keys.begin(); k != keys.end();)
@@ -7262,6 +7671,7 @@ int main(int argc, char* argv[])
         // The character: the arrows lead it again after looking at an animation
         const uint64_t now = milliseconds();
         const float frameMilliseconds = float(std::min<uint64_t>(now - lastFrame, 100));  // not a jump after a pause
+        logSlowFrames(viewer, slowFrames, now, now - lastFrame);
         lastFrame = now;
         const GameControls& game = viewer.gameKeys;
         CharacterKeys keysHeld;
@@ -7302,6 +7712,7 @@ int main(int argc, char* argv[])
             showTitle(viewer);
         }
         updateCharacter(viewer, buttons, frameMilliseconds);
+        logChanges(viewer);
         stepScreenEffects(viewer, frameMilliseconds);
         endGameAsked(viewer);
         // Lost (function 17 with 1): the picture \DOC\GAMEOVER, then the title
