@@ -138,8 +138,11 @@ public:
     void setShownCamera(int camera) { shownCamera_ = camera; }
 
     // Starts the script at a place of the level's block on a free machine
-    // (FUN_004629a6); nothing if there is none free or no script there
-    void startScript(uint32_t script, const std::vector<int32_t>& parameters = {});
+    // (FUN_004629a6); nothing if there is none free or no script there.
+    // False if it could not start
+    bool startScript(uint32_t script, const std::vector<int32_t>& parameters = {});
+    // How many machines run a script now
+    int busyMachines() const;
 
     // Starts the level's script with that number (FUN_0044a1b7). False if it
     // has none

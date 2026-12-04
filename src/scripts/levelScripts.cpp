@@ -1560,15 +1560,24 @@ void LevelScripts::setLevel(LevelLogic* level, int number)
     asking_ = showingMessage_ = showingDocument_ = documentClosed_ = showingMovie_ = movieClosed_ = false;
 }
 
-void LevelScripts::startScript(uint32_t script, const std::vector<int32_t>& parameters)
+bool LevelScripts::startScript(uint32_t script, const std::vector<int32_t>& parameters)
 {
     if (!level_ || script == 0)
-        return;
+        return false;
     for (auto& machine : machines_)
         if (!machine->busy()) {
             machine->start(level_->block.data(), level_->block.size(), script, parameters);
-            return;
+            return true;
         }
+    return false;
+}
+
+int LevelScripts::busyMachines() const
+{
+    int busy = 0;
+    for (const auto& machine : machines_)
+        busy += machine->busy() ? 1 : 0;
+    return busy;
 }
 
 bool LevelScripts::startEvent(int number, const std::vector<int32_t>& parameters)

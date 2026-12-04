@@ -278,6 +278,17 @@ void stopAllVoices()
     SDL_UnlockAudioStream(s_stream);
 }
 
+void stopLoopingVoices()
+{
+    if (!s_stream)
+        return;
+    SDL_LockAudioStream(s_stream);
+    for (Voice& v : s_voices)
+        if (v.loop)
+            v.sound = -1;
+    SDL_UnlockAudioStream(s_stream);
+}
+
 bool startStreamAudio()
 {
     stopStreamAudio();

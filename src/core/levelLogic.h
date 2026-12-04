@@ -314,6 +314,10 @@ struct LevelLogic {
     // 0x04 it rains from the start (function 105 changes it), 0x08 splashes
     // under the feet (the system at +0x3F3); FUN_0044a39d, FUN_0044b088
     uint32_t flags = 0;
+    // The hero's model in the bank of the same file (+0x38C, i16; loadLevelData
+    // 0x44BEBD gives it to initHero 0x433BF5): Aline wears other clothes in
+    // some levels (where she starts, level 132's Aline01); -1 none
+    int heroModel = -1;
     // The models' ambient colour (FUN_0044a39d -> FUN_00418696): +0x24 while
     // the level is lit (its state's bit 0x10), +0x28 in the dark (0..255)
     uint8_t ambientLit[3] = {}, ambientDark[3] = {};

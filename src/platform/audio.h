@@ -46,6 +46,9 @@ bool voicePlaying(int voice);
 void setVoiceVolume(int voice, float volume, float pan);
 void stopVoice(int voice);
 void stopAllVoices();
+// Stops the voices that go round until stopped; the others play to their end
+// (a video of the menus: FUN_0049bbdd ends only the looping samples)
+void stopLoopingVoices();
 // Holds every voice where it is (silent, the video's sound goes on), or lets
 // them go on from there (the game during its videos: FUN_0049972e)
 void pauseVoices(bool paused);

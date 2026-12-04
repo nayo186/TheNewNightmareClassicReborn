@@ -38,6 +38,8 @@ struct TexturePair {
 
     void set(int w, int h, const uint32_t* dark, const uint32_t* lit)
     {
+        if (!dark || !lit || w <= 0 || h <= 0)
+            return;  // nothing to show: the last picture stays
         const size_t count = size_t(w) * h;
         colours[Dark].assign(dark, dark + count);
         colours[Lit].assign(lit, lit + count);
@@ -968,10 +970,21 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::submit(kModelView, s_beamProgram);
     }
 
+    // The models: the solid parts now, the see-through ones (blended or
+    // glowing: no depth written) after the foreground. The game draws the
+    // whole mesh of the scene before its models (FUN_00489990, then
+    // FUN_0042189a), so what is drawn without depth still goes over the
+    // objects of the foreground it is in front of; here the foreground is
+    // drawn after the solid models, and would cover those
     bgfx::TransientVertexBuffer modelPoints;
-    if (s_focal > 0.0f && copyPoints(s_modelPoints, s_modelLayout, modelPoints)) {
+    const bool modelsReady = s_focal > 0.0f && copyPoints(s_modelPoints, s_modelLayout, modelPoints);
+    auto drawModelParts = [&](bool seeThrough) {
+        if (!modelsReady)
+            return;
         for (const ModelPart& part : s_modelParts) {
             if (part.mirrored && !s_mirrorOn)
+                continue;
+            if ((part.glow || part.blend >= 0) != seeThrough)
                 continue;
             if (!setTriangles(modelPoints, part.triangles))
                 continue;
@@ -1029,7 +1042,8 @@ void drawFrame(int windowWidth, int windowHeight)
                                  | BGFX_STENCIL_OP_PASS_Z_REPLACE);
             bgfx::submit(kModelView, s_modelProgram);
         }
-    }
+    };
+    drawModelParts(false);
 
     bgfx::TransientVertexBuffer foregroundPoints;
     if (s_focal > 0.0f && s_picture.ready() && bgfx::isValid(s_maskTexture)
@@ -1051,6 +1065,7 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
         bgfx::submit(kModelView, s_foregroundProgram);
     }
+    drawModelParts(true);
 
     // Where a shadow volume was left counted: darkened to 0.65 (FUN_00497509:
     // grey 0.65 times what is there)

@@ -44,8 +44,10 @@ struct BookReader {
     std::vector<Placed> placed;
 };
 
-// Reads a book (book\<name>): its text cut into pages. False if missing
-bool loadBook(const std::string& dataFolder, const std::string& name, BookReader& out);
+// Reads a book by its path in the game's folder ("book/LECT044": the
+// inventory makes it with \BOOK\%s, FUN_00447cb1; the scripts give it whole,
+// function 111 -> FUN_004312be): its text cut into pages. False if missing
+bool loadBook(const std::string& dataFolder, const std::string& path, BookReader& out);
 
 // Reads the hero's notebook (0 Carnby: ntbk2, 1 Aline: ntbk1) with the notes
 // taken (their numbers, in order): a page each (FUN_00455afb). False if

@@ -267,6 +267,7 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
         }
 
     out.flags = readU32(block + 0x10);
+    out.heroModel = size > 0x38E ? readI16(block + 0x38C) : -1;
     for (int i = 0; i < 3; i++) {
         out.ambientLit[i] = block[0x24 + i];
         out.ambientDark[i] = block[0x28 + i];

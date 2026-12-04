@@ -211,6 +211,7 @@ Cada luz es un objeto con: tipo (+0x00), encendida (+0x08), posición (+0x0C), c
 | `0x437D10`, `0x436037` | Héroe llevado por el juego (estado 3, botones guardados en `+0x394`) / devuelto al jugador. Funciones 124 y 77 de los scripts. |
 | `0x437EBC` | Botones del héroe llevado (función 1). |
 | `0x437F7D`, `0x438014`, `0x438147` | Ir a un punto marcado, girarse hacia él (en un tiempo). |
+| `0x438759` | Paso del héroe llevado por una escena: si va a un punto marcado (`+0x398`; salida en `+0x39C`, punto en `+0x3A8`), acaba (`+0x399`) cuando (punto − héroe) · (punto − salida) ≤ 0, con vectores **3D** (la altura cuenta). |
 | `0x43838F`, `0x438759` | Animación pedida por identificador hasta su final (`setModelAnimation`). |
 | `0x435751` | Linterna encendida o apagada (solo con `HAND +0x14`). |
 | `0x480E32` | Tocar la voz N: `Xa.txt` → `XA%02d.XA` y hueco. |

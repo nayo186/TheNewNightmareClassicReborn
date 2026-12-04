@@ -227,10 +227,10 @@ void addText(std::vector<OverlayRect>& out, const BookReader& b, const std::stri
 
 } // namespace
 
-bool loadBook(const std::string& dataFolder, const std::string& name, BookReader& out)
+bool loadBook(const std::string& dataFolder, const std::string& path, BookReader& out)
 {
     out = BookReader();
-    if (!loadMenuFile(dataFolder, "book/" + name, out.file) || out.file.texts.empty())
+    if (!loadMenuFile(dataFolder, path, out.file) || out.file.texts.empty())
         return false;
     makeAtlas(out);
     layOut(out, out.file.texts[0], false);
@@ -260,8 +260,13 @@ std::vector<OverlayRect> bookRects(const BookReader& b)
     if (!b.loaded || size_t(b.page) >= b.pages.size())
         return out;
     const BookReader::Page& page = b.pages[size_t(b.page)];
-    if (!page.picture.empty())
+    // A page with its own picture (the cover, a photo with its caption) has
+    // its paper in it: only its text goes over it, in its window
+    if (!page.picture.empty()) {
+        for (const BookReader::Line& line : page.lines)
+            addText(out, b, line.text, line.x, line.y, 0xFF000000u);
         return out;
+    }
     // The paper: BMP_LEFT (512 wide) and BMP_RIGHT next to it
     addPicture(out, b, "BMP_LEFT", 0, 0);
     addPicture(out, b, "BMP_RIGHT", 512, 0);

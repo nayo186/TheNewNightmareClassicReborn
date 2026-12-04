@@ -570,3 +570,47 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Por qué:** el `.gitignore` de SDL tiene la regla `*Targets.cmake`, pensada para sus propias compilaciones, y escondía ese archivo, que sí es parte del código. Las rutas las pone el compilador con la carpeta completa de cada archivo.
 - **Cómo se resolvió:** el archivo se añadió a Git a la fuerza (`git add -f`); con MSVC, `/d1trimfile:<carpeta del proyecto>` quita esa parte de las rutas, que quedan como `\ThirdParty\SDL\...`.
 - **Cómo se comprobó:** clon nuevo del repositorio público, `getFFmpeg.py` y `makeRelease.py`: compila y arma el paquete; en sus ejecutables ya no sale la carpeta donde se compiló.
+
+## La voz "Alone in the Dark" de elegir personaje se cortaba (2026-12-03)
+
+- **Qué pasaba:** al aceptar el personaje suena una voz que dice "Alone in the Dark" (`5204_a`, 5,7 s), y se cortaba a la mitad.
+- **Por qué:** el vídeo del personaje empieza 128 fotogramas (2,1 s) después y, al empezar un vídeo de los menús, nosotros apagábamos todos los sonidos. El exe solo apaga la música y los sonidos que se repiten en bucle (`FUN_0049dc40` → `FUN_0049bbdd`); los demás siguen sonando encima del vídeo.
+- **Cómo se resolvió:** `stopLoopingVoices` apaga solo los sonidos en bucle al empezar los vídeos de los menús.
+
+## Aline empezaba con la ropa de otra parte del juego (2026-12-03)
+
+- **Qué pasaba:** al empezar con Aline salía con la ropa que lleva en otros niveles.
+- **Por qué:** el modelo del héroe se cargaba una vez, del archivo `Aline01` del nivel 1 (el modelo más grande). En el exe, cada archivo de nivel trae su propio modelo del héroe: `loadLevelData` (`0x44BEBD`) le pasa a `initHero` el número de modelo de `+0x38C` de la cabecera del `DRAM`. Aline tiene dos ropas: una en 86 archivos y otra en 13 (entre ellos `Aline01` del nivel 132, donde empieza). Carnby lleva el mismo modelo en todos.
+- **Cómo se resolvió:** al cargar un nivel, si el archivo es el del héroe, su modelo pasa a ser el de `+0x38C` de ese archivo (si tiene el mismo esqueleto).
+
+## Aline salía cortada en la radio del tejado (radio 98) (2026-12-03)
+
+- **Qué pasaba:** en la escena de radio del principio de Aline (nivel 132), con la cámara 6 (la ventana de cerca) solo se le veía el brazo, en el borde derecho; en el original sale entera.
+- **Por qué:** la orden 8 de las escenas (ir a un punto marcado) acaba cuando el camino que queda apunta en contra del recorrido desde la salida (`FUN_00438759`: producto escalar ≤ 0). El exe lo calcula en **3D**, con la altura; nosotros en el plano. El punto 1 está 87 cm por encima del suelo, así que en el exe Aline sigue unos 35 cm más allá del punto (y ≈ -955; en el vídeo del original, y ≈ -950) y nosotros la parábamos en y = -989: con una cámara tan cerca, esos 40 cm la sacaban de la imagen. Afecta a todas las escenas (radio y `cs\`) de los dos personajes que usan esa orden.
+- **Cómo se resolvió:** la prueba de llegada usa las tres coordenadas, como el exe.
+- **Cómo se encontró:** el registro de juego apunta ahora dónde se dibuja al héroe en la imagen de 640 × 480 tras cada cambio de cámara; con esa posición en dos cámaras del vídeo original se calculó dónde estaba Aline en el original.
+
+## La revista del nivel 21 no se podía coger (2026-12-03)
+
+- **Qué pasaba:** en el cuarto de la anciana (nivel 21, con Aline), al usar la mesa sonaba algo pero no se cogía la revista ni se leía; en el original se coge y se lee.
+- **Por qué (dos fallos):** el script de la zona 4 da el objeto 143 y abre el libro con la función 111 pasando la ruta entera (`\book\LECT044`); nuestro lector de libros le añadía otra vez `book/` y buscaba `book/book/LECT044`: no lo encontraba y sonaba "no se puede". Afectaba a todos los libros que abren los scripts. Y al abrirse a mitad de un fotograma del juego, los modelos de la escena quedaban pintados encima de las páginas.
+- **Después, al probarla, dos fallos más:** al cerrarla se cerraba el juego entero, porque el motor ponía de fondo una imagen vacía (nula) antes de volver a la cámara; ahora vuelve directamente a la cámara y el dibujo ignora las imágenes nulas. Y la página con la foto no mostraba el pie de foto: las páginas con imagen propia solo dibujaban la imagen; ahora llevan encima el texto de su recuadro (`<window>`), como el exe.
+- **Cómo se resolvió:** como el exe, el lector recibe la ruta completa (`FUN_004312be`); el inventario la arma con `\BOOK\%s` (`FUN_00447cb1`) y los scripts la dan entera. Mientras se lee, cada fotograma quita la escena (`hideScene`). El registro dice ahora por qué no se abre un libro y si un script no pudo empezar por estar ocupados los 16.
+
+## La linterna con el stick derecho no se paraba (2026-12-03)
+
+- **Qué pasaba:** con el stick derecho un poco inclinado, la linterna seguía girando hasta el tope.
+- **Por qué:** el stick se usaba como una velocidad, igual que las teclas.
+- **Cómo se resolvió (propio, solo con mando):** la inclinación del stick es la posición de la linterna: un poco, un poco; al tope, el límite. Llega a ella a la misma velocidad que con las teclas.
+
+## El monstruo del nivel 21 salía cortado en trozos (2026-12-03)
+
+- **Qué pasaba:** en el cuarto de la anciana (nivel 21, Aline), la criatura del script (objeto 4, modelo 4, la que muere con la linterna) se veía en la cámara 1 como trozos naranjas cortados por las columnas y los muebles del primer plano, con los bordes dentados de la máscara. En el original se ve entera, algo transparente, por encima de esos muebles.
+- **Por qué:** se dibuja con mezcla (transparente), y un modelo así no escribe su profundidad (`0x426070`/`0x4896E0`, marca 8 de `+0x15C`). El exe dibuja antes toda la malla de la escena, también los objetos del primer plano, y después los modelos (`0x489990`, `0x42189A`), así que lo transparente queda encima de lo que tiene detrás. Nuestro motor dibujaba el primer plano después de los modelos: sin la profundidad del monstruo, el primer plano lo pintaba encima. Pasaba con todo lo transparente o brillante de los modelos.
+- **Cómo se resolvió:** los trozos sólidos de los modelos se dibujan antes del primer plano y los transparentes y brillantes después, probados contra su profundidad. Su sitio y su tamaño (pegado a la lente en la cámara 1) ya eran los del juego: se comprobó dibujándolo con `tools/aitd4data.py` y con el recorte a 10 cm del exe. El registro apunta ahora los objetos con modelo (cuándo se muestran, su animación y su sitio) y la animación de los actores.
+
+## El monstruo del nivel 21 era siempre transparente y brillante (2026-12-03)
+
+- **Qué pasaba:** la criatura se veía siempre naranja brillante y transparente; en el original solo destella (transparente y azulada, 0,67 s) cuando la alumbra la linterna, y si no tiene su color normal.
+- **Por qué:** su material lleva la marca `0x04`. El motor la trataba como un brillo (la textura tal cual, a plena luz, sumada), una regla propia que se puso para el fogonazo de las armas. El exe (`0x4896E0`) suma ese material sin escribir profundidad (la `0x02`, a medias), pero **iluminado como el resto del modelo**; solo los modelos con la marca `0x20` de `+0x15C` salen a plena luz (`0x426070`: el color de sus puntos a 255). El destello al alumbrarla es la pieza 1 del objeto (función 133 del script), que pone su animación de propiedades 0 (mezclada, color plano, 666 ms); eso ya funcionaba.
+- **Cómo se resolvió:** los materiales `0x02`/`0x04` se dibujan mezclados (manera 0 y 1 del juego) con la luz del modelo; el brillo a plena luz queda solo para los efectos de las armas (fogonazo, rayos y proyectiles: `PosedPiece::fullBright`, la marca `0x20`). El registro apunta ahora cuándo se enciende una pieza de un objeto y cómo cambia su aspecto.

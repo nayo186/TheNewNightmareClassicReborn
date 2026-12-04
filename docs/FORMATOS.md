@@ -100,7 +100,7 @@ Tiene sitios fijos; el juego los lee al preparar el nivel (los punteros, como de
 | 0x018 | otro script (`FUN_0044bb59`, ¿al salir del nivel?) |
 | 0x01C | el script del **botón de acción fuera de toda zona con acción** (`FUN_00449cb7`) |
 | 0x374 | **un puntero** a los textos del nivel (`FUN_004668f0`): allí u32 0, número de textos (u32) y lista de punteros a textos con cero al final. Están **en inglés** aunque el juego sea el español (la traducción estará en otro sitio). Nivel 1: "This door seems sealed up.", "Yes@No", "Do you want to climb down the ladder?"... La función 108 de los scripts los usa por número |
-| 0x38C, 0x38E | dos números que recibe el personaje al empezar (`initHero`) |
+| 0x38C, 0x38E | dos números que recibe el personaje al empezar (`initHero`): `0x38C` es **el modelo del héroe** en el banco del mismo archivo (Aline lleva otra ropa en 13 archivos, como `Aline01` del nivel 132) |
 | 0x3A2 | número de entradas de la lista de `0x3D0` (0x20 bytes cada una) |
 | 0x390, 0x392 | número de disparadores de paso (lista de `0x3AC`) y de zonas (lista de `0x3B0`); son los mismos que los del mapa de disparadores |
 | 0x3AC | **disparadores de paso** (0x10 bytes cada uno): en +4 la cámara en la que tiene que estar el jugador (i16, −1 cualquiera), en +8 el script al cruzar entrando y en +0xC al cruzar saliendo (`FUN_00466ee8`). En el nivel 1 son los 24 cambios de cámara |
