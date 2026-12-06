@@ -40,6 +40,10 @@ void gamepadEvent(const SDL_Event& event);
 // Whether a pad is connected
 bool padConnected();
 
+// Leaves the pads out (a test that plays its own keys: the player's pad
+// does not get in the way); nothing is held nor pressed meanwhile
+void ignorePads(bool ignored);
+
 // Whether a button is held now
 bool padHeld(PadButton button);
 

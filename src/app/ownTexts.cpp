@@ -18,6 +18,26 @@ const char* const kTexts[int(OwnText::Count)][3] = {
     { "Frame Rate", "Fotogramas", "Images" },
     { "Unlimited", "Sin l\xED" "mite", "Illimit\xE9" },
     { "Vertical Sync", "Sincron\xED" "a vertical", "Synchro verticale" },
+    { "Shadows", "Sombras", "Ombres" },
+    { "Soft", "Suaves", "Douces" },
+    { "Original", "Originales", "Originales" },
+    { "Tools", "Herramientas", "Outils" },
+    { "Export backgrounds and masks", "Exportar fondos y m\xE1" "scaras", "Exporter d\xE9" "cors et masques" },
+    { "Close", "Cerrar", "Fermer" },
+    { "Exporting", "Exportando", "Exportation" },
+    { "Done", "Hecho", "Termin\xE9" },
+    { "Exported to", "Exportados a", "Export\xE9" "s dans" },
+    { "Own pictures in", "Im\xE1" "genes propias en", "Images personnelles dans" },
+    { "Backgrounds", "Fondos", "D\xE9" "cors" },
+    { "Saves every background of the game and its mask as PNG pictures. Pictures with the same name in "
+      "Backgrounds and Masks are shown instead of the game's, at any size.",
+      "Guarda todos los fondos del juego y sus m\xE1" "scaras como im\xE1" "genes PNG. Las im\xE1" "genes con el mismo "
+      "nombre en Backgrounds y Masks se ven en lugar de las del juego, a cualquier tama\xF1" "o.",
+      "Enregistre tous les d\xE9" "cors du jeu et leurs masques en images PNG. Les images de m\xEA" "me nom dans "
+      "Backgrounds et Masks remplacent celles du jeu, \xE0" " n'importe quelle taille." },
+    { "Up/Down: choose     Enter or Use: accept     F1 or Esc: close",
+      "Arriba/Abajo: elegir     Intro o Usar: aceptar     F1 o Esc: cerrar",
+      "Haut/Bas : choisir     Entr\xE9" "e ou Utiliser : valider     F1 ou \xC9" "chap : fermer" },
 };
 
 } // namespace

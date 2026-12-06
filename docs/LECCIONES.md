@@ -456,3 +456,63 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - **Lo transparente, después de lo que tapa.** Si el motor original dibuja el escenario entero antes de los modelos y uno nuevo pone el primer plano al final, todo lo que se dibuja sin escribir profundidad (transparente, brillos) queda tapado por un primer plano que debería estar detrás. Separar los modelos en dos pasadas: lo sólido antes del primer plano y lo transparente después.
 - **Pedir el vídeo del original pronto.** Las cuentas decían que el monstruo estaba bien colocado; el vídeo enseñó en un vistazo lo que faltaba (que es transparente y queda por encima de los muebles).
 - **Una regla puesta a ojo para un caso acaba aplicándose a otros.** Un material "transparente" se trató como brillo a plena luz porque así se veía bien el fogonazo de un arma; años de modelos después, un monstruo con la misma marca salía siempre brillante. Atar la excepción a lo que la decide en el exe (aquí una marca del modelo, no del material) en vez de a la marca más a mano.
+
+## Probar sin quitarle el ordenador al usuario (2026-12-04)
+
+- **Que el programa se pulse sus propias teclas.** Mandar pulsaciones al sistema (keybd_event, SendInput) obliga a tener la ventana delante y choca con lo que hace la persona. Mejor un modo de prueba del propio motor: una lista de pasos (esperar, pulsar, mantener, soltar, capturar, salir) que el bucle principal ejecuta como si fueran teclas reales, sin escuchar el teclado, el ratón ni el mando, con la ventana sin foco (`SDL_WINDOW_NOT_FOCUSABLE`, sin `SDL_RaiseWindow`) y sin sonido. Las capturas, del propio renderizador (`bgfx::requestScreenShot` y la llamada `screenShot` del `CallbackI`), no de la pantalla.
+- **El reloj de la prueba empieza cuando el juego está listo**, no al arrancar: la carga del nivel tarda distinto cada vez y las esperas fijas desde el arranque caen en otro momento.
+- **Antes de culpar a la entrada, mirar al personaje.** Una acción que "no responde" puede pedir mirar hacia un lado: capturar justo antes de pulsar y comprobar hacia dónde mira.
+
+## Los modos de mezcla del 2D no son los del 3D (2026-12-04)
+
+- El mismo motor tenía una tabla de mezclas para los brillos 3D y otra lógica distinta para los triángulos 2D (los menús, el mapa). Deducir los modos del 2D de la tabla del 3D daba resultados absurdos (una cuadrícula que se dibuja veinte veces encima de sí misma quedaría blanca si fuera "sumar"). La respuesta estaba en el método que dibuja el triángulo (su `switch` del modo): buscar siempre la función que hace la llamada a OpenGL en vez de suponer.
+- **El orden de los bytes del color se mira en la llamada final** (`glColor4ub(bajo, medio, alto)`): en el 2D el byte bajo es el rojo. Una función de gris (pesos 0,299/0,587/0,114) también lo delata.
+
+## Lo que dura más que un nivel hay que pararlo en todas las salidas (2026-12-04)
+
+- Una escena (conversación, música, efecto) que se termina "al cambiar de nivel" suele terminarse solo en el camino normal de cambio de nivel. Cargar una partida, empezar otra y volver al título son otras puertas de salida y hay que repasarlas todas: mejor una sola función que "acaba lo que había en marcha" y que llamen todas.
+- **Pausar el juego no pausa el sonido ya lanzado.** Si el mezclador solo sabe parar o callar todo, la pausa necesita congelar las voces que sonaban (y dejar sonar las nuevas, las del menú) en vez de un interruptor general.
+
+## Fondos más grandes: lo que se medía en píxeles del original (2026-12-04)
+
+- Al dejar que el jugador ponga fondos de mayor tamaño, todo lo que se calculaba con el tamaño de la textura del fondo cambia sin avisar. Aquí la proyección de la cámara 3D dividía la focal (en píxeles del 640 × 480 del juego) entre el ancho de la textura: con un fondo 4 veces más grande, los modelos habrían salido 4 veces más pequeños. Buscar cada uso del tamaño de la textura y separar el tamaño **lógico** (el del juego) del **real** (el de la imagen).
+- Lo que se dibuja con coordenadas normalizadas (0..1) sirve a cualquier tamaño sin tocarlo: el primer plano toma el color del fondo por su posición en pantalla y la máscara por las UV de la hoja, así que solo hubo que subir texturas más grandes.
+- Para comprobar que una imagen propia se usa, una copia teñida (aquí rojiza) y agrandada se distingue a simple vista en una captura, y el registro de juego dice qué archivos y a qué tamaño se cargaron.
+
+## Un menú propio con otro aspecto encima del juego, sin otro motor de dibujo (2026-12-04)
+
+- Para que un menú del motor (no del juego) tenga el aspecto del launcher (otra letra, paneles redondeados), basta Dear ImGui como **generador de triángulos**: se dibuja a mano con su `ImDrawList` (como el launcher) y sus vértices (posición en píxeles, UV de su atlas de letras, color) se pasan al shader de la capa de textos que ya existía, pasando los píxeles a −1..1 y con un recorte por cada orden. No hace falta el backend de bgfx de ImGui ni sus shaders.
+- Se dibuja en una vista propia, la última, al tamaño de la ventana: así el texto sale nítido aunque el juego se dibuje a otra resolución y se escale.
+- La letra se rehace cuando cambia el alto de la ventana (tamaños en "píxeles de una ventana de 720 de alto" × escala), para que no salga borrosa al estirarla.
+
+## Imágenes grandes al cambiar de escena: medir y leerlas a la vez (2026-12-05)
+
+- Antes de arreglar un tirón, medirlo por partes con un reloj (`std::chrono::steady_clock`) escrito en el registro de juego: aquí la sospecha era subir las texturas y resultó ser descomprimir los archivos (la subida, 2-3 ms).
+- Los archivos independientes de una misma escena (fondo oscuro, fondo de linterna, máscara) se pueden descomprimir a la vez en hilos (`std::async`): el tiempo pasa a ser el del más lento y no la suma. stb_image se puede usar desde varios hilos a la vez.
+- Una máscara de un solo canal se pide con 1 canal a stb (`req_comp = 1`): pedirla en RGBA para quedarse con uno multiplica por 4 la memoria y el trabajo.
+- Leer un archivo con `istreambuf_iterator` va byte a byte; con imágenes de varios MB, mejor el tamaño (`tellg`) y un solo `read`. En Debug la diferencia es enorme.
+- Medir también en la versión optimizada: en Debug todo puede tardar 4 o 5 veces más y engañar sobre lo que notará el jugador.
+
+## Una espera del original que para todo el juego (2026-12-05)
+
+- Si una función del exe tiene su propio bucle de dibujo (aquí el fundido de la función 16, `0x419571`), el juego entero está parado mientras dura: ni botones, ni personaje, ni otros scripts. Imitarla con un script que espera mientras el resto sigue abre huecos (aquí, volver a arrancar el script de una puerta con cada pulsación).
+- Copiarla como un estado del bucle principal que solo dibuja y tira la entrada, igual que con las imágenes a pantalla completa de los scripts.
+- Mirar también el fotograma de después: en el original el script sigue en la misma llamada, y en el nuestro los botones se leen antes que los scripts; hay que descartar la entrada hasta que los scripts hayan dado su paso.
+- Para encontrar quién hace algo, el registro de juego del jugador lo dice al instante (aquí, cuatro `zone 12 action` en medio segundo).
+
+## Mensajes que hacen esperar al script (2026-12-05)
+
+- En el exe, una función de script que dibuja algo con su propio bucle (la caja de textos, el subtítulo, el fundido) hace esperar al script hasta que acaba. Al reimplementarla hay que devolver "esperar" hasta que se cierre; si no, lo que viene después en el script (otra pantalla, un cambio de nivel) se adelanta y se monta encima.
+- Pista para encontrarlo: buscar `do { … } while` con las llamadas de dibujar un fotograma dentro de la función del exe.
+- Para entender una pantalla de puzle, desensamblar sus propios scripts (el bloque de la pantalla y su lista de scripts en +0x4C) con el mismo desensamblador de los niveles: aquí mostró que usar cierra el candado con un temporizador de 2,5 s, no al momento, y que nuestro motor ya lo hacía bien.
+
+## Sombras suaves sin cambiar las del original (2026-12-05)
+
+- Las sombras del juego (volúmenes contados en el stencil y triángulos en el suelo) tienen cantos duros: a 640 × 480 no se notaba, a resoluciones altas se ven los polígonos de su modelo de sombra. Para suavizarlas sin cambiar su forma ni su oscuridad: dibujarlas en una imagen aparte (rojo: dentro de un volumen; verde: la oscuridad del suelo, con mezcla "máximo" para que cada píxel cuente una vez), desenfocarla en dos pasadas (a lo ancho y a lo alto, 5 lecturas con filtro lineal = 9 muestras de una campana) y oscurecer la escena multiplicando por "1 − sombra".
+- La imagen aparte va a la mitad de tamaño: cuesta poco y el desenfoque la disimula.
+- Un desenfoque normal aclara la sombra: reparte su oscuridad hacia fuera y las sombras finas (piernas, brazos) quedan grises. En un juego de terror las sombras tienen que verse: después del desenfoque, `smoothstep(0, 0,5, valor)` deja negra del todo cualquier parte que esté a más de la mitad dentro de la sombra, y solo el borde queda en degradado.
+- Por eso la imagen guarda solo "hay sombra" (1) y la oscuridad va aparte en un uniform: si se guarda la oscuridad (0,55) en la imagen, la curva la llevaría a negro.
+- Los modelos no deben recibir la sombra (en el juego, el stencil a 0x80 donde se dibujan): con la sombra suave, los modelos dejan un 1 en el stencil y el oscurecimiento solo se aplica donde queda 0.
+- Las del suelo no se suman dentro de un volumen (el juego solo las pinta donde el stencil está a 0): en el shader, `rojo × 0,35 + (1 − rojo) × verde`.
+- Una vista de bgfx nueva va en el orden de dibujo por su número: las de la sombra antes de las que la usan.
+- Opción del jugador (Video, "Sombras: Suaves / Originales"), para quien quiera el aspecto del original.

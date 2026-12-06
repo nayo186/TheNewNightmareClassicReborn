@@ -34,14 +34,33 @@ add_shader_program(foreground_vs foreground_ps scene.varying.def)
 add_shader_program(model_vs model_ps scene.varying.def)
 add_shader_program(overlay_vs overlay_ps overlay.varying.def)
 add_shader_program(beam_vs beam_ps scene.varying.def)
+add_shader_program(shadow_vs shadow_ps overlay.varying.def)
 # Pieces shared by several shaders
 file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_DIR}/*.sh")
 list(APPEND SOURCES ${SHADER_INCLUDES})
 
 source_group("platform/shaders" FILES ${SHADER_HEADERS})
 
-add_executable(NewNightmare ${SOURCES} ${SHADER_HEADERS})
-target_include_directories(NewNightmare PRIVATE ${LAYERS} "${SHADER_OUT}")
+# Our own menus (F1) are drawn with Dear ImGui in the launcher's look: its
+# Inter font compiled into the game too (toolsAssets.h)
+set(TOOLS_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/fonts/Inter-Regular.ttf"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/fonts/Inter-SemiBold.ttf")
+string(REPLACE ";" "," TOOLS_ASSET_LIST "${TOOLS_ASSETS}")
+set(TOOLS_ASSET_CODE "${CMAKE_CURRENT_BINARY_DIR}/toolsAssets.cpp")
+add_custom_command(
+    OUTPUT "${TOOLS_ASSET_CODE}"
+    COMMAND ${CMAKE_COMMAND} "-DFILES=${TOOLS_ASSET_LIST}" "-DOUTPUT=${TOOLS_ASSET_CODE}"
+            -DHEADER=toolsAssets.h -DFUNCTION=toolsAsset -DTYPE=ToolsAsset
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/launcher/embedFiles.cmake"
+    DEPENDS ${TOOLS_ASSETS} "${CMAKE_CURRENT_SOURCE_DIR}/launcher/embedFiles.cmake"
+    COMMENT "Embedding the fonts of the game's own menus")
+set(GAME_IMGUI_DIR "${THIRD_PARTY}/imgui")
+
+add_executable(NewNightmare ${SOURCES} ${SHADER_HEADERS} "${TOOLS_ASSET_CODE}"
+    "${GAME_IMGUI_DIR}/imgui.cpp" "${GAME_IMGUI_DIR}/imgui_draw.cpp" "${GAME_IMGUI_DIR}/imgui_tables.cpp"
+    "${GAME_IMGUI_DIR}/imgui_widgets.cpp")
+target_include_directories(NewNightmare PRIVATE ${LAYERS} "${SHADER_OUT}"
+    "${THIRD_PARTY}/bgfx.cmake/bimg/3rdparty/stb" "${GAME_IMGUI_DIR}")
 target_link_libraries(NewNightmare PRIVATE bgfx bx SDL3-static zlibstatic)
 if(NEWNIGHTMARE_VIDEO)
     target_link_libraries(NewNightmare PRIVATE ffmpeg)

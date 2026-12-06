@@ -21,6 +21,7 @@ struct Voice {
     float pitch = 1;
     float left = 0, right = 0;
     bool loop = false;
+    bool held = false;  // waits where it is (the game's pause)
     SoundGroup group = SoundGroup::Effects;
     int serial = 0;   // tells voices that reused a slot apart
 };
@@ -34,6 +35,7 @@ int s_serial = 0;
 std::vector<float> s_mix;
 float s_groupVolume[3] = { 1, 1, 1 };  // effects, music, dialogue
 int s_stereo = 1;
+bool s_muted = false;  // a test: nothing heard
 
 // Mono, or the sides swapped, as the player chose (left, right in turn)
 void applyStereo(float* stereo, size_t frames)
@@ -69,6 +71,8 @@ void SDLCALL feed(void*, SDL_AudioStream* stream, int additional, int)
         return;
     }
     for (Voice& v : s_voices) {
+        if (v.held && v.sound >= 0)
+            continue;
         if (v.sound < 0 || size_t(v.sound) >= s_sounds.size()) {
             v.sound = -1;
             continue;
@@ -131,7 +135,7 @@ bool openOutput()
     s_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed, nullptr);
     if (!s_stream)
         return false;
-    SDL_SetAudioStreamGain(s_stream, 1.0f);  // everything at full volume
+    SDL_SetAudioStreamGain(s_stream, s_muted ? 0.0f : 1.0f);  // everything at full volume
     SDL_ResumeAudioStreamDevice(s_stream);
     return true;
 }
@@ -220,6 +224,7 @@ int playSound(int sound, float volume, float pan, float pitch, bool loop, SoundG
         v.place = 0;
         v.pitch = std::clamp(pitch, 0.05f, 8.0f);
         v.loop = loop;
+        v.held = false;
         v.group = group;
         v.serial = ++s_serial & 0xFFFFF;
         gains(volume, pan, v.left, v.right);
@@ -268,6 +273,16 @@ void pauseVoices(bool paused)
         SDL_UnlockAudioStream(s_stream);
 }
 
+void holdVoices(bool held)
+{
+    if (!s_stream)
+        return;
+    SDL_LockAudioStream(s_stream);
+    for (Voice& v : s_voices)
+        v.held = held && v.sound >= 0;
+    SDL_UnlockAudioStream(s_stream);
+}
+
 void stopAllVoices()
 {
     if (!s_stream)
@@ -296,7 +311,7 @@ bool startStreamAudio()
     s_streamAudio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (!s_streamAudio)
         return false;
-    SDL_SetAudioStreamGain(s_streamAudio, 1.0f);
+    SDL_SetAudioStreamGain(s_streamAudio, s_muted ? 0.0f : 1.0f);
     SDL_ResumeAudioStreamDevice(s_streamAudio);
     return true;
 }
@@ -338,4 +353,13 @@ void setStereoMode(int mode)
     s_stereo = std::clamp(mode, 0, 2);
     if (s_stream)
         SDL_UnlockAudioStream(s_stream);
+}
+
+void muteAudio(bool muted)
+{
+    s_muted = muted;
+    if (s_stream)
+        SDL_SetAudioStreamGain(s_stream, muted ? 0.0f : 1.0f);
+    if (s_streamAudio)
+        SDL_SetAudioStreamGain(s_streamAudio, muted ? 0.0f : 1.0f);
 }

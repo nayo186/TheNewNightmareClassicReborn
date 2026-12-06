@@ -614,3 +614,43 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba:** la criatura se veía siempre naranja brillante y transparente; en el original solo destella (transparente y azulada, 0,67 s) cuando la alumbra la linterna, y si no tiene su color normal.
 - **Por qué:** su material lleva la marca `0x04`. El motor la trataba como un brillo (la textura tal cual, a plena luz, sumada), una regla propia que se puso para el fogonazo de las armas. El exe (`0x4896E0`) suma ese material sin escribir profundidad (la `0x02`, a medias), pero **iluminado como el resto del modelo**; solo los modelos con la marca `0x20` de `+0x15C` salen a plena luz (`0x426070`: el color de sus puntos a 255). El destello al alumbrarla es la pieza 1 del objeto (función 133 del script), que pone su animación de propiedades 0 (mezclada, color plano, 666 ms); eso ya funcionaba.
 - **Cómo se resolvió:** los materiales `0x02`/`0x04` se dibujan mezclados (manera 0 y 1 del juego) con la luz del modelo; el brillo a plena luz queda solo para los efectos de las armas (fogonazo, rayos y proyectiles: `PosedPiece::fullBright`, la marca `0x20`). El registro apunta ahora cuándo se enciende una pieza de un objeto y cómo cambia su aspecto.
+
+## La pausa no paraba las voces y una conversación seguía en otra partida (2026-12-04)
+
+**Qué pasaba:** con Esc en medio de una conversación, la frase seguía sonando hasta acabar y solo entonces se paraba la escena. Y si desde la pausa se salía al título y se cargaba otra partida, la conversación de antes seguía en la nueva.
+
+**Por qué:** la pausa detenía el juego (los scripts y la escena de radio esperan), pero no el sonido ya lanzado. Y la escena de radio (`v.radio`) solo se terminaba al cambiar de nivel por un script (`goToLevel`); cargar una partida, empezar una nueva y volver al título no la paraban, así que seguía pidiendo sus voces en la otra partida.
+
+**Arreglo:** `holdVoices` en `audio.cpp` congela los sonidos que suenan al abrir la pausa (los nuevos, los del menú, sí suenan) y los suelta al volver al juego (`showMenuScreen` con `Playing`). `endScenes` (escena de radio, héroe llevado por la escena, voz y subtítulo) se llama al cargar, al empezar partida y al volver al título, junto con parar todos los sonidos y los efectos de pantalla.
+
+## La linterna se quedaba apagada después de la radio (2026-12-04)
+
+**Qué pasaba:** con la linterna encendida, la tecla de la radio la apagaba (normal: el personaje cambia la linterna por la radio), pero al terminar seguía apagada.
+
+**Por qué:** las escenas de `radio\` empiezan con la orden 28 (linterna apagada) y no la vuelven a encender; el exe hace lo mismo (`0x435751` cambia el interruptor y nadie guarda cómo estaba: al devolver la mano, `0x4497D4`, la luz sigue el interruptor).
+
+**Arreglo (nuestro):** al empezar una escena de `radio\` se guarda si la linterna estaba encendida y al acabar se vuelve a encender si lo estaba. Las escenas de `cs\` no se tocan (pueden querer la linterna apagada).
+
+## Un tirón al cambiar de cámara con fondos propios grandes (2026-12-05)
+
+**Qué pasaba:** con fondos propios de 2560 × 1920 (JPG) y máscaras de 4096 × 4096 (PNG), el juego se paraba un momento en cada cambio de cámara; con los del juego, no.
+
+**Por qué:** los tres archivos de la cámara (fondo oscuro, fondo de linterna y máscara) se leían uno detrás de otro en el hilo del juego, y la máscara se descomprimía como imagen de color (4 bytes por píxel, 64 MB) para quedarse luego con un solo byte. Medido: unos 160 ms por cambio en la versión optimizada (98 de ellos la máscara) y unos 640 ms en Debug. Además el archivo se leía byte a byte (`istreambuf_iterator`), muy lento en Debug.
+
+**Arreglo:** `loadCustomCamera` lee los tres a la vez, cada uno en su hilo (`std::async`); la máscara se descomprime directamente en gris (`stbi_load_from_memory` con 1 canal) y los archivos se leen de una vez. Ahora unos 50 ms en la versión optimizada y unos 120 ms en Debug.
+
+## Al abrir una puerta, cada pulsación de usar la volvía a abrir (2026-12-05)
+
+**Qué pasaba:** al usar una puerta que cambia de escena (la de la cámara 14 del nivel 2, al nivel 28), si se seguía pulsando usar durante el fundido a negro, la puerta sonaba una y otra vez: cada pulsación volvía a arrancar su script.
+
+**Por qué:** el script de la puerta toca sus sonidos, hace el fundido de la función 16 y cambia de nivel. En el exe esa función (`0x419571`) es un bucle que solo dibuja el fundido: el juego entero se para hasta que acaba, sin leer botones. El nuestro dejaba el juego en marcha y el script esperaba en otro hilo de scripts libre, así que el botón de acción podía arrancar el mismo script de la zona otra vez. Además quedaba un fotograma entre el final del fundido y el siguiente paso del script en el que una pulsación sí contaba.
+
+**Arreglo:** la función 16 (y la orden 42 de las escenas de radio, que usa la misma función del exe) pide al mundo `fadeOutWaiting`: mientras dura, el bucle principal solo dibuja el fundido (nada se mueve, ningún botón cuenta, la música sigue), y en el fotograma siguiente no cuenta ningún botón hasta que los scripts siguieron. Comprobado pulsando usar cada 50, 100 y 150 ms en esa puerta: el script se arranca una sola vez.
+
+## El candado sin código: había que salir con Esc (2026-12-05)
+
+**Qué pasaba:** en la verja del nivel 30 (cámara 3), sin el código, salía a la vez la pantalla del candado inactivo y, escondido detrás, el mensaje "La verja está cerrada con un candado de combinación". Usar no parecía hacer nada; había que salir con Esc. En el original sale primero el candado con el mensaje y, tras usar, el candado inactivo con "No tengo el código"; usar lo cierra.
+
+**Por qué:** las funciones de mensaje 107, 109 (la caja de textos, `0x43CE5F`) y 154 (subtítulo, `0x43D661`) son en el exe bucles propios: el script espera ahí hasta que se cierra el mensaje. Las nuestras ponían el mensaje y el script seguía, así que abría la pantalla de puzle `int\Mg200_02` (función 104) encima, y la pulsación de usar se la quedaba el mensaje escondido.
+
+**Arreglo:** 107, 109 y 154 dejan el script esperando (`Retry`) hasta que el mensaje se cierra. Dentro del candado inactivo, usar ya va a su script 1008, que toca un sonido y cierra la pantalla con un temporizador de 2,5 s (script 2003), como en el original.

@@ -99,14 +99,21 @@ void gamepadEvent(const SDL_Event& event)
     }
 }
 
+static bool s_padsIgnored = false;  // a test plays its own keys
+
+void ignorePads(bool ignored)
+{
+    s_padsIgnored = ignored;
+}
+
 bool padConnected()
 {
-    return s_pad != nullptr;
+    return s_pad != nullptr && !s_padsIgnored;
 }
 
 bool padHeld(PadButton button)
 {
-    if (!s_pad)
+    if (!s_pad || s_padsIgnored)
         return false;
     switch (button) {
     case PadButton::South: return SDL_GetGamepadButton(s_pad, SDL_GAMEPAD_BUTTON_SOUTH);
@@ -144,11 +151,17 @@ std::vector<PadButton> takePadPresses()
     }
     std::vector<PadButton> out;
     out.swap(s_presses);
+    if (s_padsIgnored)
+        out.clear();
     return out;
 }
 
 void padStick(bool left, float& x, float& y)
 {
+    if (s_padsIgnored) {
+        x = y = 0;
+        return;
+    }
     x = axis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX);
     y = -axis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY);
     const float length = std::sqrt(x * x + y * y);

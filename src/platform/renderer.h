@@ -3,6 +3,7 @@
 // Drawing with bgfx: Direct3D 11, Direct3D 12 or Vulkan.
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 enum class RendererChoice {
@@ -123,6 +124,23 @@ void setModelTextures(const std::vector<ModelImage>& textures);
 // (no parts: none)
 void setModel(const std::vector<ModelPoint>& points, const std::vector<ModelPart>& parts);
 
+// The layer of our own menus (F1), drawn last over the whole window at its
+// own pixels (sharp at any size): triangles of points in window pixels with
+// a place on the layer's texture and a colour 0xAABBGGRR, in parts each with
+// its clip rectangle (left, top, right, bottom). Empty: none
+struct UiPoint {
+    float x, y, u, v;
+    uint32_t colour;
+};
+struct UiPart {
+    uint32_t firstIndex = 0, indexCount = 0;
+    float clip[4] = {};
+};
+void setUiLayer(const std::vector<UiPoint>& points, const std::vector<uint32_t>& indices,
+                const std::vector<UiPart>& parts);
+// The texture of that layer (its letters), width x height colours 0xAABBGGRR
+void setUiTexture(int width, int height, const uint32_t* rgba);
+
 // Tints the foreground in red, to see where it is
 void setForegroundHighlight(bool on);
 
@@ -157,6 +175,23 @@ struct OverlayRect {
 // What the layer shows this frame, drawn in this order (none: nothing)
 void setOverlay(const std::vector<OverlayRect>& rects);
 
+// A triangle or a line of the layer, under its rectangles (the game's map):
+// its corners in pixels of the 640x480 picture, each with its colour
+// 0xAABBGGRR, blended in the ways of the game's 2D triangles (FUN_00487feb):
+// 1 over what is below, 2 half over it (its alpha 0x7F), 3 and 4 added
+struct OverlayCorner {
+    float x, y;
+    uint32_t colour;
+};
+struct OverlayShape {
+    OverlayCorner corners[3];
+    bool line = false;  // the first two corners
+    int blend = 1;
+};
+
+// The triangles and lines of the layer this frame, drawn in this order
+void setOverlayShapes(const std::vector<OverlayShape>& shapes);
+
 // The ambient light of the models (FUN_00426070): the level's colour (0..1
 // each; +0x24 or +0x28 of its DRAM). Each point adds its own (ModelPoint)
 void setModelLight(const float ambient[3]);
@@ -171,6 +206,10 @@ void setShadows(const std::vector<float>& triangles, float darkness);
 // volume. Where the room's mesh is inside one, the picture is darkened to
 // 0.65 (FUN_00497509), but not the models
 void setShadowVolumes(const std::vector<float>& triangles);
+
+// The shadows with soft edges (ours: the same shadows, drawn apart and
+// blurred before darkening the scene) or hard, as the game's
+void setSoftShadows(bool on);
 
 // The black bands of the scenes (cinema): that many pixels of the 640 x 480
 // picture at its top and at its bottom (0: none)
@@ -234,3 +273,7 @@ void setRenderHeight(int height);
 // Smooths the edges of the 3D (models, their shadows) with that many samples
 // a pixel (multisampling: 2, 4 or 8; 0 off); takes effect on the next frame
 void setAntialiasing(int samples);
+
+// Saves the next frame drawn, as the window shows it, to a .bmp file (the
+// tests of development builds)
+void requestScreenshot(const std::string& path);

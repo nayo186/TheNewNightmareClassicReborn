@@ -561,3 +561,17 @@ En el bloque del banco, `+0x1C` cuántas y `+0x20` dónde (justo después de los
 | `hand2` | la radio, sin luz | igual |
 | `hand3` | lente azul: azul (`+8` 0x953A30), alcance largo (`+0x15` = 2) | azul (0x7F0000), alcance largo |
 | `hand4` | tapa metálica: blanca, haz estrecho (`+0x15` = 1) | igual |
+
+## El mapa: `MAPA\<n>`, `MAPC\<n>`, `INT\MAP1`, `INT\MAP2` (2026-12-04)
+
+**Quién usa qué:** Aline (`+8` del estado de opciones a 0, `FUN_00432012`) lee `INT\MAP1` y los planos de `MAPA\`; Carnby, `INT\MAP2` y `MAPC\` (el mismo criterio que `INT\invent1`/`invent2`). El juego hace el nombre con `\MAP%c\%d` (`'A' + 2` para Carnby).
+
+**Un plano** (`FUN_00481457`): un trozo `DRAM` con la versión `0x0110010C`, cuántas formas (u32) y dónde (u32). Cada forma, 0x10 bytes: u16 triángulos, u16 puntos, u16 **tipo**, u16 **número** (un nivel; en las puertas, dos: byte bajo y alto), u32 dónde están los puntos (x, y en i16) y u32 dónde los triángulos (0xC bytes: tres esquinas u16, relleno, u16 = 3, u16 qué lados se dibujan como línea: bit 0 de la esquina 0 a la 1...). **Los planos a escala usan las coordenadas del mundo del nivel** (la trampilla del nivel 1 está en (−941, 292) en el plano y en el nivel); los demás (tabla 3) no.
+
+**Tipos** (`FUN_0048397f`): 0, 1 y 8 habitaciones (8: las del nivel; su caja centra el plano), 2, 0x16 y 0xDE puertas, 3 y 4 paredes, 7 hierba, 9 agua (luz en onda), 0xB marca que brilla en su punto 6, 0x10 azul, 0x13 fuego, 0x14, 0xC, 0xD, 0xF, 0x11, 0x15 suelos, 0x32 la caja del plano entero (lo más lejos: zoom = 0x14000 / su lado menor), 0x33 la caja de lo más cerca, 200 la rosa de los vientos en la esquina (560, 100).
+
+**`INT\MAP1`/`MAP2`**: contenedor de menú (`DRAM` con página y `DR2D` con el marco, `Layer1` en (60, 12) y `Layer1bis` en (512, 12), color 0x404040). Polígonos de la página: fondo negro, un degradado de negro arriba a `0x0A1428` abajo (60..640 × 70..460) y bandas negras a la izquierda, arriba y abajo que tapan el plano (marca 2). Textos: el nombre de cada plano ("Manor First floor"... "Map Not Available", "World of Darkness"). **Tablas** (`+0x58`, separadas por `,;\n`): 0 las puertas (binaria: u16 dos bits del juego y u16 los dos niveles; `FUN_0048329b`), 1 "nivel,plano" (los planos de cada nivel, en orden), 2 "nivel,cámara,plano" (el primero desde esa cámara), 3 los niveles **sin héroe** (su plano no está a escala), 4 el número de plano de cada nombre (texto n), 5 (solo `MAP2`) más niveles.
+
+**Colores**: 0xBBGGRR (el byte bajo es el rojo: `FUN_00487feb` lo da así a OpenGL), con 20 más en cada canal (`FUN_00481357`) y el doble al dibujar (`FUN_004a4d8e`, 0x80 es el color entero). **Modos del 2D** (`FUN_00487feb`): 0 no se dibuja, 1 tapa, 2 a medias (`SRC_ALPHA, SRC_ALPHA` con alfa 0x7F), 3 y 4 se suman.
+
+**Sonidos** (bancos `int\map1.`/`int\map2.`): 0 cambiar de plano o volver (usar), 5 cada parpadeo con el héroe a la vista, 6 mientras el plano se mueve (en bucle); al abrir, el 4 de `menu\ingame2.`.

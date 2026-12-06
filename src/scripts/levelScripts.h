@@ -68,6 +68,10 @@ public:
     // black: blend SRC_ALPHA, SRC_ALPHA with alpha 255 - value), else white is
     // added by it (SRC_ALPHA, ONE)
     virtual void fadeScene(bool black, int from, int to, int milliseconds) = 0;
+    // The scene to black over some milliseconds with the whole game waiting
+    // for it: only the fade is drawn, nothing moves and no button counts
+    // (FUN_00419571 draws it in a loop of its own)
+    virtual void fadeOutWaiting(int milliseconds) = 0;
     // The screen shaken for some milliseconds by up to amplitude/2 pixels a
     // way (FUN_004227df, FUN_00497756)
     virtual void shakeScreen(int amplitude, int milliseconds) = 0;
@@ -228,6 +232,15 @@ public:
         int script = -1;
     };
     RadioRequest takeRadioRequest();
+    // The hero calls on the radio (FUN_0044e02c: the radio key, function
+    // 11): the level's numbered script 30000 if asked and it has one, else
+    // the most urgent message of the ranked list (radio\N, then marked done
+    // and taken out), else the hero's own (radio\103 Carnby, 104 Aline,
+    // FUN_0044e0b5)
+    void callRadio(bool levelScript);
+    // The radio scene played when no message waits (+0x1EB8 of the game:
+    // FUN_0044d0a3 by hero, function 19)
+    void setDefaultRadio(int number) { defaultRadio_ = number; }
     void requestRadio(const RadioRequest& request) { radio_ = request; }
 
     // Numbers of the functions of the game that scripts called and are not
@@ -362,6 +375,7 @@ private:
     MessageStyle messageStyle_ = MessageStyle::Box;
     std::string subtitle_;
     RadioRequest radio_;
+    int defaultRadio_ = 103;
     std::vector<MusicRequest> music_;
     std::vector<std::string> musicChannels_;  // the sequence of each channel ("" free)
     Question question_;

@@ -1,5 +1,7 @@
 #include "window.h"
 
+#include <algorithm>
+
 #include "gamepad.h"
 
 #include <SDL3/SDL.h>
@@ -7,6 +9,17 @@
 namespace {
 
 SDL_Window* s_window = nullptr;
+
+// A test that plays its own keys (setTestInput): the player's keyboard and
+// mouse are left out, the window takes no focus, and the keys held are these
+// (by DirectInput code), pressed with pressTestKey
+bool s_testing = false;
+bool s_testHeld[0x200] = {};
+struct TestPress {
+    int code;
+    bool down;
+};
+std::vector<TestPress> s_testPresses;
 
 // DirectInput codes (the PC keyboard's scan codes, 0xE0 keys as 0x80 + code)
 // and the keys of SDL
@@ -86,7 +99,10 @@ bool openWindow(const std::string& title, int width, int height)
         return false;
     // Hidden until its first frame is drawn (showWindow): not a blank
     // window while the game loads and goes fullscreen
-    s_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+    SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+    if (s_testing)
+        flags |= SDL_WINDOW_NOT_FOCUSABLE;  // the player goes on using the computer
+    s_window = SDL_CreateWindow(title.c_str(), width, height, flags);
     return s_window != nullptr;
 }
 
@@ -95,7 +111,8 @@ void showWindow()
     if (!(SDL_GetWindowFlags(s_window) & SDL_WINDOW_HIDDEN))
         return;
     SDL_ShowWindow(s_window);
-    SDL_RaiseWindow(s_window);
+    if (!s_testing)
+        SDL_RaiseWindow(s_window);
     SDL_SyncWindow(s_window);
 }
 
@@ -107,37 +124,30 @@ void closeWindow()
     SDL_Quit();
 }
 
-bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
+namespace {
+
+// A key pressed down (the player's, or a test's): its DirectInput code to
+// codes, and what it is to the viewer to keys
+void keyDown(SDL_Scancode scancode, SDL_Keycode key, SDL_Keymod mod, bool repeat, std::vector<KeyPress>& keys,
+             std::vector<int>& codes)
 {
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-        if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-            return false;
-        gamepadEvent(event);
-        cursorFollowsInput(event);
-#if NEWNIGHTMARE_DEV_TOOLS
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
-            keys.push_back(KeyPress::PlaceCharacter);
-#endif
-        if (event.type != SDL_EVENT_KEY_DOWN)
-            continue;
-        const bool enter = event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER;
-        if (enter && (event.key.mod & SDL_KMOD_ALT)) {
-            // Alt+Enter: fullscreen or a window, not the game's Enter
-            if (!event.key.repeat)
-                keys.push_back(KeyPress::ToggleFullscreen);
-            continue;
-        }
-        if (!event.key.repeat) {
-            const int code = directInputCode(event.key.scancode);
-            if (code >= 0)
-                codes.push_back(code);
-            if (enter)
-                keys.push_back(KeyPress::Confirm);
-            if (event.key.key == SDLK_F11)
-                keys.push_back(KeyPress::ToggleFullscreen);
-        }
-        switch (event.key.key) {
+    const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER;
+    if (enter && (mod & SDL_KMOD_ALT)) {
+        // Alt+Enter: fullscreen or a window, not the game's Enter
+        if (!repeat)
+            keys.push_back(KeyPress::ToggleFullscreen);
+        return;
+    }
+    if (!repeat) {
+        const int code = directInputCode(scancode);
+        if (code >= 0)
+            codes.push_back(code);
+        if (enter)
+            keys.push_back(KeyPress::Confirm);
+        if (key == SDLK_F11)
+            keys.push_back(KeyPress::ToggleFullscreen);
+    }
+    switch (key) {
 #if NEWNIGHTMARE_DEV_TOOLS
         case SDLK_PAGEUP: keys.push_back(KeyPress::PreviousCamera); break;
         case SDLK_PAGEDOWN: keys.push_back(KeyPress::NextCamera); break;
@@ -155,19 +165,78 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
         case SDLK_K: keys.push_back(KeyPress::NextAction); break;
         case SDLK_F2: keys.push_back(KeyPress::NextRenderer); break;
 #endif
+        case SDLK_F1:
+            if (!repeat)
+                keys.push_back(KeyPress::Tools);
+            break;
         case SDLK_F5: keys.push_back(KeyPress::QuickSave); break;
         case SDLK_F8: keys.push_back(KeyPress::QuickLoad); break;
         case SDLK_ESCAPE: keys.push_back(KeyPress::Quit); break;
         default: break;
-        }
     }
+}
+
+} // namespace
+
+bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
+{
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+            return false;
+        // In a test, nothing of the player's keyboard, mouse nor pad
+        if (s_testing)
+            continue;
+        gamepadEvent(event);
+        cursorFollowsInput(event);
+#if NEWNIGHTMARE_DEV_TOOLS
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
+            keys.push_back(KeyPress::PlaceCharacter);
+#endif
+        if (event.type == SDL_EVENT_KEY_DOWN)
+            keyDown(event.key.scancode, event.key.key, event.key.mod, event.key.repeat, keys, codes);
+    }
+    // The test's own keys, as the player's
+    for (const TestPress& press : s_testPresses) {
+        if (press.code < 0 || press.code >= int(sizeof(s_testHeld)))
+            continue;
+        const bool was = s_testHeld[press.code];
+        s_testHeld[press.code] = press.down;
+        if (!press.down)
+            continue;
+        for (const KeyCode& k : kKeyCodes)
+            if (k.directInput == press.code)
+                keyDown(k.sdl, SDL_GetKeyFromScancode(k.sdl, SDL_KMOD_NONE, false), SDL_KMOD_NONE, was, keys, codes);
+    }
+    s_testPresses.clear();
     return true;
+}
+
+void setTestInput(bool on)
+{
+    s_testing = on;
+    ignorePads(on);
+}
+
+void pressTestKey(int directInputCode, bool down)
+{
+    s_testPresses.push_back({ directInputCode, down });
+}
+
+int directInputCodeOfName(const std::string& name)
+{
+    std::string spaced = name;  // "Left_Shift": SDL's "Left Shift"
+    std::replace(spaced.begin(), spaced.end(), '_', ' ');
+    const SDL_Scancode scancode = SDL_GetScancodeFromName(spaced.c_str());
+    return scancode == SDL_SCANCODE_UNKNOWN ? -1 : directInputCode(scancode);
 }
 
 bool keyHeld(int code)
 {
     if (code == kMouseRightCode)
         return mouseButtonHeld(true);
+    if (s_testing)
+        return code >= 0 && code < int(sizeof(s_testHeld)) && s_testHeld[code];
     const bool* state = SDL_GetKeyboardState(nullptr);
     for (const KeyCode& key : kKeyCodes)
         if (key.directInput == code)
@@ -193,6 +262,8 @@ void mouseDesktopPosition(float& x, float& y)
 
 bool mouseButtonHeld(bool right)
 {
+    if (s_testing)
+        return false;
     const SDL_MouseButtonFlags held = SDL_GetMouseState(nullptr, nullptr);
     return (held & (right ? SDL_BUTTON_RMASK : SDL_BUTTON_LMASK)) != 0;
 }

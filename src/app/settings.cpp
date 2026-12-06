@@ -58,6 +58,8 @@ GameSettings loadSettings()
             s.resolution = std::clamp(a, 0, 4320);
         else if (name == "antialiasing")
             s.antialiasing = std::clamp(a, 0, 8);
+        else if (name == "softshadows")
+            s.softShadows = a != 0;
         else
             for (size_t k = 0; k < kGameActions; k++)
                 if (name == std::string("key.") + kActionKeys[k])
@@ -79,6 +81,7 @@ bool saveSettings(const GameSettings& s)
     out << "window=" << s.windowWidth << "\n";
     out << "resolution=" << s.resolution << "\n";
     out << "antialiasing=" << s.antialiasing << "\n";
+    out << "softshadows=" << (s.softShadows ? 1 : 0) << "\n";
     if (!s.gameFolder.empty())
         out << "game=" << s.gameFolder << "\n";
     for (size_t k = 0; k < kGameActions; k++)
@@ -92,6 +95,7 @@ void applyVideoSettings(const GameSettings& s)
     setVerticalSync(s.verticalSync);
     setRenderHeight(s.fullscreen ? s.resolution : 0);  // a window: drawn at its size
     setAntialiasing(s.antialiasing);
+    setSoftShadows(s.softShadows);
 }
 
 int nextAntialiasing(int samples, int step)

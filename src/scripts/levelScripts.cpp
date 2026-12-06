@@ -357,6 +357,23 @@ NativeResult startRadio(ScriptMachine& m, void* c)
 // 112: a scene of the game (its file at 0, "\cs\c201_008"): the hero is
 // led by the game (state 3, FUN_00435b5e) and the scene starts as the radio's,
 // with no script after it (FUN_00465008 -> FUN_0044eaa9)
+// 11: the hero is led (state 3) and calls on the radio (FUN_00463167 ->
+// FUN_0044e02c with 0: no level script)
+NativeResult callOnRadio(ScriptMachine&, void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->leadHero(true);
+    scriptsOf(c).callRadio(false);
+    return NativeResult::Continue;
+}
+
+// 19: the radio scene of no message (FUN_00463358 -> FUN_0044e0eb)
+NativeResult setNoMessageRadio(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).setDefaultRadio(m.argument(4));
+    return NativeResult::Continue;
+}
+
 NativeResult startScene(ScriptMachine& m, void* c)
 {
     if (ScriptWorld* world = scriptsOf(c).world())
@@ -822,21 +839,30 @@ NativeResult askQuestion(ScriptMachine& m, void* c)
 
 // 107, 109: text argument 0 of the level in the game's text box until the
 // buttons of argument 4 (0x10: use) close it (FUN_0043ce5f; 107 fades in and
-// out, 109 does not)
+// out, 109 does not). The script waits until then: the game's box is a loop
+// of its own that only ends when it is closed
 template <bool Fading>
 NativeResult showLevelText(ScriptMachine& m, void* c)
 {
-    scriptsOf(c).showMessage(m.argument(0), Fading ? LevelScripts::MessageStyle::BoxFading
-                                                   : LevelScripts::MessageStyle::Box);
-    return NativeResult::Continue;
+    LevelScripts& scripts = scriptsOf(c);
+    if (m.retries() == 0) {
+        scripts.showMessage(m.argument(0), Fading ? LevelScripts::MessageStyle::BoxFading
+                                                  : LevelScripts::MessageStyle::Box);
+        return NativeResult::Retry;
+    }
+    return scripts.message() ? NativeResult::Retry : NativeResult::Continue;
 }
 
 // 154: text argument 0 of the level as a subtitle until the buttons of
-// argument 4 close it (FUN_0043d661)
+// argument 4 close it (FUN_0043d661, a loop of its own too: the script waits)
 NativeResult showLevelSubtitle(ScriptMachine& m, void* c)
 {
-    scriptsOf(c).showMessage(m.argument(0), LevelScripts::MessageStyle::Subtitle);
-    return NativeResult::Continue;
+    LevelScripts& scripts = scriptsOf(c);
+    if (m.retries() == 0) {
+        scripts.showMessage(m.argument(0), LevelScripts::MessageStyle::Subtitle);
+        return NativeResult::Retry;
+    }
+    return scripts.message() ? NativeResult::Retry : NativeResult::Continue;
 }
 
 // 110: text argument 0 of the level as the game's subtitle, while the
@@ -908,15 +934,17 @@ NativeResult objectToMarker(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
-// 16: the scene goes to black in argument 0 / 2 milliseconds, the game
-// waiting (FUN_00463293 -> FUN_00419571: black from 0 to 255)
+// 16: the scene goes to black in argument 0 / 2 milliseconds, the whole game
+// waiting (FUN_00463293 -> FUN_00419571: black from 0 to 255 in a loop that
+// only draws). The world freezes the game for it; the script goes on at its
+// next turn, after the fade
 NativeResult fadeOutWaiting(ScriptMachine& m, void* c)
 {
-    const int milliseconds = m.argument(0) / 2;
     ScriptWorld* world = scriptsOf(c).world();
-    if (m.waitedMilliseconds() == 0 && world)
-        world->fadeScene(true, 0, 255, milliseconds);
-    return m.waitedMilliseconds() < float(milliseconds) ? NativeResult::Retry : NativeResult::Continue;
+    if (!world || m.waitedMilliseconds() > 0)
+        return NativeResult::Continue;
+    world->fadeOutWaiting(m.argument(0) / 2);
+    return NativeResult::Retry;
 }
 
 // 181: a fade of the scene in argument 8 milliseconds (FUN_004660e6 ->
@@ -1402,6 +1430,8 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     f[1] = holdHeroButtons;
     f[158] = startRadio;
     f[112] = startScene;
+    f[11] = callOnRadio;
+    f[19] = setNoMessageRadio;
     f[117] = showThing;
     f[44] = setWater;
     f[105] = setRain;
@@ -1578,6 +1608,23 @@ int LevelScripts::busyMachines() const
     for (const auto& machine : machines_)
         busy += machine->busy() ? 1 : 0;
     return busy;
+}
+
+void LevelScripts::callRadio(bool levelScript)
+{
+    if (levelScript && startEvent(30000))
+        return;
+    RadioRequest r;
+    if (!state_.ranked.empty()) {
+        // FUN_00432457: the last of the list, the highest rank; FUN_004324ec
+        // marks it done and takes it out
+        const uint8_t id = state_.ranked.back().first;
+        state_.done[id >> 3] = uint8_t(state_.done[id >> 3] | (1 << (id & 7)));
+        state_.ranked.pop_back();
+        r.name = "radio\\" + std::to_string(id);
+    } else
+        r.name = "radio\\" + std::to_string(defaultRadio_);
+    requestRadio(r);
 }
 
 bool LevelScripts::startEvent(int number, const std::vector<int32_t>& parameters)

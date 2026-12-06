@@ -33,7 +33,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 8 | `463010` | 12 | 193 | 0,4,136,140 | — | hecha | Imagen a pantalla completa (su nombre, "\doc\101_51_A", en 8): el juego se para y el script espera hasta que pasan los ms de 0x88 (−1 siempre) o se pulsa uno de los botones de 0x8C (16: usar; 0: ninguno) después de soltarlos (`FUN_004a456b`); sin fundidos |
 | 9 | `4630F2` | 21 | 37 | 0,4,8 | — | hecha | Estado: añadir un número con su rango a la lista ordenada (hasta 16; FUN_00432282) |
 | 10 | `463135` | 23 | 56 | 0,4 | — | hecha | Estado: quitar un número de la lista ordenada (FUN_004323a2) |
-| 11 | `463167` | 0 | 0 | — | — |  | Personaje en modo 3 y algo del juego (FUN_0044e02c): ¿fin de partida? |
+| 11 | `463167` | 0 | 0 | — | — | hecha | El héroe pasa al estado 3 (llevado) y **llama por radio** (`FUN_0044e02c` con 0: sin el script 30000 del nivel; ver `ALONE4_EXE.md`, "La tecla de la radio") |
 | 12 | `4631B4` | 0 | 0 | — | — |  | Igual con FUN_0044e0b5 |
 | 13 | `4631FF` | 9 | 15 | 0,4 | — | hecha | Inventario (el estado de la partida, función 22): coger uno del objeto N (FUN_00448833) |
 | 14 | `463233` | 0 | 0 | 0 | — | hecha | Parar el temporizador N del banco 0 (FUN_0044e371) |
@@ -41,7 +41,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 16 | `463293` | 74 | 218 | 0 | — | hecha | La escena va a negro en N/2 ms y el juego espera (FUN_00419571: negro de 0 a 255) |
 | 17 | `4632C5` | 2 | 2 | 0 | — | hecha | Acaba la partida (FUN_0044d344): 0 el final (vídeo 1), 1 perdida (\DOC\GAMEOVER), 3 al título |
 | 18 | `4632F5` | 0 | 0 | 128 | — |  | Mensaje con un texto de la pila (FUN_0043ce5f) |
-| 19 | `463358` | 0 | 0 | 0 | — |  | Juego: FUN_0044e0eb(N) |
+| 19 | `463358` | 0 | 0 | 0 | — | hecha | La escena de radio cuando no hay mensajes (`+0x1EB8` del juego, `FUN_0044e0eb`) |
 | 20 | `463388` | 4 | 42 | 0 | 4 | hecha | Número al azar de 0 a N−1 |
 | 21 | `4633B3` | 1 | 8 | 0 | 4 | hecha | Hacia dónde mira el personaje, en grados (FUN_0043a35f) |
 | 22 | `4633FF` | 61 | 284 | — | 0 | hecha | El estado de la partida (juego + 0x100) |
@@ -129,7 +129,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 104 | `464CCE` | 8 | 56 | 0 | 132 | hecha | Pantalla de puzle int\MGnnn con un número (FUN_00473a1a): bloque DRAM con sus propios scripts |
 | 105 | `464D7D` | 9 | 14 | 0,4 | — | ✔ | Lluvia del nivel sí o no (FUN_0044a179) |
 | 106 | `464DAD` | 0 | 0 | 0 | 4 |  | Nivel: leer esa marca |
-| 107 | `464DDC` | 37 | 81 | 0,4 | — | hecha | Mensaje con el texto N del nivel en la caja de textos del juego (`FUN_0043ce5f`, con fundido) hasta que se pulsan los botones del argumento 4 (0x10: usar) |
+| 107 | `464DDC` | 37 | 81 | 0,4 | — | hecha | Mensaje con el texto N del nivel en la caja de textos del juego (`FUN_0043ce5f`, con fundido) hasta que se pulsan los botones del argumento 4 (0x10: usar); el script **espera** hasta entonces (bucle propio de `FUN_0043ce5f`) |
 | 108 | `464E4D` | 21 | 54 | 0,4 | 8 | hecha | Pregunta con el texto N y sus respuestas ("Yes@No"), devuelve la elegida |
 | 109 | `464EDB` | 14 | 127 | 0,4 | — | hecha | Igual que la 107 sin fundido |
 | 110 | `464F4C` | 3 | 4 | 0 | — | hecha | Subtítulo: el texto N del nivel abajo a la izquierda (`+0x1DC0`, `FUN_0044dfea`) mientras los scripts siguen; lo dibuja `FUN_0043d55b` letra a letra |

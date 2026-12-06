@@ -49,9 +49,16 @@ void stopAllVoices();
 // Stops the voices that go round until stopped; the others play to their end
 // (a video of the menus: FUN_0049bbdd ends only the looping samples)
 void stopLoopingVoices();
+
+// Nothing heard (a test of development builds, not to disturb the player),
+// or heard again
+void muteAudio(bool muted);
 // Holds every voice where it is (silent, the video's sound goes on), or lets
 // them go on from there (the game during its videos: FUN_0049972e)
 void pauseVoices(bool paused);
+// Holds the voices playing now where they are, while new ones play (the
+// game's pause: its menu sounds), or lets them all go on
+void holdVoices(bool held);
 
 // The player's volume of a group of sounds (0..1, the game's options; the
 // output stays at full volume)

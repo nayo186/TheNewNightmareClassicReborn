@@ -9,7 +9,7 @@
 #include <vector>
 
 // The keys of the program, not the game's: in players' builds only Confirm,
-// QuickSave, QuickLoad and Quit come (the others are tools for development,
+// QuickSave, QuickLoad, Tools and Quit come (the others are tools for development,
 // CMake option NEWNIGHTMARE_DEV_TOOLS)
 enum class KeyPress {
     PreviousCamera, // Page Up
@@ -30,6 +30,7 @@ enum class KeyPress {
     ToggleActors,     // J: every actor of the level appears (again: they go away)
     QuickSave,        // F5: save the game (as the game's quick save)
     QuickLoad,        // F8: load it
+    Tools,            // F1: our tools menu (export the backgrounds...)
     NextRenderer,   // F2
     ToggleFullscreen, // F11 or Alt+Enter: fullscreen or a window
     Quit,           // Esc
@@ -50,6 +51,19 @@ void closeWindow();
 // DirectInput codes of all the keys pressed (not repeats) to codes. False
 // once the window has been closed
 bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes);
+
+// A test that plays its own keys (development builds; before openWindow):
+// the player's keyboard, mouse and pad are left out and the window takes no
+// focus, so the player can go on using the computer meanwhile
+void setTestInput(bool on);
+
+// A key of the test pressed down or let go (DirectInput code), seen at the
+// next pollWindowEvents as one of the player's
+void pressTestKey(int directInputCode, bool down);
+
+// The DirectInput code of a key by its name ("W", "Escape", "Right", "F3",
+// "Left_Shift": SDL's names, _ for a space); -1 if unknown
+int directInputCodeOfName(const std::string& name);
 
 // The code keyHeld knows as the mouse's right button (above the keyboard's)
 constexpr int kMouseRightCode = 0x101;

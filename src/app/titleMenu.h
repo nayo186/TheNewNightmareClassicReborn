@@ -49,7 +49,7 @@ enum MenuItem {
     kTitleNewGame, kTitleLoadGame, kTitleOptions, kTitleCredits, kTitleQuit,
     kConfirmQuit, kContinuePlaying,
     kEffectsVolume, kMusicVolume, kDialogueVolume, kStereo, kControllerConfiguration,
-    kVideo, kFrameRate, kVerticalSync, kDisplayMode, kResolution, kAntialiasing,  // ours: Video in the options, and its rows
+    kVideo, kFrameRate, kVerticalSync, kDisplayMode, kResolution, kAntialiasing, kSoftShadows,  // ours: Video in the options, and its rows
     kSavedGame,  // the list of Load Saved Game: kSavedGame + its place in the list
 };
 
@@ -106,6 +106,7 @@ struct TitleMenu {
     // The resolution's label ("1280 x 960", "Screen (1920 x 1080)")
     std::string resolution;
     int antialiasing = 4;  // samples a pixel, 0 off
+    bool softShadows = true;
     int volumeItem = kEffectsVolume;
     int volume = 127;
     std::vector<std::string> controlKeys;

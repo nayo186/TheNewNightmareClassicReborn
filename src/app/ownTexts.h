@@ -22,6 +22,19 @@ enum class OwnText {
     FrameRate,
     Unlimited,
     VerticalSync,
+    Shadows,
+    Soft,
+    Original,
+    Tools,
+    ExportBackgrounds,
+    Close,
+    Exporting,
+    ExportDone,
+    ExportFolder,
+    CustomFolder,
+    BackgroundsSection,
+    BackgroundsHelp,
+    ToolsKeys,
     Count
 };
 

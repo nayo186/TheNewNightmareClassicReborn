@@ -57,6 +57,7 @@
 #include "ownTexts.h"
 #include "titleMenu.h"
 #include "inventoryScreen.h"
+#include "mapScreen.h"
 #include "puzzleView.h"
 #include "bookReader.h"
 #include "itemFile.h"
@@ -68,6 +69,9 @@
 #include "movieList.h"
 #include "video.h"
 #include "radioScene.h"
+#include "customBackgrounds.h"
+#include "toolsMenu.h"
+#include "pictureFile.h"
 #include "xaVoices.h"
 #include "handLight.h"
 #include "particles.h"
@@ -358,6 +362,12 @@ struct Viewer {
     bool fadeOn = false, fadeBlack = true;
     int fadeFrom = 0, fadeTo = 0;
     float fadeTime = 0, fadeDuration = 0;
+    // The game waits for the fade to black of scripts' function 16: only it
+    // is drawn (FUN_00419571)
+    bool fadeWaiting = false;
+    // It ended: no button counts until the scripts went on (the game goes on
+    // with the script at once, in the same call)
+    bool fadeWaitEnded = false;
     int shakeAmplitude = 0;
     float shakeLeft = 0;
     bool bandsOn = false;
@@ -378,6 +388,11 @@ struct Viewer {
     // The scenes of the radio (radio\N) and their voices (xa\, Xa.txt): the
     // sample of each voice once read, and the one playing
     RadioScene radio;
+    // Our tools menu (F1): open, its chosen row, the export of the backgrounds
+    bool toolsOpen = false;
+    int toolsRow = 0;
+    bool toolsMouseHeld = true;  // the left button, to see it let go
+    BackgroundExport backgroundExport;
     XaVoices voices;
     std::map<int, int> voiceSounds;
     int voiceHandle = -1;
@@ -392,6 +407,10 @@ struct Viewer {
     // The game's inventory screen, and the items it shows in 3D (the weapon
     // held, turning under the portrait; the item looked at)
     InventoryScreen inventory;
+    MapScreen map;          // the game's map (M), over the game that waits
+    int mapMovingVoice = -1;  // its sound while the plan moves
+    uint64_t mapLastFrame = 0;  // when its last frame was
+    bool mapOpening = false;    // its first frame (no time gone yet)
     struct ShownItem {
         int item = -1;
         SkeletonModel model;
@@ -411,6 +430,10 @@ struct Viewer {
     int creditsSound = -2;  // Dialog\Copeland.wav, loaded the first time (-1: missing)
     int creditsVoice = -1;
     bool flashlightOn = true;  // the game's flashlight (its key turns it on and off)
+    // The flashlight as it was when a radio scene started: on again at its
+    // end (ours: the game's radio scenes turn it off and leave it so)
+    bool flashlightBeforeRadio = false;
+    bool radioSceneOfRadio = false;
     // Free look: how far the flashlight is turned from where the character
     // looks (radians: to its left, up), and the mouse when it started
     float lookYaw = 0, lookPitch = 0;
@@ -781,8 +804,37 @@ void showCamera(Viewer& v)
               && (darkLayer == ViewLayer::LightsOn
                   || loadViewPicture(v.data, currentLevel(v), camera, ViewLayer::Dark, dark))
               && loadViewPicture(v.data, currentLevel(v), camera, ViewLayer::Lit, lit);
-    if (v.shown)
-        setPictures(kViewWidth, kViewHeight, dark.rgba.data(), lit.rgba.data());
+    // The player's own files (ours: UserData\Backgrounds and \Masks), read
+    // together
+    CustomCamera custom;
+    if (v.shown) {
+        custom = loadCustomCamera(currentLevel(v), camera, darkLayer);
+        // Their pictures instead of the game's, at any size; both are given at
+        // the size of the larger
+        int darkWidth = kViewWidth, darkHeight = kViewHeight, litWidth = kViewWidth, litHeight = kViewHeight;
+        std::string own;
+        if (custom.darkWidth > 0) {
+            dark.rgba = std::move(custom.dark);
+            darkWidth = custom.darkWidth;
+            darkHeight = custom.darkHeight;
+            own += " " + backgroundName(currentLevel(v), camera, darkLayer);
+        }
+        if (custom.litWidth > 0) {
+            lit.rgba = std::move(custom.lit);
+            litWidth = custom.litWidth;
+            litHeight = custom.litHeight;
+            own += " " + backgroundName(currentLevel(v), camera, ViewLayer::Lit);
+        }
+        const int width = std::max(darkWidth, litWidth);
+        const int height = std::max(darkHeight, litHeight);
+        if (darkWidth != width || darkHeight != height)
+            dark.rgba = resizePicture(dark.rgba, darkWidth, darkHeight, width, height);
+        if (litWidth != width || litHeight != height)
+            lit.rgba = resizePicture(lit.rgba, litWidth, litHeight, width, height);
+        setPictures(width, height, dark.rgba.data(), lit.rgba.data());
+        if (!own.empty())
+            playLogLine("custom background:" + own + " (" + std::to_string(width) + "x" + std::to_string(height) + ")");
+    }
 
     // The scene and the foreground
     ViewSheet darkSheet;
@@ -792,10 +844,19 @@ void showCamera(Viewer& v)
         std::vector<MeshVertex> points;
         for (const ScenePoint& p : v.scene.points)
             points.push_back({ p.x, p.y, p.z, p.u, p.v });
-        const std::vector<uint8_t> mask = foregroundMask(darkSheet);
+        std::vector<uint8_t> mask = foregroundMask(darkSheet);
+        int maskWidth = darkSheet.width, maskHeight = darkSheet.height;
+        // The player's mask of the whole sheet, at any size (ours)
+        if (custom.maskWidth > 0) {
+            mask = std::move(custom.mask);
+            maskWidth = custom.maskWidth;
+            maskHeight = custom.maskHeight;
+            playLogLine("custom mask: " + backgroundName(currentLevel(v), camera, darkLayer) + "_mask ("
+                        + std::to_string(maskWidth) + "x" + std::to_string(maskHeight) + ")");
+        }
         size_t roomCount = 0;
         const std::vector<uint32_t> triangles = sceneTriangles(v.scene, &roomCount);
-        setForegroundMesh(points, triangles, roomCount, darkSheet.width, darkSheet.height, mask.data());
+        setForegroundMesh(points, triangles, roomCount, maskWidth, maskHeight, mask.data());
         setCameraFocal(v.scene.focal);
     } else {
         setForegroundMesh({}, {}, 0, 0, 0, nullptr);
@@ -2015,6 +2076,17 @@ void showCameraNumber(Viewer& v, int number)
     showCamera(v);
 }
 
+// The level the hero is in, visited: the map shows it (enterLevel,
+// FUN_004321a5: 0x40 of its byte of the game's state)
+void markLevelVisited(Viewer& v)
+{
+    if (v.levelIndex < v.levels.size()) {
+        const int level = v.levels[v.levelIndex];
+        if (level >= 0 && level < 256)
+            v.scripts.state().levels[level] |= 0x40;
+    }
+}
+
 // Puts the character where it comes into the level, as the game does
 // (FUN_0044b91b): by the way in from the level left last (FUN_0044b3e1), with
 // the camera of that way, and runs the level's script and the way's (which
@@ -2023,6 +2095,7 @@ void showCameraNumber(Viewer& v, int number)
 // level does not say, on the floor in the middle of the picture (or lower)
 void placeCharacterAtStart(Viewer& v, bool keepCamera)
 {
+    markLevelVisited(v);
     v.placed = false;
     v.stepKnown = false;
     const LevelEntry* entry = v.logicLoaded ? chooseEntry(v.logic, v.fromLevel) : nullptr;
@@ -2379,6 +2452,7 @@ void startActorEffects(Viewer& v, size_t actor, int first);
 void clearScreenEffects(Viewer& v)
 {
     v.fadeOn = false;
+    v.fadeWaiting = false;
     v.shakeLeft = 0;
     v.bandsOn = false;
     v.bands = 0;
@@ -2416,6 +2490,23 @@ void recallObjects(Viewer& v)
             o.shadowVisible = (kept & 4) != 0;
         }
     }
+}
+
+// The radio scene of no message by hero, as a game starts (FUN_0044d0a3:
+// Aline's +8 is 0: 104; Carnby 103)
+void setHeroRadio(Viewer& v)
+{
+    v.scripts.setDefaultRadio(v.character == 1 ? 104 : 103);
+}
+
+// What another game left going ends (on loading, a new game, the title):
+// its radio scene, its voice, its subtitle and the hero led by a scene
+void endScenes(Viewer& v)
+{
+    v.radio.stop();
+    leadHero(v, false);
+    v.voiceHandle = -1;
+    v.scripts.setSubtitle("");
 }
 
 void goToLevel(Viewer& v, int level)
@@ -2575,6 +2666,11 @@ public:
         v_.fadeTo = to;
         v_.fadeTime = 0;
         v_.fadeDuration = float(milliseconds);
+    }
+    void fadeOutWaiting(int milliseconds) override
+    {
+        fadeScene(true, 0, 255, milliseconds);
+        v_.fadeWaiting = milliseconds > 0;
     }
     void shakeScreen(int amplitude, int milliseconds) override
     {
@@ -2907,7 +3003,8 @@ public:
     }
     void fadeOut(int milliseconds) override
     {
-        v_.fadeOn = milliseconds > 0;
+        // The game waits for it, as for scripts' function 16 (FUN_00419571)
+        v_.fadeOn = v_.fadeWaiting = milliseconds > 0;
         v_.fadeBlack = true;
         v_.fadeFrom = 0;
         v_.fadeTo = 255;
@@ -2966,6 +3063,22 @@ private:
     Viewer& v_;
 };
 
+// Whether the hero may call on the radio (readHeroControls): it is free
+// (+0x35C: not dead, hurt or held) and no actor of the level is here or
+// coming (FUN_00449a93: their +0x2B2 is not 1 nor 3)
+bool radioAllowed(const Viewer& v)
+{
+    using S = CharacterState;
+    if (v.mover.state == S::Dead || v.mover.state == S::Hurt || v.mover.state == S::Held)
+        return false;
+    if (!v.logicLoaded)
+        return false;
+    for (const LevelActor& actor : v.logic.actors)
+        if (actor.presence == ActorPresence::Here || actor.presence == ActorPresence::Coming)
+            return false;
+    return true;
+}
+
 // The scene of the radio a script asked for, and a frame of the one playing;
 // when it is over, the numbered script it was given starts (FUN_0044da0a)
 void stepRadio(Viewer& v, float frameMilliseconds)
@@ -2976,6 +3089,8 @@ void stepRadio(Viewer& v, float frameMilliseconds)
         std::string name = asked.name;
         while (!name.empty() && (name.front() == '\\' || name.front() == '/'))
             name.erase(name.begin());
+        v.flashlightBeforeRadio = v.flashlightOn;
+        v.radioSceneOfRadio = name.compare(0, 6, "radio\\") == 0;
         if (!v.radio.start((std::filesystem::path(v.data) / name).string(), asked.script, actions)) {
             if (asked.script >= 0)
                 v.scripts.startEvent(asked.script);
@@ -2986,6 +3101,11 @@ void stepRadio(Viewer& v, float frameMilliseconds)
     const bool was = v.radio.running();
     v.radio.step(frameMilliseconds, actions, after);
     if (was && !v.radio.running()) {
+        // The flashlight on again if it was before the radio (ours)
+        if (v.radioSceneOfRadio && v.flashlightBeforeRadio && !v.flashlightOn) {
+            v.flashlightOn = true;
+            showCamera(v);
+        }
         if (after >= 0)
             v.scripts.startEvent(after);
         showTitle(v);
@@ -6202,9 +6322,14 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
     v.allActors = false;
     v.notice.clear();
     v.music.stopAll();
+    stopAllVoices();
+    holdVoices(false);
+    endScenes(v);
+    clearScreenEffects(v);
     v.scripts.freeMusicChannels();
     changeLevel(v, 0);
     loadLogic(v);
+    setHeroRadio(v);
     v.scripts.state() = g.state;
     recallObjects(v);
     if (g.variables.size() == v.scripts.variables().size())
@@ -6236,6 +6361,7 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
     }
     if (v.logicLoaded)
         v.scripts.startScript(v.logic.levelScript);
+    markLevelVisited(v);
     showTitle(v);
     return true;
 }
@@ -6289,6 +6415,10 @@ void startNewGame(Viewer& v, int hero)
     v.still = false;
     v.flashlightOn = true;
     v.allActors = false;
+    stopAllVoices();
+    holdVoices(false);
+    endScenes(v);
+    clearScreenEffects(v);
     changeLevel(v, 0);
     showCamera(v);
     loadLogic(v);
@@ -6299,6 +6429,7 @@ void startNewGame(Viewer& v, int hero)
     v.musicChannels.clear();
     v.scripts.setWeapons(&v.characters[v.character].weapons);
     giveStartingItems(v, hero);
+    setHeroRadio(v);
     v.notice.clear();
     placeCharacterAtStart(v, false);
     showTitle(v);
@@ -6308,6 +6439,8 @@ void startNewGame(Viewer& v, int hero)
 // game (the layer back to the game's font)
 void showMenuScreen(Viewer& v, MenuScreen screen)
 {
+    if (screen == MenuScreen::Playing)
+        holdVoices(false);
     v.menu.screen = screen;
     v.menu.leaving = -1;
     v.titleIdleSince = milliseconds();
@@ -6537,7 +6670,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         playMenuSound(v, sounds, 3);
         return true;
     }
-    if (p.screen == PauseScreen::Video && p.chosen < 5 && (left || right)) {
+    if (p.screen == PauseScreen::Video && p.chosen < 6 && (left || right)) {
         playMenuSound(v, sounds, 3);
         changeVideoSetting(v, p.chosen, left ? -1 : 1);
         return true;
@@ -6599,7 +6732,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         }
         break;
     case PauseScreen::Video:
-        if (chosen < 5) {
+        if (chosen < 6) {
             playMenuSound(v, sounds, 3);
             changeVideoSetting(v, chosen, 1);
         } else {
@@ -6645,6 +6778,7 @@ void showVideoSettings(Viewer& v)
     v.menu.verticalSync = v.settings.verticalSync;
     v.menu.fullscreen = v.settings.fullscreen;
     v.menu.antialiasing = v.settings.antialiasing;
+    v.menu.softShadows = v.settings.softShadows;
     int width = 0, height = 0;
     windowPixelSize(width, height);
     const int h = v.settings.resolution;
@@ -6660,8 +6794,9 @@ void showVideoSettings(Viewer& v)
 
 // Video (ours), in the rows' order: fullscreen or a window (which 0), the
 // resolution (1: in a window its size, on the whole screen the height
-// drawn), the edges smoothed (2), the frame rate (3) to the next or the one
-// before (step), the vertical sync on or off (4); kept and used at once
+// drawn), the edges smoothed (2), soft or original shadows (3), the frame
+// rate (4) to the next or the one before (step), the vertical sync on or off
+// (5); kept and used at once
 void changeVideoSetting(Viewer& v, int which, int step)
 {
     if (which == 0) {
@@ -6677,6 +6812,8 @@ void changeVideoSetting(Viewer& v, int which, int step)
     } else if (which == 2)
         v.settings.antialiasing = nextAntialiasing(v.settings.antialiasing, step);
     else if (which == 3)
+        v.settings.softShadows = !v.settings.softShadows;
+    else if (which == 4)
         v.settings.frameRate = nextFrameRate(v.settings.frameRate, step);
     else
         v.settings.verticalSync = !v.settings.verticalSync;
@@ -6690,6 +6827,8 @@ void goToTitle(Viewer& v)
 {
     v.music.stopAll();
     stopAllVoices();
+    holdVoices(false);
+    endScenes(v);
     clearScreenEffects(v);
     v.menu.playing = false;
     openMenu(v, MenuScreen::Title, kTitleNewGame);
@@ -6816,8 +6955,9 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
                                item == kDisplayMode   ? 0
                                : item == kResolution    ? 1
                                : item == kAntialiasing  ? 2
-                               : item == kFrameRate     ? 3
-                                                        : 4,
+                               : item == kSoftShadows   ? 3
+                               : item == kFrameRate     ? 4
+                                                        : 5,
                                left ? -1 : 1);
         }
     } else if (m.screen == MenuScreen::Volume) {
@@ -6922,6 +7062,166 @@ bool useOnText(Viewer& v);
 // is pressed after being let go (FUN_004a456b); function 63's stays behind
 // the message that follows (shown over it, with its keys) and goes with it.
 // Then the camera comes back. False if there is none (a game frame)
+// Opens the game's map (FUN_00485418): its sound (ingame2's 4), the plans of
+// the level the hero is in, the camera's first
+void openMap(Viewer& v)
+{
+    const int hero = v.character < v.characters.size() && v.characters[v.character].file[0] == 'A' ? 1 : 0;
+    if (v.map.hero != hero && !loadMapScreen(v.data, hero, v.menu.inGame, v.map))
+        return;
+    if (v.levelIndex >= v.levels.size() || v.character >= v.characters.size())
+        return;
+    const int level = v.levels[v.levelIndex];
+    const int camera = v.cameras.empty() ? 0 : v.cameras[v.cameraIndex];
+    const bool drawn = openMapScreen(v.map, v.data, level, camera, v.mover.x, v.mover.y, v.mover.heading,
+                                     v.scripts.variables());
+    playLog(v, "map opened: plan " + std::to_string(v.map.planNumber) + (drawn ? "" : " (none)") + ", "
+                   + std::to_string(v.map.plans.size()) + " plans, hero " + (v.map.toScale ? "shown" : "not shown"));
+    playMenuSound(v, "menu\\ingame2.", 4);
+    setOverlayImage(v.map.atlasWidth, v.map.atlasHeight, v.map.atlas.data(), true);
+    v.mapOpening = true;
+    v.mapLastFrame = milliseconds();
+}
+
+// A frame of the map, if open: the player's keys move it (the arrows), bring
+// it nearer or farther (run, inventory), take it back (use), change the
+// plan (aim, free look) and close it (map, radio; also Esc, ours). False if
+// the map is not open
+// Our tools menu (F1, in every build; not the game's): exports every
+// background and mask of the game for the player to remake them (shown from
+// UserData\Backgrounds and UserData\Masks, customBackgrounds.h). The game waits under it.
+// True while it is open
+bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyPress>& keys)
+{
+    bool toggle = false, choose = false, close = false;
+    int step = 0;
+    for (KeyPress key : keys) {
+        toggle = toggle || key == KeyPress::Tools;
+        choose = choose || key == KeyPress::Confirm;
+        close = close || key == KeyPress::Quit;
+    }
+    if (!v.toolsOpen) {
+        if (!toggle || !v.menuLoaded)
+            return false;
+        v.toolsOpen = true;
+        v.toolsRow = 0;
+        v.toolsMouseHeld = true;
+        if (v.menu.screen == MenuScreen::Playing)
+            holdVoices(true);
+        return true;
+    }
+    const GameControls& game = v.gameKeys;
+    for (int code : codes) {
+        if (isControl(game, kActionUp, code))
+            step--;
+        else if (isControl(game, kActionDown, code))
+            step++;
+        else if (isControl(game, kActionUse, code))
+            choose = true;
+    }
+    constexpr int kRows = 2;  // export, close
+    v.toolsRow = (v.toolsRow + step + kRows * 8) % kRows;
+    // The mouse: over a button it is the chosen one; let go on it, chosen
+    ToolsMenuMouse mouse;
+    mousePixelPosition(mouse.x, mouse.y);
+    const bool held = mouseButtonHeld(false);
+    mouse.clicked = v.toolsMouseHeld && !held;
+    v.toolsMouseHeld = held;
+    int hovered = -1, clicked = -1;
+    const GameLanguage language = v.menu.language;
+    const auto text = [&](OwnText t) { return latin1ToUtf8(ownText(language, t)); };
+    ToolsMenuView view;
+    view.title = text(OwnText::Tools);
+    view.subtitle = "Alone in the Dark: The New Nightmare \xE2\x80\x93 Classic Reborn";
+    view.section = text(OwnText::BackgroundsSection);
+    view.help = text(OwnText::BackgroundsHelp);
+    view.buttons = { text(OwnText::ExportBackgrounds), text(OwnText::Close) };
+    view.chosen = v.toolsRow;
+    const BackgroundExport& e = v.backgroundExport;
+    if (e.running() || e.finished()) {
+        view.progressShown = true;
+        view.progressDone = e.finished();
+        view.progress = e.camerasTotal() > 0 ? float(e.camerasDone()) / float(e.camerasTotal()) : 0.0f;
+        view.progressText = text(e.finished() ? OwnText::ExportDone : OwnText::Exporting) + ": "
+                            + std::to_string(e.camerasDone()) + " / " + std::to_string(e.camerasTotal()) + "  \xE2\x80\xA2  "
+                            + std::to_string(e.filesWritten()) + " PNG";
+        if (e.failures() > 0)
+            view.progressText += "  \xE2\x80\xA2  " + std::to_string(e.failures()) + " errors";
+    }
+    view.notes.push_back(text(OwnText::ExportFolder) + " UserData\\Exports\\Backgrounds, UserData\\Exports\\Masks");
+    view.notes.push_back(text(OwnText::CustomFolder) + " UserData\\Backgrounds, UserData\\Masks");
+    view.keys = text(OwnText::ToolsKeys);
+    int windowWidth = 0, windowHeight = 0;
+    windowPixelSize(windowWidth, windowHeight);
+    drawToolsMenu(view, windowWidth, windowHeight, mouse, hovered, clicked);
+    if (hovered >= 0)
+        v.toolsRow = hovered;
+    if (clicked >= 0) {
+        v.toolsRow = clicked;
+        choose = true;
+    }
+    if (choose && v.toolsRow == 0)
+        v.backgroundExport.start(v.data);
+    if (toggle || close || (choose && v.toolsRow == 1)) {
+        v.toolsOpen = false;
+        hideToolsMenu();
+        if (v.menu.screen == MenuScreen::Playing)
+            holdVoices(false);
+        return false;
+    }
+    return true;
+}
+
+bool mapFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyPress>& keys)
+{
+    if (!v.map.open)
+        return false;
+    const GameControls& game = v.gameKeys;
+    MapInput input;
+    input.left = controlHeld(game, kActionLeft);
+    input.right = controlHeld(game, kActionRight);
+    input.up = controlHeld(game, kActionUp);
+    input.down = controlHeld(game, kActionDown);
+    input.nearer = controlHeld(game, kActionRun);
+    input.farther = controlHeld(game, kActionInventory);
+    for (int code : codes) {
+        input.next = input.next || isControl(game, kActionAim, code);
+        input.previous = input.previous || isControl(game, kActionFreeLook, code);
+        input.reset = input.reset || isControl(game, kActionUse, code);
+        input.close = input.close || isControl(game, kActionMap, code) || isControl(game, kActionRadio, code);
+    }
+    for (KeyPress key : keys)
+        input.close = input.close || key == KeyPress::Quit;
+    const uint64_t now = milliseconds();
+    const float elapsed = float(std::min<uint64_t>(now - v.mapLastFrame, 100));
+    v.mapLastFrame = now;
+    const MapEvents events = stepMapScreen(v.map, v.data, input, v.mapOpening ? 0.0f : elapsed, v.scripts.variables());
+    v.mapOpening = false;
+    const char* bank = v.map.hero == 1 ? "int\\map1." : "int\\map2.";
+    for (int slot : events.sounds)
+        playMenuSound(v, bank, slot);
+    // Its sound goes round while the plan moves (slot 6)
+    if (events.moving && v.mapMovingVoice < 0) {
+        const std::vector<int> samples = bankSamples(v, bank);
+        if (samples.size() > 6)
+            v.mapMovingVoice = playSampleAt(v, samples[6], nullptr, 60, 0, true);
+    } else if ((!events.moving || events.closed || v.map.closing) && v.mapMovingVoice >= 0) {
+        stopVoice(v.mapMovingVoice);
+        v.mapMovingVoice = -1;
+    }
+    if (events.closed) {
+        setOverlayShapes({});
+        playLog(v, "map closed");
+        showMenuScreen(v, MenuScreen::Playing);
+        showCamera(v);
+        return false;
+    }
+    hideScene();
+    setOverlayShapes(mapShapes(v.map, v.scripts.state().levels, v.scripts.variables()));
+    setOverlay(mapRects(v.map));
+    return true;
+}
+
 bool documentFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyPress>& keys)
 {
     const LevelScripts::Document* document = v.scripts.document();
@@ -7306,12 +7606,81 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
 
 } // namespace
 
+// A test that plays its own keys (--test-steps, development builds), so the
+// player can go on using the computer: steps parted by spaces, W<ms> wait,
+// P<key> press (let go 80 ms later), D<key> hold, U<key> let go, S<name> save
+// the next frame to <--test-shots><name>.bmp, Q quit. Keys by SDL's names:
+// W, E, Escape, Right, F3...
+struct TestSteps {
+    std::vector<std::string> steps;
+    size_t next = 0;
+    uint64_t waitUntil = 0;
+    std::vector<std::pair<int, uint64_t>> letGo;  // keys pressed and when they go up
+    std::string shots;                            // where the captures go (a path and a start of name)
+    bool started = false;
+    bool begun = false;  // the game was ready: the steps' clock runs from then
+
+    void start(const std::string& text)
+    {
+        size_t at = 0;
+        while (at < text.size()) {
+            const size_t end = std::min(text.find(' ', at), text.size());
+            if (end > at)
+                steps.push_back(text.substr(at, end - at));
+            at = end + 1;
+        }
+        started = true;
+    }
+    bool running() const { return started; }
+
+    // A frame: the keys due go up and the steps due run, from the first
+    // frame the game is ready (being played, or the title). False to quit
+    bool step(uint64_t now, bool ready)
+    {
+        if (!started || (!begun && !ready))
+            return true;
+        begun = true;
+        for (auto k = letGo.begin(); k != letGo.end();)
+            if (now >= k->second) {
+                pressTestKey(k->first, false);
+                k = letGo.erase(k);
+            } else
+                ++k;
+        while (next < steps.size() && now >= waitUntil) {
+            const std::string& s = steps[next++];
+            const char kind = s[0];
+            const std::string rest = s.substr(1);
+            if (kind == 'W')
+                waitUntil = now + uint64_t(std::max(std::atoi(rest.c_str()), 0));
+            else if (kind == 'S') {
+                requestScreenshot(shots + rest + ".bmp");
+                waitUntil = now + 150;  // drawn and saved before the next step
+            }
+            else if (kind == 'Q')
+                return false;
+            else if (kind == 'P' || kind == 'D' || kind == 'U') {
+                const int code = directInputCodeOfName(rest);
+                if (code < 0) {
+                    playLogLine("test: unknown key " + rest);
+                    continue;
+                }
+                pressTestKey(code, kind != 'U');
+                playLogLine("test: " + s + " (code " + std::to_string(code) + ")");
+                if (kind == 'P')
+                    letGo.push_back({ code, now + 80 });
+            }
+        }
+        return true;
+    }
+};
+
 int main(int argc, char* argv[])
 {
     Viewer viewer;
     RendererChoice renderer = RendererChoice::Auto;
     int startLevel = -1, startCamera = -1;
     int startHero = 0;  // --hero carnby|aline, with --level
+    TestSteps testSteps;  // --test-steps, --test-shots
     float startAt[3] = {};
     int startAtGiven = 0;  // how many of x, y, z
     bool originalKeys = false;
@@ -7333,11 +7702,19 @@ int main(int argc, char* argv[])
             startHero = std::strcmp(argv[++i], "aline") == 0 ? 1 : 0;
         else if (std::strcmp(argv[i], "--at") == 0 && i + 1 < argc)
             startAtGiven = std::sscanf(argv[++i], "%f,%f,%f", &startAt[0], &startAt[1], &startAt[2]);
+        else if (std::strcmp(argv[i], "--test-steps") == 0 && i + 1 < argc)
+            testSteps.start(argv[++i]);
+        else if (std::strcmp(argv[i], "--test-shots") == 0 && i + 1 < argc)
+            testSteps.shots = argv[++i];
 #endif
     }
 
     playLogStart();
     playLogLine(std::string("version ") + NEWNIGHTMARE_VERSION);
+    // A test plays its own keys: the player's are left out, nothing is heard
+    // and the window takes no focus
+    if (testSteps.running())
+        setTestInput(true);
     if (!openWindow(kTitle, 1280, 960)) {
         std::fprintf(stderr, "SDL: %s\n", lastWindowError().c_str());
         return 1;
@@ -7396,6 +7773,10 @@ int main(int argc, char* argv[])
     if (startAudio())
         loadSoundBanks(viewer.data, viewer.soundBanks);
     applySoundSettings(viewer.settings);
+    if (testSteps.running()) {
+        muteAudio(true);
+        viewer.settings.fullscreen = false;  // only for this run: never saved by a test
+    }
     applyVideoSettings(viewer.settings);
     applyDisplaySettings(viewer.settings);
     viewer.music.setup(&viewer.soundBanks, [&viewer](const std::string& name) { return sampleNamed(viewer, name); });
@@ -7424,6 +7805,7 @@ int main(int argc, char* argv[])
         viewer.cameraIndex = size_t(camera - viewer.cameras.begin());
     showCamera(viewer);
     loadLogic(viewer);
+    setHeroRadio(viewer);
     placeCharacterAtStart(viewer, camera != viewer.cameras.end());  // a camera asked for stays
     if (startAtGiven >= 2 && viewer.placed) {
         // To test: the hero at a place of the world (x, y), on its floor
@@ -7459,6 +7841,8 @@ int main(int argc, char* argv[])
     viewer.scripts.setWorld(&world);
     int framesDrawn = 0;  // the window shows once the first is drawn
     while (pollWindowEvents(keys, codes)) {
+        if (!testSteps.step(milliseconds(), viewer.logicLoaded || viewer.menu.screen != MenuScreen::Playing))
+            break;
         if (framesDrawn < 2 && ++framesDrawn == 2)
             showWindow();
         padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing, codes, keys);
@@ -7472,6 +7856,15 @@ int main(int argc, char* argv[])
         // A video: only its keys
         if (movieFrame(viewer, codes, keys)) {
             viewer.titleIdleSince = milliseconds();  // the two minutes count only on the title
+            codes.clear();
+            keys.clear();
+            windowPixelSize(width, height);
+            lastFrame = milliseconds();
+            drawFrame(width, height);
+            continue;
+        }
+        // Our tools menu (F1): only its keys, over whatever is shown
+        if (toolsFrame(viewer, codes, keys)) {
             codes.clear();
             keys.clear();
             windowPixelSize(width, height);
@@ -7592,6 +7985,17 @@ int main(int argc, char* argv[])
             drawFrame(width, height);
             continue;
         }
+        // The map: the game waits
+        if (mapFrame(viewer, codes, keys)) {
+            codes.clear();
+            keys.clear();
+            windowPixelSize(width, height);
+            viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            viewer.music.takeSignals();  // the game is not playing: no scripts
+            lastFrame = milliseconds();
+            drawFrame(width, height);
+            continue;
+        }
         // A puzzle screen: the game waits
         if (puzzleFrame(viewer)) {
             codes.clear();
@@ -7614,6 +8018,31 @@ int main(int argc, char* argv[])
             drawFrame(width, height);
             continue;
         }
+        // The fade to black of scripts' function 16: the whole game waits for
+        // it, only the fade is drawn; no button counts (FUN_00419571)
+        if (viewer.fadeWaiting) {
+            codes.clear();
+            keys.clear();
+            windowPixelSize(width, height);
+            const uint64_t now = milliseconds();
+            const float frameMilliseconds = float(std::min<uint64_t>(now - lastFrame, 100));
+            lastFrame = now;
+            viewer.fadeTime += frameMilliseconds;
+            const float value = std::min(viewer.fadeTime / std::max(viewer.fadeDuration, 1.0f), 1.0f);
+            setSceneFade(value, 0.0f);
+            if (value >= 1.0f) {
+                viewer.fadeWaiting = viewer.fadeOn = false;
+                viewer.fadeWaitEnded = true;
+            }
+            viewer.music.update(frameMilliseconds);
+            viewer.music.takeSignals();  // the game is not playing: no scripts
+            drawFrame(width, height);
+            continue;
+        }
+        if (viewer.fadeWaitEnded) {
+            codes.clear();
+            keys.clear();
+        }
         bool quit = false;
         // The game's keys: use (action, or answer and close what a script
         // shows), left and right (choose an answer), flashlight
@@ -7634,6 +8063,11 @@ int main(int argc, char* argv[])
                     viewer.chosenAnswer = (viewer.chosenAnswer + (isControl(game, kActionRight, code) ? 1 : n - 1)) % n;
             } else if (isControl(game, kActionInventory, code) && viewer.menuLoaded && !question && !gameLeads) {
                 openInventory(viewer);
+            } else if (isControl(game, kActionMap, code) && viewer.menuLoaded && !question && !gameLeads) {
+                openMap(viewer);
+            } else if (isControl(game, kActionRadio, code) && !question && !gameLeads && radioAllowed(viewer)) {
+                // The radio key (readHeroControls, DAT_00525ccd)
+                viewer.scripts.callRadio(true);
             } else if (isControl(game, kActionFlashlight, code) && !gameLeads) {
                 viewer.flashlightOn = !viewer.flashlightOn;
                 showCamera(viewer);
@@ -7786,6 +8220,9 @@ int main(int argc, char* argv[])
                 // menu files, it quits)
                 if (viewer.menuLoaded) {
                     viewer.menu.playing = true;
+                    // The game's sounds wait with it (the voice of a scene
+                    // stops in the middle of its words; ours)
+                    holdVoices(true);
                     openPause(viewer.menu);
                     showMenuScreen(viewer, MenuScreen::Pause);
                 } else
@@ -7842,6 +8279,7 @@ int main(int argc, char* argv[])
             showTitle(viewer);
         }
         updateCharacter(viewer, buttons, frameMilliseconds);
+        viewer.fadeWaitEnded = false;  // the scripts went on
         logChanges(viewer);
         stepScreenEffects(viewer, frameMilliseconds);
         endGameAsked(viewer);

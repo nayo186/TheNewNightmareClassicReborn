@@ -27,6 +27,8 @@ struct GameSettings {
     // Ours (Video): the 3D's edges smoothed with that many samples a pixel
     // (2, 4, 8; 0 off)
     int antialiasing = 4;
+    // Ours (Video): the shadows with soft edges, or hard as the game's
+    bool softShadows = true;
     GameControls controls = defaultGameControls();
     std::string gameFolder;  // where the game was found (its folder is only read)
 };
