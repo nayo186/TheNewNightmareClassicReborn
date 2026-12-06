@@ -166,6 +166,7 @@ TexturePair s_picture;
 std::vector<uint8_t> s_mask;
 int s_maskWidth = 0, s_maskHeight = 0;
 bool s_maskChanged = false;
+bool s_maskSmooth = false;  // the player's mask: read smoothly, its edge blended (ours)
 bgfx::TextureHandle s_maskTexture = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_maskSampler = BGFX_INVALID_HANDLE;
 std::vector<MeshVertex> s_foregroundPoints;
@@ -218,6 +219,13 @@ float s_spotPlace[4] = {}, s_spotAim[4] = { 0, 1, 0, 625 }, s_spotColour[4] = { 
 bool s_mirrorOn = false;
 float s_mirrorRect[4] = {};
 float s_mirrorSpotPlace[4] = {}, s_mirrorSpotAim[4] = {};
+// The mirror's glass: its mask (of the rectangle) and its texture
+std::vector<uint8_t> s_glass;
+int s_glassWidth = 0, s_glassHeight = 0;
+bool s_glassChanged = false;
+bgfx::TextureHandle s_glassTexture = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_glassSampler = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_glassUniform = BGFX_INVALID_HANDLE;
 // The lights of type 2 over the scene: xyz place, w reach squared; rgb colour, w 1 if on
 float s_pointPlace[kMaxSceneLights][4] = {}, s_pointColour[kMaxSceneLights][4] = {};
 bool s_pointLightsOn = false;
@@ -248,6 +256,11 @@ uint64_t s_scaledSamples = 0;  // the multisampling flag s_scaled was made with
 // The image of the light: 640 x 480 like the pictures, with depth. Black when off
 constexpr uint16_t kBeamWidth = 640, kBeamHeight = 480;
 bgfx::FrameBufferHandle s_beam = BGFX_INVALID_HANDLE;
+// With the player's backgrounds (ours) the light's image four times as big:
+// at the game's size its edges (an object seen only lit, as a coffin) are
+// steps of the game's pixels over a sharp picture
+constexpr uint16_t kBigBeamScale = 4;
+bgfx::FrameBufferHandle s_bigBeam = BGFX_INVALID_HANDLE;
 bgfx::ProgramHandle s_beamProgram = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_beamSampler = BGFX_INVALID_HANDLE;
 bgfx::TextureHandle s_blackTexture = BGFX_INVALID_HANDLE;
@@ -303,6 +316,26 @@ void makeShadowImages(int width, int height)
     s_shadowHeight = height;
 }
 
+void destroyGlassTexture()
+{
+    if (bgfx::isValid(s_glassTexture))
+        bgfx::destroy(s_glassTexture);
+    s_glassTexture = BGFX_INVALID_HANDLE;
+}
+
+// Uploads the mirror's glass, read smoothly (it is finer than the picture)
+void uploadGlass()
+{
+    if (!s_glassChanged)
+        return;
+    destroyGlassTexture();
+    if (!s_glass.empty())
+        s_glassTexture = bgfx::createTexture2D(uint16_t(s_glassWidth), uint16_t(s_glassHeight), false, 1,
+                                               bgfx::TextureFormat::R8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+                                               bgfx::copy(s_glass.data(), uint32_t(s_glass.size())));
+    s_glassChanged = false;
+}
+
 void destroyMaskTexture()
 {
     if (bgfx::isValid(s_maskTexture))
@@ -311,7 +344,8 @@ void destroyMaskTexture()
 }
 
 // Uploads the mask, read pixel by pixel (no smoothing: its pieces lie side by
-// side on the sheet and must not mix)
+// side on the sheet and must not mix); the player's, big, read smoothly (they
+// mix only half a pixel of theirs at the pieces' sides)
 void uploadMask()
 {
     if (!s_maskChanged)
@@ -320,7 +354,8 @@ void uploadMask()
     if (!s_mask.empty())
         s_maskTexture = bgfx::createTexture2D(uint16_t(s_maskWidth), uint16_t(s_maskHeight), false, 1,
                                               bgfx::TextureFormat::R8,
-                                              BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT,
+                                              BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP
+                                                  | (s_maskSmooth ? 0 : BGFX_SAMPLER_POINT),
                                               bgfx::copy(s_mask.data(), uint32_t(s_mask.size())));
     s_maskChanged = false;
 }
@@ -703,6 +738,9 @@ bool initRenderer(RendererChoice choice, int width, int height)
     s_highlightUniform = bgfx::createUniform("u_highlight", bgfx::UniformType::Vec4);
     s_ambientUniform = bgfx::createUniform("u_ambient", bgfx::UniformType::Vec4);
     s_lookUniform = bgfx::createUniform("u_look", bgfx::UniformType::Vec4);
+    s_glassSampler = bgfx::createUniform("s_glass", bgfx::UniformType::Sampler);
+    s_glassUniform = bgfx::createUniform("u_glass", bgfx::UniformType::Vec4);
+    s_glassChanged = true;
 
     s_beamProgram = loadShaderProgram("beam");
     s_beamSampler = bgfx::createUniform("s_beam", bgfx::UniformType::Sampler);
@@ -764,6 +802,9 @@ void shutdownRenderer()
     if (bgfx::isValid(s_beam))
         bgfx::destroy(s_beam);
     s_beam = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(s_bigBeam))
+        bgfx::destroy(s_bigBeam);
+    s_bigBeam = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(s_scaled))
         bgfx::destroy(s_scaled);
     s_scaled = BGFX_INVALID_HANDLE;
@@ -772,6 +813,9 @@ void shutdownRenderer()
     destroyHandle(s_foregroundProgram);
     destroyHandle(s_modelProgram);
     destroyHandle(s_modelSampler);
+    destroyHandle(s_glassSampler);
+    destroyHandle(s_glassUniform);
+    destroyGlassTexture();
     if (bgfx::isValid(s_uiTexture))
         bgfx::destroy(s_uiTexture);
     s_uiTexture = BGFX_INVALID_HANDLE;
@@ -833,6 +877,17 @@ void setMirror(bool on, const float rect[4], const float spotPlace[3], const flo
         s_mirrorRect[k] = rect[k];
 }
 
+void setMirrorGlass(const uint8_t* mask, int width, int height)
+{
+    if (mask && width > 0 && height > 0)
+        s_glass.assign(mask, mask + size_t(width) * size_t(height));
+    else
+        s_glass.clear();
+    s_glassWidth = s_glass.empty() ? 0 : width;
+    s_glassHeight = s_glass.empty() ? 0 : height;
+    s_glassChanged = true;
+}
+
 void setSceneLights(const std::vector<SceneLight>& lights)
 {
     s_pointLightsOn = false;
@@ -854,7 +909,7 @@ void setCameraFocal(float focal)
 }
 
 void setForegroundMesh(const std::vector<MeshVertex>& points, const std::vector<uint32_t>& triangles,
-                       size_t roomCount, int width, int height, const uint8_t* mask)
+                       size_t roomCount, int width, int height, const uint8_t* mask, bool smoothMask)
 {
     s_foregroundPoints = points;
     s_foregroundTriangles = triangles;
@@ -863,6 +918,7 @@ void setForegroundMesh(const std::vector<MeshVertex>& points, const std::vector<
     s_mask.assign(mask, mask + size_t(width) * height);
     s_maskWidth = width;
     s_maskHeight = height;
+    s_maskSmooth = smoothMask;
     s_maskChanged = true;
 }
 
@@ -1051,7 +1107,7 @@ void drawFrame(int windowWidth, int windowHeight)
     const float camera[4] = { s_picture.width > 0 ? s_focal / (0.5f * 640.0f) * sx : 0.0f,
                               s_picture.height > 0 ? s_focal / (0.5f * 480.0f) * sy : 0.0f,
                               kFar / (kFar - kNear), -kNear * kFar / (kFar - kNear) };
-    const float highlight[4] = { s_highlight ? 1.0f : 0.0f, 0, 0, 0 };
+    const float highlight[4] = { s_highlight ? 1.0f : 0.0f, s_maskSmooth ? 1.0f : 0.0f, 0, 0 };
     // The scene shaken: in clip space for the shaders, in the window for the
     // foreground's look-up of the picture
     const float shakeX = 2.0f * sx * s_shake[0] / 640.0f, shakeY = -2.0f * sy * s_shake[1] / 480.0f;
@@ -1068,8 +1124,19 @@ void drawFrame(int windowWidth, int windowHeight)
     if ((s_spotPlace[3] > 0.0f || s_pointLightsOn) && s_focal > 0.0f && s_picture.ready() && bgfx::isValid(s_maskTexture)
         && bgfx::isValid(s_beam)
         && copyPoints(s_foregroundPoints, s_textureLayout, meshPoints)) {
-        bgfx::setViewFrameBuffer(kBeamView, s_beam);
-        bgfx::setViewRect(kBeamView, 0, 0, kBeamWidth, kBeamHeight);
+        const uint16_t scale = s_maskSmooth ? kBigBeamScale : 1;
+        if (scale > 1 && !bgfx::isValid(s_bigBeam)) {
+            const uint64_t flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+            bgfx::TextureHandle a[2] = {
+                bgfx::createTexture2D(kBeamWidth * scale, kBeamHeight * scale, false, 1, bgfx::TextureFormat::RGBA8, flags),
+                bgfx::createTexture2D(kBeamWidth * scale, kBeamHeight * scale, false, 1, bgfx::TextureFormat::D24S8,
+                                      BGFX_TEXTURE_RT_WRITE_ONLY)
+            };
+            s_bigBeam = bgfx::createFrameBuffer(2, a, true);
+        }
+        const bgfx::FrameBufferHandle target = scale > 1 ? s_bigBeam : s_beam;
+        bgfx::setViewFrameBuffer(kBeamView, target);
+        bgfx::setViewRect(kBeamView, 0, 0, kBeamWidth * scale, kBeamHeight * scale);
         bgfx::touch(kBeamView);
         const float wholeCamera[4] = { s_focal / (0.5f * float(kBeamWidth)), s_focal / (0.5f * float(kBeamHeight)),
                                        kFar / (kFar - kNear), -kNear * kFar / (kFar - kNear) };
@@ -1090,7 +1157,7 @@ void drawFrame(int windowWidth, int windowHeight)
             bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
             bgfx::submit(kBeamView, s_beamProgram);
         }
-        beam = bgfx::getTexture(s_beam, 0);
+        beam = bgfx::getTexture(target, 0);
     }
 
     if (s_picture.ready() && bgfx::getAvailTransientVertexBuffer(6, s_textureLayout) == 6) {
@@ -1256,6 +1323,7 @@ void drawFrame(int windowWidth, int windowHeight)
     // drawn after the solid models, and would cover those
     bgfx::TransientVertexBuffer modelPoints;
     const bool modelsReady = s_focal > 0.0f && copyPoints(s_modelPoints, s_modelLayout, modelPoints);
+    uploadGlass();
     auto drawModelParts = [&](bool seeThrough) {
         if (!modelsReady)
             return;
@@ -1284,9 +1352,18 @@ void drawFrame(int windowWidth, int windowHeight)
                 const float y1 = top + (s_mirrorRect[1] + s_mirrorRect[3]) / 480.0f * pictureHeight;
                 bgfx::setScissor(uint16_t(std::max(x0, 0.0f)), uint16_t(std::max(y0, 0.0f)),
                                  uint16_t(std::max(x1 - std::max(x0, 0.0f), 0.0f)), uint16_t(std::max(y1 - std::max(y0, 0.0f), 0.0f)));
+                // And only on its glass (ours): the shader reads the glass's
+                // mask where the pixel falls in the rectangle
+                const bool glass = bgfx::isValid(s_glassTexture) && x1 > x0 && y1 > y0;
+                const float place[4] = { x0, y0, glass ? 1.0f / (x1 - x0) : 0.0f, glass ? 1.0f / (y1 - y0) : 0.0f };
+                bgfx::setUniform(s_glassUniform, place);
+                bgfx::setTexture(1, s_glassSampler, glass ? s_glassTexture : s_whiteTexture);
             } else {
                 bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
                 bgfx::setUniform(s_spotAimUniform, s_spotAim);
+                const float none[4] = {};
+                bgfx::setUniform(s_glassUniform, none);
+                bgfx::setTexture(1, s_glassSampler, s_whiteTexture);
             }
             bgfx::setUniform(s_spotColourUniform, s_spotColour);
             // A glow: w of the ambient says so to the shader
@@ -1339,8 +1416,10 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::setUniform(s_spotColourUniform, s_spotColour);
         bgfx::setUniform(s_frameUniform, shakenFrame);
         bgfx::setUniform(s_highlightUniform, highlight);
-        // Its depth too: the particles behind it are hidden
-        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+        // Its depth too: the particles behind it are hidden. A smooth mask
+        // blends its edge over the models
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS
+                       | (s_maskSmooth ? BGFX_STATE_BLEND_ALPHA : 0));
         bgfx::submit(kModelView, s_foregroundProgram);
     }
     drawModelParts(true);

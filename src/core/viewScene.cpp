@@ -242,6 +242,123 @@ void projectToPicture(const ViewScene& scene, const float point[3], float& x, fl
     y = kViewHeight / 2 - scene.focal * point[2] / point[1];
 }
 
+MirrorGlass mirrorGlass(const ViewScene& scene, int level, int camera)
+{
+    // Ours, measured on the pictures: the mirrors whose hole in the mesh
+    // takes in the frame's upper band (level 3, the mirror of the hall seen
+    // from cameras 1 and 19); pixels of the 640x480 picture
+    struct Trim {
+        int level, camera, top;
+    };
+    static const Trim kTrims[] = { { 3, 1, 22 }, { 3, 19, 4 } };
+    int trimTop = 0;
+    for (const Trim& trim : kTrims)
+        if (trim.level == level && trim.camera == camera)
+            trimTop = trim.top;
+
+    MirrorGlass glass;
+    const ViewScene::Mirror& mirror = scene.mirror;
+    if (!mirror.on || scene.focal <= 0 || mirror.rect[2] < 1 || mirror.rect[3] < 1)
+        return glass;
+    const int s = kMirrorGlassScale;
+    const int width = int(std::ceil(mirror.rect[2])) * s, height = int(std::ceil(mirror.rect[3])) * s;
+    // The mesh's triangles drawn on the rectangle: what they cover is not
+    // glass
+    std::vector<uint8_t> covered(size_t(width) * size_t(height), 0);
+    const std::vector<uint32_t> triangles = sceneTriangles(scene);
+    for (size_t t = 0; t + 2 < triangles.size(); t += 3) {
+        float x[3], y[3];
+        bool seen = true;
+        for (int k = 0; k < 3 && seen; k++) {
+            const uint32_t n = triangles[t + size_t(k)];
+            if (n >= scene.points.size() || scene.points[n].y < 1.0f) {
+                seen = false;
+                break;
+            }
+            const ScenePoint& p = scene.points[n];
+            const float c[3] = { p.x, p.y, p.z };
+            projectToPicture(scene, c, x[k], y[k]);
+            x[k] = (x[k] - mirror.rect[0]) * float(s);
+            y[k] = (y[k] - mirror.rect[1]) * float(s);
+        }
+        const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (!seen || std::abs(area) < 1e-6f)
+            continue;
+        // Half a pixel more round each side: no gaps between neighbours
+        const int x0 = std::max(int(std::floor(std::min({ x[0], x[1], x[2] }))) - 1, 0);
+        const int x1 = std::min(int(std::ceil(std::max({ x[0], x[1], x[2] }))) + 1, width - 1);
+        const int y0 = std::max(int(std::floor(std::min({ y[0], y[1], y[2] }))) - 1, 0);
+        const int y1 = std::min(int(std::ceil(std::max({ y[0], y[1], y[2] }))) + 1, height - 1);
+        const float turn = area > 0 ? 1.0f : -1.0f;
+        float lengths[3];
+        for (int e = 0; e < 3; e++)
+            lengths[e] = std::hypot(x[(e + 1) % 3] - x[e], y[(e + 1) % 3] - y[e]);
+        for (int py = y0; py <= y1; py++)
+            for (int px = x0; px <= x1; px++) {
+                const float cx = float(px) + 0.5f, cy = float(py) + 0.5f;
+                bool inside = true;
+                for (int e = 0; e < 3 && inside; e++) {
+                    const int f = (e + 1) % 3;
+                    const float side = turn * ((x[f] - x[e]) * (cy - y[e]) - (y[f] - y[e]) * (cx - x[e]));
+                    inside = side >= -0.7f * lengths[e];
+                }
+                if (inside)
+                    covered[size_t(py) * size_t(width) + size_t(px)] = 1;
+            }
+    }
+    // The glass: the biggest piece not covered (a hole), and enough of the
+    // rectangle
+    std::vector<int> piece(covered.size(), -1);
+    std::vector<size_t> stack;
+    int best = -1;
+    size_t bestSize = 0;
+    for (size_t start = 0; start < covered.size(); start++) {
+        if (covered[start] || piece[start] >= 0)
+            continue;
+        const int id = int(start);
+        size_t count = 0;
+        piece[start] = id;
+        stack.push_back(start);
+        while (!stack.empty()) {
+            const size_t at = stack.back();
+            stack.pop_back();
+            count++;
+            const int px = int(at % size_t(width)), py = int(at / size_t(width));
+            const int nx[4] = { px - 1, px + 1, px, px };
+            const int ny[4] = { py, py, py - 1, py + 1 };
+            for (int k = 0; k < 4; k++) {
+                if (nx[k] < 0 || ny[k] < 0 || nx[k] >= width || ny[k] >= height)
+                    continue;
+                const size_t next = size_t(ny[k]) * size_t(width) + size_t(nx[k]);
+                if (!covered[next] && piece[next] < 0) {
+                    piece[next] = id;
+                    stack.push_back(next);
+                }
+            }
+        }
+        if (count > bestSize) {
+            bestSize = count;
+            best = id;
+        }
+    }
+    if (best < 0 || bestSize < covered.size() / 5)
+        return glass;
+    glass.width = width;
+    glass.height = height;
+    glass.mask.resize(covered.size());
+    for (size_t k = 0; k < covered.size(); k++)
+        glass.mask[k] = piece[k] == best ? 255 : 0;
+    // The frame's band off the top of each column
+    for (int px = 0; px < width && trimTop > 0; px++) {
+        int py = 0;
+        while (py < height && glass.mask[size_t(py) * size_t(width) + size_t(px)] == 0)
+            py++;
+        for (int k = 0; k < trimTop * s && py + k < height; k++)
+            glass.mask[size_t(py + k) * size_t(width) + size_t(px)] = 0;
+    }
+    return glass;
+}
+
 std::vector<uint32_t> sceneTriangles(const ViewScene& scene, size_t* roomCount)
 {
     std::vector<uint32_t> triangles;

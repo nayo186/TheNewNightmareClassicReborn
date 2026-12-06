@@ -654,3 +654,37 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Por qué:** las funciones de mensaje 107, 109 (la caja de textos, `0x43CE5F`) y 154 (subtítulo, `0x43D661`) son en el exe bucles propios: el script espera ahí hasta que se cierra el mensaje. Las nuestras ponían el mensaje y el script seguía, así que abría la pantalla de puzle `int\Mg200_02` (función 104) encima, y la pulsación de usar se la quedaba el mensaje escondido.
 
 **Arreglo:** 107, 109 y 154 dejan el script esperando (`Retry`) hasta que el mensaje se cierra. Dentro del candado inactivo, usar ya va a su script 1008, que toca un sonido y cierra la pantalla con un temporizador de 2,5 s (script 2003), como en el original.
+
+## Máscaras propias con el borde en escalones (2026-12-06)
+
+**Qué pasaba:** con las máscaras propias grandes (`UserData\Masks`, 4096 × 4096), lo que tapa al personaje (barandillas, sillas) tenía el borde en dientes de sierra.
+
+**Por qué:** el motor lee la máscara píxel a píxel y corta en "tapa o no tapa" (como el juego, cuyas máscaras son duras), así que el borde suave del PNG se perdía y el corte salía en escalones a la resolución de la ventana; el antialiasing no suaviza un `discard`.
+
+**Arreglo:** solo con las máscaras del jugador: la máscara se lee suavizada (filtro lineal) y en el sombreador del primer plano su borde se mezcla sobre lo de detrás (transparencia), de uno o dos píxeles de la ventana de ancho (`fwidth`), centrado un poco por debajo de la mitad para que donde se juntan dos objetos no se vea lo de detrás. Las máscaras del juego siguen igual que en el original.
+
+**También:** lo que solo sale en la versión iluminada del fondo (el sarcófago de la cripta, nivel 2, cámaras 2 y 11) se muestra donde llega la luz, y la imagen de la luz se calcula a 640 × 480 como en el juego: con los fondos propios su borde salía en escalones de un píxel del juego. Con las máscaras propias esa imagen se hace 4 veces más grande (2560 × 1920).
+
+## No se podían empujar los muebles (2026-12-06)
+
+**Qué pasaba:** en el nivel 3, cámara 14, al ponerse junto al armario y usar, no pasaba nada; en el original Carnby lo empuja, el armario se desliza y deja ver una puerta.
+
+**Por qué:** dos fallos. (1) El script de la zona (zona 3, acción) solo empuja si la función 79 dice que **adelante está mantenido**; la teníamos al revés (con 1 dábamos los botones recién pulsados, y el ejecutable da los mantenidos, `FUN_004a4613`, los mismos con los que anda el héroe). (2) El armario (modelo 3 del banco del nivel) tiene una tabla de identificadores de animación más corta que una fila (4 números en vez de 10) y el lector descartaba esa fila: la animación 2 (deslizarse) no se encontraba y el armario no se movía.
+
+**Arreglo:** la función 79 como el ejecutable (0 recién pulsados, 1 mantenidos) y el lector de identificadores lee también la última fila aunque esté a medias (el resto, ninguno). Sirve para todas las zonas que empujan: nivel 1 (zonas 0, 2 y 3) y nivel 3 (zonas 0, 3 y 11). Se empuja como en el original: andando hacia el mueble (adelante mantenido) y pulsando usar.
+
+## El reflejo del espejo se salía por encima del marco (2026-12-06; también en GOG)
+
+**Qué pasaba:** en el espejo del vestíbulo (nivel 3, cámaras 1 y 19), el reflejo de Carnby y el de la estatua se dibujaban por encima del marco. Pasa igual en el juego original.
+
+**Por qué:** el juego recorta el reflejo con un **rectángulo** (`glScissor`, `0x489280`, el `+0x24` del espejo de la escena), pero el espejo se ve en perspectiva y torcido: el rectángulo que lo rodea incluye trozos del marco y de la pared.
+
+**Arreglo (propio):** la malla de la escena de la cámara tiene un **agujero justo donde está el cristal** (los polígonos de la pared lo rodean). Al cargar la cámara se dibujan los triángulos de la malla en una máscara del rectángulo, 4 veces más fina que la imagen de 640 × 480. Lo que queda sin cubrir (el trozo más grande) es el cristal, y el sombreador de los modelos descarta los puntos del reflejo que caen fuera (`s_glass`, `u_glass`). Sirve para 13 de los 15 espejos; en dos (nivel 10, cámara 12, y nivel 13, cámara 2) la malla no tiene agujero y queda el rectángulo del juego. En el espejo del vestíbulo el agujero incluye además la franja de arriba del marco, y se recorta a mano (tabla de `mirrorGlass`: 22 píxeles en la cámara 1 y 4 en la 19).
+
+**Movimiento de labios: quién habla, y caras que faltaban** (2026-12-06):
+- *La héroe de la torre no movía la boca*: su línea de la boca está 1 mm más arriba que en el resto del juego. Se aceptan 2,5 mm de diferencia al reconocerla.
+- *La anciana y otras personas sin labios*: eran objetos del nivel, no personajes de la escena. Se revisaron las cabezas de todos los modelos y los objetos ya pueden hablar.
+- *El anciano solo estiraba la mandíbula*: el labio de abajo se buscaba desde 1 cm bajo la boca y su labio está más cerca. Ahora se busca desde 1,5 mm; las demás caras quedan igual.
+- *El tono de cada cara estaba cambiado de fila* (al anciano le tocaba el de la anciana): se ordenaron.
+- *Con el herido se confundía quién hablaba*: los dos hombres tienen voces del mismo tono (de 92 a 183 Hz), así que adivinar por el tono no sirve. Las escenas de la PS2 sí dicen quién habla (órdenes 55-60), y ahora una tabla propia con esos números decide en las 1350 frases; solo se adivina si una frase no está en la tabla. En las escenas de radio se corrige con el tono un descuido de la PS2 (en la torre abre la boca de la héroe una frase antes de tiempo).
+- *La boca de Aline era demasiado ancha*: ahora se abre en óvalo y las comisuras se cierran 1,1 cm.

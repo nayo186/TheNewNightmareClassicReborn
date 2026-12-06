@@ -89,7 +89,8 @@ struct ModelPart {
     // quarter added; -1 not
     int blend = -1;
     // Its copy in the camera's mirror: drawn only inside the mirror's
-    // rectangle and lit by the flashlight seen in it (setMirror)
+    // rectangle (and on its glass, setMirrorGlass) and lit by the flashlight
+    // seen in it (setMirror)
     bool mirrored = false;
 };
 
@@ -97,6 +98,11 @@ struct ModelPart {
 // 640x480 picture where the mirrored parts of the model are seen (x, y,
 // width, height) and the flashlight's beam seen in the mirror (camera space)
 void setMirror(bool on, const float rect[4], const float spotPlace[3], const float spotAim[3]);
+
+// The glass of the camera's mirror (ours, core/viewScene.h mirrorGlass): a
+// mask of the mirror's rectangle, width x height, 255 the glass; the
+// mirrored parts are drawn only on it. Null: the whole rectangle (the game)
+void setMirrorGlass(const uint8_t* mask, int width, int height);
 
 // A square texture of a model: size x size colours 0xAABBGGRR; alpha 0 is a hole
 struct ModelImage {
@@ -113,9 +119,11 @@ void setCameraFocal(float focal);
 // really is and 0 elsewhere. It is drawn twice: right over the picture for
 // the flashlight's beam (the room, and the objects only where the mask says),
 // and over everything for the foreground (where the mask says). Its colours
-// are those of the picture at the same place (lit by the same light)
+// are those of the picture at the same place (lit by the same light).
+// smoothMask (ours, for the player's masks): its edge read smoothly and
+// blended over what is behind, instead of the game's hard cut
 void setForegroundMesh(const std::vector<MeshVertex>& points, const std::vector<uint32_t>& triangles,
-                       size_t roomCount, int width, int height, const uint8_t* mask);
+                       size_t roomCount, int width, int height, const uint8_t* mask, bool smoothMask = false);
 
 // Textures of the model, kept until changed
 void setModelTextures(const std::vector<ModelImage>& textures);

@@ -101,7 +101,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 76 | `464439` | 6 | 12 | 0,4,8,12,16,20,24,28,32 | — | hecha | Personaje sobre la línea entre dos puntos marcados (escaleras, cornisas): animaciones quieto/adelante/atrás, botones y punto de partida (fracción de la línea: el número entre 4096, `FUN_0047846a`; el avance, la y del movimiento de la animación con su signo) (FUN_00437870, FUN_004379da) |
 | 77 | `4644FE` | 24 | 56 | 0 | — | ✔ | Personaje: devolverle el control (estado 0) |
 | 78 | `46451D` | 6 | 10 | 0 | — | hecha | Personaje quieto (estado 2, FUN_00437ce0): `FUN_0043420e` no hace nada con él (`FUN_00437cf8` vacía), ni teclas ni movimiento, hasta la 77 |
-| 79 | `46453C` | 2 | 6 | 0 | 4 | hecha | Botones del mando o teclas: sostenidos (0) o pulsados en este fotograma (1); bits 1 der., 2 izq., 4 adelante, 8 atrás, 0x10 acción, 0x20 correr, 0x80 linterna, 0x100 apuntar |
+| 79 | `46453C` | 2 | 6 | 0 | 4 | hecha | Botones del mando o teclas: pulsados en este fotograma (0, `FUN_004a42d4`, como el inventario y los menús) o **mantenidos** (1, `FUN_004a4613`, como anda el héroe); empujar pide adelante mantenido (1 y 4) al pulsar usar; bits 1 der., 2 izq., 4 adelante, 8 atrás, 0x10 acción, 0x20 correr, 0x80 linterna, 0x100 apuntar |
 | 80 | `464597` | 0 | 0 | 0 | 4 |  | Objeto: método 0x1C (resultado) |
 | 81 | `4645C4` | 2 | 5 | 0 | 4 | hecha | Vida del actor (su método 0x1C, FUN_00452768: +0x252) |
 | 82 | `4645F1` | 2 | 6 | 0,4 | — | hecha | Actor camina al punto N del **mapa de caminos** (`+0x3D0`, no los puntos marcados; comportamiento 5) y luego se va (FUN_00452697) |

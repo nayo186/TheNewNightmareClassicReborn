@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // Opens Windows' default output, at full volume; if the default changes
 // while the game runs, the sound goes there. False if there is none (then
@@ -43,6 +44,16 @@ int playSound(int sound, float volume, float pan, float pitch, bool loop = false
               SoundGroup group = SoundGroup::Effects);
 // Whether a voice still plays
 bool voicePlaying(int voice);
+// Where a voice is in its sound, as it is heard now (seconds from its start:
+// what is still waiting to go out of the speakers is not heard yet); -1 if
+// it does not play
+float voiceHeardAt(int voice);
+// How loud a sound is along its length: the strength (root mean square, 0..1)
+// of every step seconds of it. Empty if there is no such sound
+std::vector<float> soundLoudness(int sound, float step);
+// How high a voice is: the middle of its pitch (Hz) over its loud parts, or
+// 0 if it is not known (no such sound, no voice heard in it)
+float soundPitch(int sound);
 void setVoiceVolume(int voice, float volume, float pan);
 void stopVoice(int voice);
 void stopAllVoices();

@@ -29,6 +29,11 @@ struct GameSettings {
     int antialiasing = 4;
     // Ours (Video): the shadows with soft edges, or hard as the game's
     bool softShadows = true;
+    // Ours (F1): the player's HD backgrounds and masks (UserData\Backgrounds
+    // and \Masks) shown, with their smooth edges; off, the game's own
+    bool hdBackgrounds = true;
+    // Ours (F1): the hero's mouth moves with the voice (core/lipSync.h)
+    bool lipSync = true;
     GameControls controls = defaultGameControls();
     std::string gameFolder;  // where the game was found (its folder is only read)
 };

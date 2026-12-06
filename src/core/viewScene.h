@@ -75,6 +75,22 @@ void worldToCamera(const ViewScene& scene, const float point[3], float out[3]);
 void mirrorPoint(const ViewScene& scene, const float point[3], float out[3]);
 void mirrorDirection(const ViewScene& scene, const float direction[3], float out[3]);
 
+// The glass of the camera's mirror in the picture (ours). The game cuts the
+// reflection to the rectangle round the mirror only (glScissor, +0x24), so
+// with the mirror seen aslant the reflection goes over its frame; the
+// scene's mesh has a hole where the glass is (the walls' polygons go round
+// it). A mask of that rectangle, kMirrorGlassScale times as fine as the
+// 640x480 picture (row by row from the top): 255 the glass, 0 the rest.
+// Empty if the camera has no mirror or its mesh no hole in the rectangle.
+// trimTop: pixels of the picture taken off the top of the hole, where its
+// mesh takes in the frame's upper band (see the table in mirrorGlass)
+constexpr int kMirrorGlassScale = 4;
+struct MirrorGlass {
+    int width = 0, height = 0;
+    std::vector<uint8_t> mask;
+};
+MirrorGlass mirrorGlass(const ViewScene& scene, int level, int camera);
+
 // A direction of the world in camera space (turned, not moved)
 void worldDirectionToCamera(const ViewScene& scene, const float direction[3], float out[3]);
 

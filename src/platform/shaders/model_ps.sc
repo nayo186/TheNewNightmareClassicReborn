@@ -11,6 +11,11 @@ $input v_texcoord0, v_normal, v_position, v_light
 // instead.
 
 SAMPLER2D(s_texture, 0);
+// The glass of the camera's mirror (ours): a mirrored part is drawn only
+// where its mask (of the mirror's rectangle) says glass. u_glass: xy the
+// rectangle's corner in the window, zw 1 / its size (0: no mask)
+SAMPLER2D(s_glass, 1);
+uniform vec4 u_glass;
 
 // rgb: the level's ambient colour (0..1); w 1: a glow (its texture as it is,
 // added as light)
@@ -21,6 +26,11 @@ uniform vec4 u_look;
 
 void main()
 {
+    if (u_glass.z > 0.0) {
+        vec2 inRect = (gl_FragCoord.xy - u_glass.xy) * u_glass.zw;
+        if (texture2D(s_glass, inRect).r < 0.5)
+            discard;
+    }
     vec4 colour = texture2D(s_texture, v_texcoord0);
     if (colour.a < 0.5)
         discard;

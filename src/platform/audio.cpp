@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -232,6 +233,92 @@ int playSound(int sound, float volume, float pan, float pitch, bool loop, SoundG
     }
     SDL_UnlockAudioStream(s_stream);
     return number;
+}
+
+float voiceHeardAt(int voice)
+{
+    if (!s_stream)
+        return -1;
+    SDL_LockAudioStream(s_stream);
+    float seconds = -1;
+    if (const Voice* v = voiceOf(voice)) {
+        // The frames mixed but still waiting in the stream
+        const int queued = SDL_GetAudioStreamQueued(s_stream);
+        const double waiting = queued > 0 ? double(queued) / double(2 * sizeof(float)) : 0.0;
+        seconds = float(std::max(v->place - waiting * double(v->pitch), 0.0) / double(kRate));
+    }
+    SDL_UnlockAudioStream(s_stream);
+    return seconds;
+}
+
+std::vector<float> soundLoudness(int sound, float step)
+{
+    std::vector<float> out;
+    if (sound < 0 || size_t(sound) >= s_sounds.size() || step <= 0)
+        return out;
+    const std::vector<float>& f = s_sounds[size_t(sound)].frames;
+    const size_t window = std::max<size_t>(size_t(double(step) * kRate), 1);
+    for (size_t start = 0; start < f.size(); start += window) {
+        const size_t end = std::min(start + window, f.size());
+        double sum = 0;
+        for (size_t k = start; k < end; k++)
+            sum += double(f[k]) * double(f[k]);
+        out.push_back(float(std::sqrt(sum / double(end - start))));
+    }
+    return out;
+}
+
+float soundPitch(int sound)
+{
+    if (sound < 0 || size_t(sound) >= s_sounds.size())
+        return 0;
+    // At a quarter of the rate (enough for a voice), by windows of 40 ms
+    const std::vector<float>& f = s_sounds[size_t(sound)].frames;
+    constexpr int kDown = 4;
+    std::vector<float> x;
+    x.reserve(f.size() / kDown + 1);
+    for (size_t k = 0; k + kDown <= f.size(); k += kDown)
+        x.push_back((f[k] + f[k + 1] + f[k + 2] + f[k + 3]) / 4.0f);
+    const double rate = double(kRate) / kDown;
+    const size_t window = size_t(rate * 0.04), hop = window / 2;
+    const size_t shortest = size_t(rate / 400.0), longest = size_t(rate / 60.0);
+    if (x.size() < window + longest)
+        return 0;
+    std::vector<double> strength;
+    for (size_t at = 0; at + window + longest <= x.size(); at += hop) {
+        double sum = 0;
+        for (size_t k = 0; k < window; k++)
+            sum += double(x[at + k]) * double(x[at + k]);
+        strength.push_back(sum);
+    }
+    const double loudest = *std::max_element(strength.begin(), strength.end());
+    std::vector<float> pitches;
+    for (size_t w = 0; w < strength.size(); w++) {
+        if (strength[w] < loudest * 0.1 || strength[w] <= 0)
+            continue;
+        // The repeat that matches best (autocorrelation, normalised)
+        const size_t at = w * hop;
+        double best = 0;
+        size_t bestLag = 0;
+        for (size_t lag = shortest; lag <= longest; lag++) {
+            double sum = 0, other = 0;
+            for (size_t k = 0; k < window; k++) {
+                sum += double(x[at + k]) * double(x[at + k + lag]);
+                other += double(x[at + k + lag]) * double(x[at + k + lag]);
+            }
+            const double match = sum / std::sqrt(strength[w] * other + 1e-12);
+            if (match > best) {
+                best = match;
+                bestLag = lag;
+            }
+        }
+        if (best > 0.6 && bestLag > 0)
+            pitches.push_back(float(rate / double(bestLag)));
+    }
+    if (pitches.size() < 3)
+        return 0;
+    std::nth_element(pitches.begin(), pitches.begin() + ptrdiff_t(pitches.size() / 2), pitches.end());
+    return pitches[pitches.size() / 2];
 }
 
 bool voicePlaying(int voice)

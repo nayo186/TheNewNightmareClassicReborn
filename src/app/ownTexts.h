@@ -26,6 +26,8 @@ enum class OwnText {
     Soft,
     Original,
     Tools,
+    HdBackgrounds,
+    LipSync,
     ExportBackgrounds,
     Close,
     Exporting,

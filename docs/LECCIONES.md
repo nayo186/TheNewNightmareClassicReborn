@@ -516,3 +516,44 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Las del suelo no se suman dentro de un volumen (el juego solo las pinta donde el stencil está a 0): en el shader, `rojo × 0,35 + (1 − rojo) × verde`.
 - Una vista de bgfx nueva va en el orden de dibujo por su número: las de la sombra antes de las que la usan.
 - Opción del jugador (Video, "Sombras: Suaves / Originales"), para quien quiera el aspecto del original.
+
+## Bordes de máscara sin escalones (2026-12-06)
+
+- Una máscara de recorte con `discard` (o alpha test) da siempre escalones a la resolución de pantalla, por suave que sea la imagen de la máscara, y el MSAA no lo arregla. Mejor: filtro lineal y la máscara como transparencia (blend), con un borde de 1-2 píxeles de pantalla: `cover = clamp((m - c) / (1.5 * fwidth(m)) + 0.5, 0, 1)`.
+- Limitar `fwidth` (aquí a 0,33): donde la textura salta de un trozo a otro de la hoja, `fwidth` es enorme y el objeto se volvía medio transparente en las uniones de sus triángulos (rayas finas por donde se veía lo de detrás).
+- Centrar el corte algo por debajo de 0,5 (aquí 0,25): donde dos objetos con borde suave se tocan, los dos quedan a medias y se ve el fondo entre ellos (el típico defecto de "conflación" del antialiasing por cobertura).
+- Al subir la resolución de los fondos, revisar también las imágenes intermedias que el motor calcula al tamaño original (aquí la de la luz, 640 × 480): su borde se ve en escalones aunque la máscara ya sea buena. Un objeto que solo existe en la versión iluminada del fondo enseña ese borde.
+- Para ver un borde de recorte, pintar el objeto de un color fuerte (aquí F4 lo pone en rojo) y ampliar: se ve mejor que con el personaje detrás, que es difícil de colocar.
+
+## Empujar muebles: dos fallos pequeños que se tapaban (2026-12-06)
+
+- Ante un "no pasa nada", mirar primero el script de la zona: aquí pedía una tecla mantenida y el motor le daba las recién pulsadas. Comprobar en el ejecutable qué lectura usa cada función (la del inventario y los menús es "recién pulsado"; la que mueve al héroe, "mantenido") en vez de fiarse del nombre que se le puso.
+- Un vídeo del original del jugador ahorra mucho: deja ver qué debe pasar (animación del héroe, el mueble que se mueve, la puerta que aparece) antes de tocar nada.
+- Las tablas que el ejecutable indexa sin comprobar pueden acabar a media fila; leerlas "solo por filas enteras" pierde datos. Mejor leer lo que haya hasta el final y rellenar el resto con "ninguno".
+- Para colocar al personaje en una prueba, usar el sitio exacto del registro del jugador (`--at x,y,z`) y probar varios giros con una captura en cada uno, en vez de adivinar hacia dónde mira.
+
+## Recortar a una forma que el juego no guarda: buscarla en otros datos (2026-12-06)
+
+- El espejo solo guardaba un rectángulo y un borde. Calcular el cristal con la geometría del reflejo (plano, borde, ancho ajustado al rectángulo) **no funcionó**: el dibujo del fondo no coincide con la geometría simplificada del juego (el marco está girado de otra forma).
+- **Sí funcionó** dibujar la malla de la escena encima del fondo (`tools/drawViewMeshes.py`): los grafistas dejaron un agujero en la malla donde está el cristal. Rasterizar los triángulos en una máscara pequeña y quedarse con el trozo sin cubrir más grande da la forma exacta, incluso la de un espejo redondeado.
+- Al rasterizar triángulos vecinos, ensanchar cada uno medio píxel; si no, quedan rendijas que se leen como "agujero".
+- Para recortar en el sombreador con `gl_FragCoord`, bgfx con Direct3D 11/12 y Vulkan da el origen arriba a la izquierda; comprobarlo con capturas de los tres. Atar siempre una textura (aunque sea blanca) a la etapa del muestreador: con Vulkan una sin atar puede fallar.
+- Los ajustes hechos a mano (aquí, cuánto recortar la franja del marco) se miden sobre el fondo que de verdad se ve: con los fondos mejorados la franja no mide lo mismo que en el original (16 se quedó corto, 33 se pasó y 22, medido en el fondo del jugador con líneas de prueba dibujadas encima, acertó).
+- Revisar **todos** los casos con una hoja de contactos (máscara sobre la captura de cada cámara) antes de dar algo por bueno: así salieron los dos espejos sin agujero y los dos que necesitan un recorte a mano.
+
+## Movimiento de labios propio a partir de otra versión del juego (2026-12-06)
+
+- Otra versión del mismo juego (aquí la de PS2) es una buena guía aunque no se use nada suyo: mostró **qué** mueve (un hueso de mandíbula) y **dónde** (la caja de puntos y la bisagra), y con eso se fabricó lo mismo sobre los modelos de PC, que no lo tienen.
+- Antes de inventar quién habla, buscarlo en los datos: en las escenas de radio el héroe pone la animación de hablar o de escuchar en el mismo bloque que cada frase. Los nombres de los archivos de voz engañaban (las `CA_` parecían frases de Carnby y son quejidos).
+- Para sincronizar con el audio, preguntar al mezclador en qué punto va la voz y restarle lo que aún no ha salido por los altavoces; no contar el tiempo por fuera, que se desfasa si el juego va lento.
+- Para juzgar un cambio pequeño de un modelo (la boca ocupa pocos píxeles en el juego), dibujar el modelo aparte de cerca, con el mismo cálculo, en vez de pelear con la cámara del juego.
+- Para que una boca se abra en un modelo que no la tiene, girar la barbilla no basta si los labios comparten puntos: se estira la piel y la boca sigue cerrada. Hay que mirar la malla (dibujar los triángulos con sus números), encontrar la línea compartida, darle al labio de abajo copias de esos puntos y rellenar el hueco con un color oscuro de la misma textura. Ojo con los triángulos sueltos que solo tocan la línea: van con el labio con el que comparten lado, o se abre una grieta.
+- Cuando los datos no dicen quién habla, combinar pistas baratas en orden: la animación que el guion da en el mismo momento que la voz, luego el tono de la voz (hombre o mujer, por autocorrelación), y por último "sigue hablando el mismo". Dejar la decisión en el registro de juego para poder corregir casos concretos.
+- Reconocer una malla por una parte suya (aquí los puntos de la boca relativos al hueso de la cabeza) en vez de por nivel o archivo: los mismos personajes aparecen en muchos archivos con modelos algo distintos y así se cubren todos de una vez.
+- Para enseñar un modelo al usuario, dibujarlo con su textura de verdad (por píxel) o sacarlo del propio motor: un dibujo de colores planos por triángulo no se parece al juego y confunde.
+- Abrir una boca bajando solo la mandíbula da una ranura recta (boca de muñeco de ventrílocuo). Parece natural si la barbilla baja con un borde suave (más en el centro que a los lados), el labio de arriba sube un poco, las comisuras se cierran algo y el interior es un rojo oscuro y no negro. Comparar siempre con dónde acaban los labios *pintados* en la textura, no con la malla: pueden no coincidir.
+- Antes de decir "todos los personajes", recorrer **todos** los modelos de todos los niveles y sacar una hoja con una cabeza de cada uno (la parte más alta de cada modelo, sin repetidos): mirar solo las escenas que se conocen deja fuera personajes que el juego trata de otra forma (aquí, personas que son objetos del nivel y no personajes).
+- Probar cada cara con un dibujo que use el mismo cálculo que el motor y contar lo que sale (puntos del labio, bordes separados): un cero delata enseguida una cara que no se abre.
+
+- Si la versión de PC de un juego quitó algo (aquí las bocas que se mueven), buscarlo en la de otra consola: las mismas escenas pueden traer las órdenes que faltan (quién habla en cada frase). Sacar solo el dato que hace falta, como números en una tabla propia, nunca los archivos.
+- Comprobar una tabla así con otra señal independiente (aquí el tono de la voz: hombre o mujer) antes de fiarse: también los datos originales tienen descuidos.

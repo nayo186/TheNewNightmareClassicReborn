@@ -22,6 +22,8 @@ const char* const kTexts[int(OwnText::Count)][3] = {
     { "Soft", "Suaves", "Douces" },
     { "Original", "Originales", "Originales" },
     { "Tools", "Herramientas", "Outils" },
+    { "HD backgrounds", "Fondos HD", "D\xE9" "cors HD" },
+    { "Lip sync", "Movimiento de labios", "Synchro labiale" },
     { "Export backgrounds and masks", "Exportar fondos y m\xE1" "scaras", "Exporter d\xE9" "cors et masques" },
     { "Close", "Cerrar", "Fermer" },
     { "Exporting", "Exportando", "Exportation" },

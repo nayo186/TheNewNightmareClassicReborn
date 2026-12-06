@@ -8,7 +8,7 @@ Classic Reborn is a **new engine written from scratch in C++17**: nothing of the
 
 **[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases)** for Windows (64-bit): unpack it, run `Launcher.exe` and play with your GOG copy of the game. Nothing else to install.
 
-> **This is an alpha, and we need your help.** Much of the game already plays, but it cannot be finished from start to end yet. **If something does not work, or looks or sounds different from the original, please [open an issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues)** (see [Reporting a problem](#reporting-a-problem)): every report helps to make the game better for everyone.
+> **We need your help.** Every version brings more of the game as the original plays it. **If something does not work, or looks or sounds different from the original, please [open an issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues)** (see [Reporting a problem](#reporting-a-problem)): every report helps to make the game better for everyone.
 
 ## Download and play
 
@@ -38,11 +38,15 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - The game's inventory: weapons, objects, documents and the notebook, with Equip, Examine (the item in 3D), Reload, Use, Combine, Split and Consult (the books, page by page).
 - The weapons' muzzle flash and smoke.
 - Saving and loading: quick save (F5, F8) and the talisman's save slots, keeping the items taken.
-- Video options: fullscreen or window, resolution up to 4K, antialiasing, frame rate and vertical sync.
+- The game's map, with the levels visited, the hero, the doors and the keys.
+- Pushing furniture, the mirrors' reflections on their glass, and the game's waiting fades and messages.
+- Moving lips: the heroes and every person who talks in the scenes and the radio calls move their mouths with their voices (an option of our F1 menu).
+- HD backgrounds: export every background and mask of the game (F1 menu), improve them, and the engine uses yours at any size, with smooth edges.
+- Video options: fullscreen or window, resolution up to 4K, antialiasing, frame rate, vertical sync, and soft or original shadows.
 - A launcher that finds the game and checks its files, in English, Spanish and French, and updates itself from GitHub (it asks first; your settings, saves and copy of the game are kept).
 - Modern controllers (Xbox, PlayStation, Switch and others), with the original tank controls or a modern free movement.
 
-Much is still missing before the game can be played from start to end. If something behaves differently from the original, please [report it](#reporting-a-problem).
+If something behaves differently from the original, please [report it](#reporting-a-problem).
 
 ## Requirements
 
@@ -76,6 +80,7 @@ Modern keys by default; they can be changed in Options → Controller Configurat
 | Move the flashlight while standing still | Q (hold) + W S A D, or the left mouse button |
 | Skip a video, back to the title | Esc |
 | Quick save, quick load | F5, F8 |
+| Tools menu (HD backgrounds, moving lips, export the backgrounds) | F1 |
 
 ### Controllers
 

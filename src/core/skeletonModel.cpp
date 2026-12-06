@@ -213,12 +213,15 @@ bool readAnimations(Reader& r, uint32_t set, uint32_t modelTable, SkeletonModel&
             animation.fixedPoses.push_back(std::move(group));
         }
     }
-    // The identifiers: rows of 10 u16 up to the list of models of the bank
+    // The identifiers: rows of 10 u16 up to the list of models of the bank;
+    // the last one may be short (a wardrobe's, level 3: 4 of them), the rest
+    // of it none (-1)
     const uint32_t end = identifiers < modelTable ? modelTable : uint32_t(r.size);
-    for (uint32_t at = identifiers; at + 20 <= end && r.ok; at += 20) {
+    for (uint32_t at = identifiers; at + 2 <= end && r.ok; at += 20) {
         std::array<int16_t, 10> row;
-        for (int k = 0; k < 10; k++)
-            row[size_t(k)] = int16_t(r.u16(at + 2 * size_t(k)));
+        row.fill(-1);
+        for (uint32_t k = 0; k < 10 && at + 2 * k + 2 <= end; k++)
+            row[k] = int16_t(r.u16(at + 2 * k));
         out.identifiers.push_back(row);
     }
     return r.ok;

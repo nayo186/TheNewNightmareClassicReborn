@@ -1119,12 +1119,14 @@ NativeResult leftHand(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
-// 79: the buttons held (argument 0 is 0) or pressed this frame (result at 4;
-// FUN_004a42d4, FUN_004a4613)
+// 79: the buttons pressed this frame (argument 0 is 0, FUN_004a42d4, as the
+// inventory and the menus read them) or held (1, FUN_004a4613, as the hero
+// walks); result at 4. Pushing a wardrobe asks for forward held while use is
+// pressed (level 3, zone 3)
 NativeResult inputBits(ScriptMachine& m, void* c)
 {
     ScriptWorld* world = scriptsOf(c).world();
-    m.setArgument(4, world ? int32_t(world->inputBits(m.argument(0) != 0)) : 0);
+    m.setArgument(4, world ? int32_t(world->inputBits(m.argument(0) == 0)) : 0);
     return NativeResult::Continue;
 }
 

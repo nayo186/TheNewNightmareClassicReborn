@@ -69,10 +69,12 @@
 #include "movieList.h"
 #include "video.h"
 #include "radioScene.h"
+#include "sceneSpeakers.h"
 #include "customBackgrounds.h"
 #include "toolsMenu.h"
 #include "pictureFile.h"
 #include "xaVoices.h"
+#include "lipSync.h"
 #include "handLight.h"
 #include "particles.h"
 #include "propertyAnimations.h"
@@ -396,6 +398,35 @@ struct Viewer {
     XaVoices voices;
     std::map<int, int> voiceSounds;
     int voiceHandle = -1;
+    // Who says the voice playing ('C' Carnby, 'A' Aline, 0 someone else) and
+    // its sound; how the mouth moves along each sound (lipSync.h)
+    char voiceSpeaker = 0;
+    int voiceSound = -1;
+    std::map<int, MouthTrack> mouthTracks;
+    // The jaws made for the models with a face of the game's people (the
+    // hero, the characters of the scenes), made once for each model
+    struct MadeJaw {
+        size_t vertices = 0;
+        JawRig rig;
+    };
+    std::map<const SkeletonModel*, MadeJaw> jaws;
+    // Who says the voice playing when a scene plays it: -2 not decided yet,
+    // -1 nobody seen, 0 the hero, 1 + k the scene's character k,
+    // kSceneThingSpeaker + k the level's thing k (a person sitting...;
+    // sceneSpeaker)
+    bool voiceOfScene = false;
+    int speaker = -1, lastSpeaker = -1;
+    // What the scene ordered and when (its frame: the orders of a block run
+    // in the same one): the voice, and the last animation of the hero, of a
+    // character of the scene and of a thing of the level (mover: which one)
+    struct SceneCue {
+        uint64_t frame = 0;
+        int mover = -1;
+        int animation = -1;
+    };
+    uint64_t sceneFrame = 1, voiceFrame = 0;
+    SceneCue heroCue, moverCue, objectCue;
+    std::map<int, float> voicePitches;  // of each sound (soundPitch)
     uint64_t menuShownAt = 0;    // when its screen was shown (it fades in)
     bool menuClicking = false;   // the left button was held the frame before
     bool menuRightClicking = false;  // and the right one
@@ -434,6 +465,7 @@ struct Viewer {
     // end (ours: the game's radio scenes turn it off and leave it so)
     bool flashlightBeforeRadio = false;
     bool radioSceneOfRadio = false;
+    std::string sceneName;  // of the scene playing ("cs\c201_008"; who says its voices)
     // Free look: how far the flashlight is turned from where the character
     // looks (radians: to its left, up), and the mouse when it started
     float lookYaw = 0, lookPitch = 0;
@@ -808,7 +840,9 @@ void showCamera(Viewer& v)
     // together
     CustomCamera custom;
     if (v.shown) {
-        custom = loadCustomCamera(currentLevel(v), camera, darkLayer);
+        // Only with the HD backgrounds on (F1)
+        if (v.settings.hdBackgrounds)
+            custom = loadCustomCamera(currentLevel(v), camera, darkLayer);
         // Their pictures instead of the game's, at any size; both are given at
         // the size of the larger
         int darkWidth = kViewWidth, darkHeight = kViewHeight, litWidth = kViewWidth, litHeight = kViewHeight;
@@ -840,6 +874,11 @@ void showCamera(Viewer& v)
     ViewSheet darkSheet;
     v.sceneShown = v.shown && loadViewScene(v.data, currentLevel(v), camera, v.scene)
                    && loadViewSheet(v.data, currentLevel(v), camera, darkLayer, darkSheet);
+    // The glass of the camera's mirror (ours): the reflection only on it
+    {
+        const MirrorGlass glass = v.sceneShown ? mirrorGlass(v.scene, currentLevel(v), camera) : MirrorGlass();
+        setMirrorGlass(glass.mask.empty() ? nullptr : glass.mask.data(), glass.width, glass.height);
+    }
     if (v.sceneShown) {
         std::vector<MeshVertex> points;
         for (const ScenePoint& p : v.scene.points)
@@ -856,7 +895,7 @@ void showCamera(Viewer& v)
         }
         size_t roomCount = 0;
         const std::vector<uint32_t> triangles = sceneTriangles(v.scene, &roomCount);
-        setForegroundMesh(points, triangles, roomCount, maskWidth, maskHeight, mask.data());
+        setForegroundMesh(points, triangles, roomCount, maskWidth, maskHeight, mask.data(), custom.maskWidth > 0);
         setCameraFocal(v.scene.focal);
     } else {
         setForegroundMesh({}, {}, 0, 0, 0, nullptr);
@@ -1332,10 +1371,15 @@ void refreshViewerTextures(Viewer& v)
         showViewerTextures(v);
 }
 
+void moveMouth(Viewer& v, const SkeletonModel& model, const std::vector<BoneMatrix>& bones, PosedPiece& piece,
+               int who);
+const SkeletonModel* jawOwner(const Viewer& v, const SkeletonModel* drawn);
+
 // The things of the level that are shown and have a model (FUN_0046850c),
 // where the level puts them: playing their animation over and over while they
-// are animated (flag 0x08, function 40), else in their rest pose
-void poseLevelObjects(const Viewer& v, std::vector<PosedPiece>& out)
+// are animated (flag 0x08, function 40), else in their rest pose (with their
+// mouth moving if one is a person who speaks)
+void poseLevelObjects(Viewer& v, std::vector<PosedPiece>& out)
 {
     if (!v.logicLoaded)
         return;
@@ -1366,6 +1410,8 @@ void poseLevelObjects(const Viewer& v, std::vector<PosedPiece>& out)
             if (!piece.look.shown)
                 continue;
         }
+        moveMouth(v, model, bones, piece, kSceneThingSpeaker + int(k));
+        piece.firstTexture = firstTextureOf(v, jawOwner(v, piece.model));
         out.push_back(std::move(piece));
     }
 }
@@ -1632,11 +1678,12 @@ void stepMovers(Viewer& v, float milliseconds)
     }
 }
 
-void poseMovers(const Viewer& v, std::vector<PosedPiece>& out)
+void poseMovers(Viewer& v, std::vector<PosedPiece>& out)
 {
     if (!v.logicLoaded)
         return;
-    for (const LevelMover& m : v.logic.movers) {
+    for (size_t k = 0; k < v.logic.movers.size(); k++) {
+        const LevelMover& m = v.logic.movers[k];
         if (m.state == 5 || m.model < 0 || size_t(m.model) >= v.levelModels.size())
             continue;
         const SkeletonModel& model = v.levelModels[size_t(m.model)];
@@ -1655,6 +1702,7 @@ void poseMovers(const Viewer& v, std::vector<PosedPiece>& out)
         piece.firstTexture = firstTextureOf(v, &model);
         piece.shadow = true;
         piece.shadowFloor = m.body.z;
+        moveMouth(v, model, bones, piece, 1 + int(k));
         out.push_back(std::move(piece));
     }
 }
@@ -2408,6 +2456,7 @@ void loadLogic(Viewer& v)
     files.push_back("Aline01");
     v.logicLoaded = false;
     v.levelModels.clear();
+    v.jaws.clear();
     // The zones of the level before are gone: the hero is in none of these
     v.inZone.clear();
     v.zonesIn.clear();
@@ -2612,6 +2661,203 @@ void playXaVoice(Viewer& v, int voice)
     if (v.voiceHandle >= 0)
         stopVoice(v.voiceHandle);
     v.voiceHandle = found->second >= 0 ? playSound(found->second, 1.0f, 0.5f, 1.0f, false, SoundGroup::Dialogue) : -1;
+    // Who says it, for the mouth (ours)
+    const std::string dialog = v.voices.dialogFile(voice);
+    v.voiceSpeaker = voiceSpeaker(dialog);
+    v.voiceSound = found->second;
+    v.voiceOfScene = false;
+    v.speaker = -1;
+    const size_t slash = dialog.find_last_of("/\\");
+    playLog(v, "voice " + std::to_string(voice) + " " + (dialog.empty() ? std::string("(xa)") : dialog.substr(slash + 1))
+                   + (v.voiceSpeaker ? std::string(" said by ") + v.voiceSpeaker : std::string()));
+}
+
+// The jaw of a model with a face of the game's people (made the first time),
+// or nullptr (a monster, a thing)
+const JawRig* jawOf(Viewer& v, const SkeletonModel& model)
+{
+    Viewer::MadeJaw& made = v.jaws[&model];
+    if (made.vertices != model.vertices.size() + 1) {
+        made.rig = makeJawRig(model);
+        made.vertices = model.vertices.size() + 1;
+    }
+    return made.rig.headBone >= 0 && !made.rig.mesh.materials.empty() ? &made.rig : nullptr;
+}
+
+// The model a drawn one is made from (a jaw's mesh is drawn with its
+// model's textures)
+const SkeletonModel* jawOwner(const Viewer& v, const SkeletonModel* drawn)
+{
+    for (const auto& [model, made] : v.jaws)
+        if (&made.rig.mesh == drawn)
+            return model;
+    return drawn;
+}
+
+// Who says the voice a scene plays (ours; the game's scenes do not say it).
+// Its pitch tells a woman's voice (over 210 Hz: Aline about 230-315, Carnby
+// 140-190, the old man about 120) from a man's: only a face of that kind
+// may say it. Then the one the scene gives a talking animation in the same
+// block as the voice (the hero: anything but standing, 1, or the radio's
+// listening and taking it out or away, 400, 401, 403; a character: anything
+// but standing); else, of the faces seen, the last one who spoke, the hero
+// if it still talks on the radio (402, 404), or a character of the scene
+// before the hero (the one met speaks first). The animations that loop on
+// alone do not tell: the other one answers while the hero still holds the
+// radio talking
+// When none tells, of two of the same kind the one whose voice is usually
+// as high (once one has spoken: the one met speaks first)
+void decideSpeaker(Viewer& v)
+{
+    auto pitch = v.voicePitches.find(v.voiceSound);
+    if (pitch == v.voicePitches.end())
+        pitch = v.voicePitches.emplace(v.voiceSound, soundPitch(v.voiceSound)).first;
+    const char voice = pitch->second <= 0 ? 0 : pitch->second > 210.0f ? 'F' : 'M';
+    // The model of a face seen (0 the hero, 1 + k a character), or nullptr
+    const auto modelOf = [&](int who) -> const SkeletonModel* {
+        if (who == 0)
+            return v.character < v.characters.size() ? &v.characters[v.character].model : nullptr;
+        if (who >= kSceneThingSpeaker) {
+            const size_t k = size_t(who - kSceneThingSpeaker);
+            if (!v.logicLoaded || k >= v.logic.objects.size())
+                return nullptr;
+            const LevelObject& o = v.logic.objects[k];
+            if (!o.visible || (o.flags & kObjectHasModel) == 0 || o.model < 0 || size_t(o.model) >= v.levelModels.size())
+                return nullptr;
+            return &v.levelModels[size_t(o.model)];
+        }
+        if (!v.logicLoaded || who - 1 >= int(v.logic.movers.size()))
+            return nullptr;
+        const LevelMover& m = v.logic.movers[size_t(who - 1)];
+        if (m.state == 5 || m.model < 0 || size_t(m.model) >= v.levelModels.size())
+            return nullptr;
+        return &v.levelModels[size_t(m.model)];
+    };
+    const auto fits = [&](int who) {
+        const SkeletonModel* model = modelOf(who);
+        const JawRig* jaw = model ? jawOf(v, *model) : nullptr;
+        return jaw && (!voice || jaw->voice == voice);
+    };
+    const bool heroCue = v.heroCue.frame == v.voiceFrame;
+    const int heroAnimation = heroCue ? v.heroCue.animation : -1;
+    const bool heroStill =
+        heroCue && (heroAnimation == 1 || heroAnimation == 400 || heroAnimation == 401 || heroAnimation == 403);
+    if (heroCue && !heroStill && fits(0)) {
+        v.speaker = 0;
+        return;
+    }
+    if (v.moverCue.frame == v.voiceFrame && v.moverCue.animation != 1 && fits(1 + v.moverCue.mover)) {
+        v.speaker = 1 + v.moverCue.mover;
+        return;
+    }
+    if (v.objectCue.frame == v.voiceFrame && fits(kSceneThingSpeaker + v.objectCue.mover)) {
+        v.speaker = kSceneThingSpeaker + v.objectCue.mover;
+        return;
+    }
+    std::vector<int> could;
+    for (int k = 0; v.logicLoaded && k < int(v.logic.movers.size()); k++)
+        if (fits(1 + k))
+            could.push_back(1 + k);
+    for (int k = 0; v.logicLoaded && k < int(v.logic.objects.size()); k++)
+        if (fits(kSceneThingSpeaker + k))
+            could.push_back(kSceneThingSpeaker + k);
+    const bool heroCould = !heroStill && fits(0);
+    if (heroCould)
+        could.push_back(0);
+    // Two of the same kind (two men...): the one whose voice is usually that
+    // high, if clearly nearer than the others (by kPitchMargin Hz)
+    constexpr float kPitchMargin = 15.0f;
+    if (v.lastSpeaker >= 0 && pitch->second > 0 && could.size() >= 2) {
+        int nearest = -1;
+        float best = 3e38f, second = 3e38f;
+        for (int who : could) {
+            const SkeletonModel* model = modelOf(who);
+            const JawRig* jaw = model ? jawOf(v, *model) : nullptr;
+            if (!jaw || jaw->pitch <= 0) {
+                best = -1;
+                break;
+            }
+            const float d = std::abs(jaw->pitch - pitch->second);
+            if (d < best) {
+                second = best;
+                best = d;
+                nearest = who;
+            } else
+                second = std::min(second, d);
+        }
+        if (best >= 0 && best + kPitchMargin < second) {
+            v.speaker = nearest;
+            return;
+        }
+    }
+    if (std::find(could.begin(), could.end(), v.lastSpeaker) != could.end())
+        v.speaker = v.lastSpeaker;
+    else if (heroCould && (v.ledAnimation == 402 || v.ledAnimation == 404))
+        v.speaker = 0;
+    else
+        v.speaker = could.empty() ? -1 : could.front();
+}
+
+// Who says the voice playing, in the play log (how it was found: the
+// scene's table or guessed), with the voice's pitch
+void logSpeaker(Viewer& v, const char* how)
+{
+    auto pitch = v.voicePitches.find(v.voiceSound);
+    if (pitch == v.voicePitches.end())
+        pitch = v.voicePitches.emplace(v.voiceSound, soundPitch(v.voiceSound)).first;
+    playLog(v, std::string("voice said by ")
+                   + (v.speaker == 0                ? std::string("the hero")
+                      : v.speaker >= kSceneThingSpeaker ? "the level's thing " + std::to_string(v.speaker - kSceneThingSpeaker)
+                      : v.speaker > 0               ? "the scene's character " + std::to_string(v.speaker - 1)
+                                                    : std::string("nobody seen"))
+                   + " (" + how + ", pitch " + std::to_string(int(pitch->second)) + " Hz)");
+}
+
+// Who says the voice a scene plays, guessed (the voices our table has not)
+void sceneSpeaker(Viewer& v)
+{
+    decideSpeaker(v);
+    logSpeaker(v, "guessed");
+}
+
+// The mouth of a face with the voice it says (ours, F1 "Lip sync"): its jaw
+// opens as much as the voice is loud at the moment heard, and the piece is
+// drawn with its lips parted. who: 0 the hero, 1 + k the scene's character
+// k. The hero also says its own cries (CA_, AL_) out of the scenes
+void moveMouth(Viewer& v, const SkeletonModel& model, const std::vector<BoneMatrix>& bones, PosedPiece& piece,
+               int who)
+{
+    if (!v.settings.lipSync || v.voiceHandle < 0 || v.voiceSound < 0)
+        return;
+    if (v.voiceOfScene) {
+        if (v.speaker == -2)
+            sceneSpeaker(v);
+        if (v.speaker != who)
+            return;
+    } else {
+        if (who != 0 || v.character >= v.characters.size() || v.characters[v.character].file == nullptr)
+            return;
+        const char hero = char(std::toupper(static_cast<unsigned char>(v.characters[v.character].file[0])));
+        if (v.voiceSpeaker != hero)
+            return;
+    }
+    const float heard = voiceHeardAt(v.voiceHandle);
+    if (heard < 0)
+        return;
+    const JawRig* jaw = jawOf(v, model);
+    if (!jaw)
+        return;
+    auto track = v.mouthTracks.find(v.voiceSound);
+    if (track == v.mouthTracks.end()) {
+        constexpr float kStep = 1.0f / 60.0f;
+        track = v.mouthTracks.emplace(v.voiceSound, mouthTrack(soundLoudness(v.voiceSound, kStep), kStep)).first;
+    }
+    const float opening = mouthOpening(track->second, heard);
+    if (opening <= 0)
+        return;
+    // Drawn with the lips parted (its own triangles over the same textures)
+    openJaw(model, *jaw, bones, opening, piece.vertices);
+    piece.model = &jaw->mesh;
 }
 
 // The hero turns to face a marked place (or away from it) in some
@@ -2797,6 +3043,7 @@ public:
         if (object >= 0 && size_t(object) < v_.logic.objects.size()) {
             v_.logic.objects[size_t(object)].animation = animation;
             v_.logic.objects[size_t(object)].animating = true;
+            v_.objectCue = { v_.sceneFrame, object, animation };
         }
     }
     bool objectAnimating(int object) const override
@@ -2826,9 +3073,43 @@ public:
         v_.ledAnimation = identifier;
         v_.ledWalls = walls;
         v_.ledFloor = walls;
+        v_.heroCue = { v_.sceneFrame, -1, identifier };
     }
     bool heroAnimationPlaying() const override { return v_.ledAnimation >= 0; }
-    void playVoice(int voice) override { playXaVoice(v_, voice); }
+    void playVoice(int voice) override
+    {
+        const int before = v_.voiceOfScene ? v_.speaker : -1;
+        playXaVoice(v_, voice);
+        v_.voiceOfScene = true;
+        v_.voiceFrame = v_.sceneFrame;
+        v_.lastSpeaker = before >= 0 ? before : v_.lastSpeaker;
+        // Who says it: our table of the scenes', else decided once the
+        // block's orders are all given
+        v_.speaker = sceneVoiceSpeaker(v_.sceneName, voice);
+        if (v_.speaker == kSpeakerNotKnown)
+            return;
+        // On the radio the other one is always the other hero (a man and a
+        // woman): a voice clearly of the other kind is not the hero's (the
+        // PS2's scene of the tower opens the hero's mouth a voice too soon)
+        const char* how = "the scene's table";
+        if (v_.sceneName.compare(0, 6, "radio\\") == 0 && v_.character < v_.characters.size()
+            && (v_.speaker == 0 || v_.speaker == -1)) {
+            const JawRig* hero = jawOf(v_, v_.characters[v_.character].model);
+            auto pitch = v_.voicePitches.find(v_.voiceSound);
+            if (pitch == v_.voicePitches.end())
+                pitch = v_.voicePitches.emplace(v_.voiceSound, soundPitch(v_.voiceSound)).first;
+            const float p = pitch->second;
+            const char kind = p > 240.0f ? 'F' : p > 0 && p < 190.0f ? 'M' : 0;
+            if (hero && kind && v_.speaker == 0 && kind != hero->voice) {
+                v_.speaker = -1;
+                how = "the scene's table, not the hero's voice";
+            } else if (hero && kind == 'F' && hero->voice == 'F' && v_.speaker == -1) {
+                v_.speaker = 0;
+                how = "the scene's table, the hero's voice";
+            }
+        }
+        logSpeaker(v_, how);
+    }
     bool voicePlaying() const override { return v_.voiceHandle >= 0 && ::voicePlaying(v_.voiceHandle); }
     void giveItem(int item) override
     {
@@ -2888,6 +3169,7 @@ public:
         if (LevelMover* m = mover(k)) {
             m->animation = animation;
             m->state = 4;
+            v_.moverCue = { v_.sceneFrame, k, animation };
         }
     }
     bool moverAnimating(int k, int animation) const override
@@ -3083,6 +3365,7 @@ bool radioAllowed(const Viewer& v)
 // when it is over, the numbered script it was given starts (FUN_0044da0a)
 void stepRadio(Viewer& v, float frameMilliseconds)
 {
+    v.sceneFrame++;
     ViewerRadio actions(v);
     LevelScripts::RadioRequest asked = v.scripts.takeRadioRequest();
     if (!asked.name.empty()) {
@@ -3091,6 +3374,7 @@ void stepRadio(Viewer& v, float frameMilliseconds)
             name.erase(name.begin());
         v.flashlightBeforeRadio = v.flashlightOn;
         v.radioSceneOfRadio = name.compare(0, 6, "radio\\") == 0;
+        v.sceneName = name;
         if (!v.radio.start((std::filesystem::path(v.data) / name).string(), asked.script, actions)) {
             if (asked.script >= 0)
                 v.scripts.startEvent(asked.script);
@@ -5126,6 +5410,8 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     // The character turns about z by its heading and stands with its feet at
     // its place
     std::vector<PosedPiece> pieces = poseCharacter(character, bones, v.muzzleFlash > 0);
+    if (!pieces.empty())
+        moveMouth(v, character.model, bones, pieces[0], 0);
     if (!heroOwnModelShown(v))
         pieces.clear();
     for (PosedPiece& piece : pieces) {
@@ -5135,7 +5421,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         piece.place[2] = v.mover.z;
         piece.shadow = true;
         piece.shadowFloor = v.mover.z;
-        piece.firstTexture = firstTextureOf(v, piece.model);
+        piece.firstTexture = firstTextureOf(v, jawOwner(v, piece.model));
     }
     findMuzzle(v, character, bones);
     aimFlashlight(v, character, bones);
@@ -7119,7 +7405,7 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         else if (isControl(game, kActionUse, code))
             choose = true;
     }
-    constexpr int kRows = 2;  // export, close
+    constexpr int kRows = 4;  // HD backgrounds, lip sync, export, close
     v.toolsRow = (v.toolsRow + step + kRows * 8) % kRows;
     // The mouse: over a button it is the chosen one; let go on it, chosen
     ToolsMenuMouse mouse;
@@ -7135,7 +7421,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     view.subtitle = "Alone in the Dark: The New Nightmare \xE2\x80\x93 Classic Reborn";
     view.section = text(OwnText::BackgroundsSection);
     view.help = text(OwnText::BackgroundsHelp);
-    view.buttons = { text(OwnText::ExportBackgrounds), text(OwnText::Close) };
+    view.buttons = { text(OwnText::HdBackgrounds) + ": " + text(v.settings.hdBackgrounds ? OwnText::On : OwnText::Off),
+                     text(OwnText::LipSync) + ": " + text(v.settings.lipSync ? OwnText::On : OwnText::Off),
+                     text(OwnText::ExportBackgrounds), text(OwnText::Close) };
     view.chosen = v.toolsRow;
     const BackgroundExport& e = v.backgroundExport;
     if (e.running() || e.finished()) {
@@ -7160,9 +7448,24 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         v.toolsRow = clicked;
         choose = true;
     }
-    if (choose && v.toolsRow == 0)
+    // The HD backgrounds on or off: kept, and the camera shown again with
+    // them or without them
+    if (choose && v.toolsRow == 0) {
+        v.settings.hdBackgrounds = !v.settings.hdBackgrounds;
+        saveSettings(v.settings);
+        playLog(v, std::string("HD backgrounds ") + (v.settings.hdBackgrounds ? "on" : "off"));
+        if (v.shown)
+            showCamera(v);
+    }
+    // The hero's mouth with the voice, on or off
+    if (choose && v.toolsRow == 1) {
+        v.settings.lipSync = !v.settings.lipSync;
+        saveSettings(v.settings);
+        playLog(v, std::string("lip sync ") + (v.settings.lipSync ? "on" : "off"));
+    }
+    if (choose && v.toolsRow == 2)
         v.backgroundExport.start(v.data);
-    if (toggle || close || (choose && v.toolsRow == 1)) {
+    if (toggle || close || (choose && v.toolsRow == 3)) {
         v.toolsOpen = false;
         hideToolsMenu();
         if (v.menu.screen == MenuScreen::Playing)
@@ -7683,6 +7986,7 @@ int main(int argc, char* argv[])
     TestSteps testSteps;  // --test-steps, --test-shots
     float startAt[3] = {};
     int startAtGiven = 0;  // how many of x, y, z
+    std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test
     bool originalKeys = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc)
@@ -7702,6 +8006,8 @@ int main(int argc, char* argv[])
             startHero = std::strcmp(argv[++i], "aline") == 0 ? 1 : 0;
         else if (std::strcmp(argv[i], "--at") == 0 && i + 1 < argc)
             startAtGiven = std::sscanf(argv[++i], "%f,%f,%f", &startAt[0], &startAt[1], &startAt[2]);
+        else if (std::strcmp(argv[i], "--radio") == 0 && i + 1 < argc)
+            startRadio = argv[++i];
         else if (std::strcmp(argv[i], "--test-steps") == 0 && i + 1 < argc)
             testSteps.start(argv[++i]);
         else if (std::strcmp(argv[i], "--test-shots") == 0 && i + 1 < argc)
@@ -7815,6 +8121,11 @@ int main(int argc, char* argv[])
             viewer.mover.z = startAt[2];  // on the floor under that height
         if (viewer.logic.hasCollision)
             standOnFloor(viewer.mover, viewer.logic.collision);
+    }
+    if (!startRadio.empty()) {
+        LevelScripts::RadioRequest scene;
+        scene.name = startRadio;
+        viewer.scripts.requestRadio(scene);
     }
     if (startLevel >= 0 && viewer.character < viewer.characters.size()) {
         viewer.scripts.setWeapons(&viewer.characters[viewer.character].weapons);
