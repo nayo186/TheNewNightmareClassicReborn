@@ -73,11 +73,12 @@ ActorClass actorClass(int kind);
 // inLight: the flashlight's beam is on it (the PHOTOSAURE flees)
 // heroHeading: where the hero looks; otherAttacks: another actor attacks
 // already (only one at a time); ways: the level's map of ways (the classes'
-// brains, core/monsterBrains)
+// brains, core/monsterBrains); heroHit: the hero is hurt or held (the
+// PHOTOSAURE backs away)
 int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[3], bool heroAlive,
                 float milliseconds, const CollisionMap* collision, const NpcCharacteristics* npc,
                 std::vector<int>* sounds = nullptr, bool inLight = false, float heroHeading = 0,
-                bool otherAttacks = false, const std::vector<LevelWay>* ways = nullptr);
+                bool otherAttacks = false, const std::vector<LevelWay>* ways = nullptr, bool heroHit = false);
 
 // The sounds an actor makes at a moment of its animation (FUN_00452b31):
 // code 201, numbers 0..23 of its kind's sounds by its value (several pick one

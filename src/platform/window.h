@@ -86,6 +86,7 @@ void mouseDesktopPosition(float& x, float& y);
 bool mouseButtonHeld(bool right);
 
 // Where the mouse is over the window, in pixels from the top left corner
+// (in a test, --test-steps, far outside it: the user's mouse is ignored)
 void mousePixelPosition(float& x, float& y);
 
 // Changes the title of the window

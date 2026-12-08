@@ -116,7 +116,7 @@ Nombres provisionales hasta ponerlos en Ghidra. Formatos que leen: `docs/FORMATO
 | `0x49B5B6` | toca una nota: busca una de 12 muestras libres, volumen, panorama, velocidad = 44100 × frecuencia de la nota × 100 / raíz, bucle si la marca es 3 |
 | `0x49C5AE`, `0x49BFD9` | el instrumento de un programa: de la tabla musical (`0x4E2D98`) o de ambiente (`0x4E3798`) según el archivo (`0x49B090`, lista `0x4E7BE8`); carga `Sound2\<nombre>.wav` |
 | `0x4992F7`, `0x4998EB`, `0x499B26`, `0x499589`, `0x499624` | tocar una secuencia por su nombre (volumen, sección, veces), cambiar su volumen, moverlo en N segundos, elegir su sección (`0x499589` solo la apunta en `+0xC20` y sus veces en `+0xC22`, si existe; la música va a ella al acabar la sección que suena, y una segunda petición antes de eso pisa a la primera), pararla |
-| `0x45CE8F`, `0x43F8CF` | cerebros propios de PHOTOSAURE (hecho, ver `docs/FORMATOS.md`) y de HYBRIDE (sin hacer) |
+| `0x45CE8F`, `0x43F8CF` | cerebros propios de PHOTOSAURE y de HYBRIDE (hechos, ver `docs/FORMATOS.md`) |
 | `0x4524EA` → `0x418AB3` | ¿le da la luz de la linterna al actor? (marca 2 de `+0x15C` de su modelo) |
 | `0x45E006` | adónde huye el PHOTOSAURE: 0 atrás, 1 o 2 a un lado si a 120 cm hay sitio (rayo `0x403249`) |
 | `0x449662` | cada fotograma coloca la mano izquierda y, si su `HAND` tiene luz (`+0x14`), su foco (`0x418461`: misma posición y giro que la mano) y su luz puntual en un punto del modelo de la mano |
@@ -350,7 +350,7 @@ La fábrica `0x454B20` hace cada actor de una **clase según su tipo**; cada cla
 
 | Tipo | Clase | Constructor, cerebro | Lo principal |
 |---|---|---|---|
-| 0 PHOTOSAURE | propia | `0x45CCD0`, `0x45CE8F` | (ya hecho antes) |
+| 0 PHOTOSAURE | propia | `0x45CCD0`, `0x45CE8F` | tabla `0x4BDEB0`; vista 5000, distancias `+0x344`..`+0x34A` 250, 220, 100, 80; `+0x34C` anda (0) o corre (1, tras huir de la luz); persigue con camino libre, si no por el mapa de caminos (4); huye de la linterna; retrocede con el héroe herido o agarrado; aparece 0x15 (solo con la orden 2), se va 0x17, muere 9 |
 | 1 HOWARD_TRANFORME_LASER | | `0x43D7B0`, `0x43D950` | como Howard, anda con `0x14`; muere con 7 |
 | 2 ARRACHEUR | | `0x42C010`, `0x42C206` | ve 30 m; golpes a 205–225 (7), 156–176 (6), <129 (8); cara a cara 148–168 agarra (9, golpe 180); aparece con `0xC`, se va con `0xE` |
 | 3 ARACHNOCIDE | | `0x42D0C0`, `0x42D25E` | cuelga del techo (`+0x24D` 0) hasta tener al héroe a 40 cm debajo, cae acelerando 500 cm/s²; si cae encima agarra (6, golpe 170); en el suelo anda (4) y golpea a <60 (`0xF`); disparada en el techo cae (`0xE`) |
@@ -591,3 +591,9 @@ En el motor: `throwProjectile`, `stepProjectiles`, `poseProjectiles` y `loadWeap
 
 - **Los actores de nivel a nivel (2026-12-07):** al salir del nivel (y al guardar) cada actor guarda 8 bytes en el estado del juego, en `+0x30C + número × 8` (su número en `+0xA` de su registro; método `+0x50`, `0x4555EF`, con `0x4321F3`), y al montar el nivel los recupera (método `+0x4C`, `0x455422`, con `0x43221E`). Primera palabra: bit 0 guardado, bits 1–8 el comportamiento (`+0x268`), 9–18 la vida (`+0x252`), 19 `+0x4D`, 20 visible (`+0x27C`, por su método `+0x30`), 21 `+0x27D`, 22–29 el punto del mapa de caminos al que va (`+0x274`). Segunda: bits 0–7 su punto del camino (`+0x280`), 8–11 `+0x2AA`, 12–13 la presencia (4, yéndose, se guarda como 0). **No guarda dónde está**: al volver está en su sitio del nivel, con su comportamiento recién empezado (`+0x270` = 1).
 - **El camino de los monstruos (2026-12-07):** `0x45393B` (todas las clases) hace el camino por el mapa de caminos desde su punto más cercano al actor hasta el más cercano a la meta, **siempre** (aunque la meta se vea en línea recta); si son el mismo punto no hace camino. `0x453A6F` lo sigue: con menos de 2 puntos ha llegado al momento (y el cerebro se gira hacia el héroe y avanza con su animación); si no, de punto en punto a 150 cm (`+0x25E`).
+
+- **Cuándo se ve la animación de aparecer (2026-12-08):** el método `+0x60` de cada clase (su animación de aparecer) solo lo llama la actualización del actor (`0x451012`) en la presencia 3, la de la orden 2 de los scripts ("aparece con su efecto"). Con la orden 1 el actor pasa a estar presente sin animación.
+
+- **Cuánto dura un disparo (2026-12-08):** `setModelAnimation` devuelve 1 (se repitió) o 2 (acabó) de la animación, y esos valores × 4 (`0x4279C0`, `local_54 << 2`) de sus grupos con reloj propio y mezclas. El estado 10 (disparar de pie) vuelve a apuntar (9) con cualquier valor distinto de 0, y el 2 (disparar andando) con `>> 2`, o sea, al acabar el retroceso del brazo (una mezcla de unos 400 ms en una animación de 1947).
+
+- **El hueso raíz al animar (2026-12-08):** `0x4254D0` reserva la pose de los huesos (`+0x14`, 0x128 bytes por hueso) llena de ceros, y `0x4279C0` solo escribe los huesos distintos del 0 (`if (hueso != 0)`); la pista del hueso 0 la lee `0x4285A0`/`advanceAnimationAndMotion` como desplazamiento del cuerpo. Así la raíz está siempre en 0 mientras el modelo anima, aunque su posición de reposo sea otra.

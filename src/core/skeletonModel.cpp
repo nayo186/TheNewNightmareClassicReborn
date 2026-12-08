@@ -476,6 +476,12 @@ void sampleBonePose(const SkeletonModel& model, size_t animation, float time, co
         return (flags & 1) != 0 ? std::fmod(time, float(length)) : std::min(time, float(length));
     };
     if (animation < model.animations.size()) {
+        // Animating, the root bone stays where the game's pose buffer starts
+        // it, at 0 (FUN_004254d0 clears it and FUN_004279c0 never writes bone
+        // 0: its track only moves the body): its rest place is not kept (a
+        // scene character of level 5 has it 59 cm up, with its hips' track
+        // counted from the floor)
+        place[0] = { 0, 0, 0 };
         const ModelAnimation& a = model.animations[animation];
         sampleTracks(a.tracks, time);
         for (const AnimationGroup& group : a.clocked)

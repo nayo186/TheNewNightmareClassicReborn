@@ -533,15 +533,32 @@ void moveCharacter(CharacterMover& c, const SkeletonModel& model, const std::vec
         return;
     }
     c.reloaded = c.state == CharacterState::Reload && clock != AnimationClock::Running;
-    // Shooting walking lasts as long as the arm's shot over the legs (state
-    // 2: until its weighted group is over, then 3)
+    // A shot lasts as long as the arm's shot (its group with a clock of its
+    // own): setModelAnimation says 4 or 8 once that group is over, and the
+    // states 10 (standing, any answer) and 2 (walking, >> 2) end then, not
+    // with the whole animation (FUN_004279c0, FUN_00436236)
     AnimationClock stateClock = clock;
     c.shotTime = c.state != before ? 0 : c.shotTime + milliseconds;
-    if ((c.state == CharacterState::ShootWalking || c.state == CharacterState::ShootWalkingBack) && c.animation >= 0
+    if ((c.state == CharacterState::Shoot || c.state == CharacterState::ShootWalking
+         || c.state == CharacterState::ShootWalkingBack) && c.animation >= 0
         && size_t(c.animation) < model.animations.size()) {
-        const std::vector<AnimationGroup>& groups = model.animations[size_t(c.animation)].fixedPoses;
-        if (!groups.empty() && groups[0].length > 0)
-            stateClock = c.shotTime >= float(groups[0].length) ? AnimationClock::Ended : AnimationClock::Running;
+        // The arm's shot: the shortest of its groups with a clock and its
+        // mixes (the revolver's is a mix of 429 ms in an animation of 1947),
+        // else its first fixed group
+        const ModelAnimation& shot = model.animations[size_t(c.animation)];
+        uint32_t arm = 0;
+        for (const AnimationGroup& g : shot.clocked)
+            if (g.length > 0 && (arm == 0 || g.length < arm))
+                arm = g.length;
+        for (const AnimationMix& m : shot.mixes)
+            if (m.length > 0 && (arm == 0 || m.length < arm))
+                arm = m.length;
+        if (arm == 0 && !shot.fixedPoses.empty())
+            arm = shot.fixedPoses[0].length;
+        if (arm > 0)
+            stateClock = c.shotTime >= float(arm) || (c.state == CharacterState::Shoot && clock != AnimationClock::Running)
+                             ? AnimationClock::Ended
+                             : AnimationClock::Running;
     }
     const bool firing = c.steadyFire && (buttons & kButtonAction) && !c.clipEmpty;
     c.nextState = nextState(c.state, buttons, stateClock, c.armed, c.blending, c.steadyFire, firing);

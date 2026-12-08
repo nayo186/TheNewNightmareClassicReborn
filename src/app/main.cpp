@@ -71,6 +71,7 @@
 #include "radioScene.h"
 #include "sceneSpeakers.h"
 #include "customBackgrounds.h"
+#include "customTextures.h"
 #include "toolsMenu.h"
 #include "pictureFile.h"
 #include "xaVoices.h"
@@ -395,6 +396,7 @@ struct Viewer {
     int toolsRow = 0;
     bool toolsMouseHeld = true;  // the left button, to see it let go
     BackgroundExport backgroundExport;
+    TextureExport textureExport;
     XaVoices voices;
     std::map<int, int> voiceSounds;
     int voiceHandle = -1;
@@ -1367,12 +1369,12 @@ int firstTextureOf(const Viewer& v, const SkeletonModel* model)
 // level's models (viewerModels)
 void showViewerTextures(Viewer& v)
 {
-    std::vector<ModelImage> images;
+    std::vector<const ModelTexture*> textures;
     v.texturedModels = viewerModels(v);
     for (const SkeletonModel* model : v.texturedModels)
         for (const ModelTexture& texture : model->textures)
-            images.push_back({ texture.size, texture.rgba });
-    setModelTextures(images);
+            textures.push_back(&texture);
+    setModelTextures(modelImages(textures, v.settings.hdTextures));
 }
 
 // Gives the textures again if the models shown changed since they were given
@@ -1928,6 +1930,8 @@ void updateActors(Viewer& v, float frameMilliseconds)
     const float heroAt[3] = { hero ? v.mover.x : 1e9f, hero ? v.mover.y : 1e9f, hero ? v.mover.z : 1e9f };
     // Held, the hero cannot be hurt nor grabbed by others (+0x35C off)
     const bool heroAlive = hero && v.mover.state != CharacterState::Dead && v.mover.state != CharacterState::Held;
+    // Hurt or held (+0x4C of the hero, FUN_0042f077: its states 0x11 and 0x12)
+    const bool heroHit = hero && (v.mover.state == CharacterState::Hurt || v.mover.state == CharacterState::Held);
     for (LevelActor& actor : v.logic.actors) {
         // Its death starts its numbered script, once (FUN_00453878)
         if ((actor.presence == ActorPresence::Dying || actor.presence == ActorPresence::Done) && actor.deathScript >= 0) {
@@ -1957,7 +1961,7 @@ void updateActors(Viewer& v, float frameMilliseconds)
             otherAttacks = otherAttacks || (&other != &actor && other.presence == ActorPresence::Here && other.behaviour == 2);
         const int damage = updateActor(actor, v.levelModels[size_t(actor.model)], heroAt, heroAlive, frameMilliseconds,
                                        v.logic.hasCollision ? &v.logic.collision : nullptr, npc, &sounds, inLight,
-                                       v.mover.heading, otherAttacks, &v.logic.ways);
+                                       v.mover.heading, otherAttacks, &v.logic.ways, heroHit);
         // Its behaviour, in the play log as it changes: where it is and the
         // point of the map of ways it goes to
         const size_t index = size_t(&actor - v.logic.actors.data());
@@ -5958,11 +5962,11 @@ void showInventoryModels(Viewer& v, float milliseconds)
         return;
     }
     const SkeletonModel& model = shown.model;
-    std::vector<ModelImage> images;
-    for (const ModelTexture& texture : model.textures)
-        images.push_back({ texture.size, texture.rgba });
     if (v.inventoryTextures != &model) {
-        setModelTextures(images);
+        std::vector<const ModelTexture*> textures;
+        for (const ModelTexture& texture : model.textures)
+            textures.push_back(&texture);
+        setModelTextures(modelImages(textures, v.settings.hdTextures));
         v.inventoryTextures = &model;
     }
     // Its size: the farthest of its points from its middle
@@ -6814,6 +6818,10 @@ void startNewGame(Viewer& v, int hero)
     showCamera(v);
     loadLogic(v);
     v.scripts.state() = GameState();  // a new game: nothing carried, nothing happened
+    // and the scripts' variables of the game back to 0 (the flags of what
+    // happened: Aline's radio on the roof of level 132 waits for the bit 12 of
+    // the variable 4, kept from a game of Aline loaded before)
+    std::fill(v.scripts.variables().begin(), v.scripts.variables().end(), uint8_t(0));
     v.music.stopAll();
     v.scripts.freeMusicChannels();
     v.musicFiles.clear();
@@ -7488,7 +7496,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
             return false;
         v.toolsOpen = true;
         v.toolsRow = 0;
-        v.toolsMouseHeld = true;
+        // A click counts when the button is let go after being held in the
+        // menu: not on opening it with the mouse already over a button
+        v.toolsMouseHeld = mouseButtonHeld(false);
         if (v.menu.screen == MenuScreen::Playing)
             holdVoices(true);
         return true;
@@ -7502,7 +7512,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         else if (isControl(game, kActionUse, code))
             choose = true;
     }
-    constexpr int kRows = 4;  // HD backgrounds, lip sync, export, close
+    // HD backgrounds, HD textures, lip sync, fine flashlight, anisotropic,
+    // film grain, export backgrounds, export textures, close
+    constexpr int kRows = 9;
     v.toolsRow = (v.toolsRow + step + kRows * 8) % kRows;
     // The mouse: over a button it is the chosen one; let go on it, chosen
     ToolsMenuMouse mouse;
@@ -7519,11 +7531,26 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     view.section = text(OwnText::BackgroundsSection);
     view.help = text(OwnText::BackgroundsHelp);
     view.buttons = { text(OwnText::HdBackgrounds) + ": " + text(v.settings.hdBackgrounds ? OwnText::On : OwnText::Off),
+                     text(OwnText::HdTextures) + ": " + text(v.settings.hdTextures ? OwnText::On : OwnText::Off),
                      text(OwnText::LipSync) + ": " + text(v.settings.lipSync ? OwnText::On : OwnText::Off),
-                     text(OwnText::ExportBackgrounds), text(OwnText::Close) };
+                     text(OwnText::FineFlashlight) + ": " + text(v.settings.fineFlashlight ? OwnText::On : OwnText::Off),
+                     text(OwnText::AnisotropicFiltering) + ": "
+                         + text(v.settings.anisotropicFiltering ? OwnText::On : OwnText::Off),
+                     text(OwnText::FilmGrain) + ": " + text(v.settings.filmGrain ? OwnText::On : OwnText::Off),
+                     text(OwnText::ExportBackgrounds), text(OwnText::ExportTextures), text(OwnText::Close) };
     view.chosen = v.toolsRow;
     const BackgroundExport& e = v.backgroundExport;
-    if (e.running() || e.finished()) {
+    const TextureExport& te = v.textureExport;
+    if (te.running() || (te.finished() && !e.running())) {
+        view.progressShown = true;
+        view.progressDone = te.finished();
+        view.progress = te.filesTotal() > 0 ? float(te.filesDone()) / float(te.filesTotal()) : 0.0f;
+        view.progressText = text(te.finished() ? OwnText::ExportDone : OwnText::Exporting) + ": "
+                            + std::to_string(te.filesDone()) + " / " + std::to_string(te.filesTotal()) + "  \xE2\x80\xA2  "
+                            + std::to_string(te.texturesWritten()) + " PNG";
+        if (te.failures() > 0)
+            view.progressText += "  \xE2\x80\xA2  " + std::to_string(te.failures()) + " errors";
+    } else if (e.running() || e.finished()) {
         view.progressShown = true;
         view.progressDone = e.finished();
         view.progress = e.camerasTotal() > 0 ? float(e.camerasDone()) / float(e.camerasTotal()) : 0.0f;
@@ -7533,8 +7560,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         if (e.failures() > 0)
             view.progressText += "  \xE2\x80\xA2  " + std::to_string(e.failures()) + " errors";
     }
-    view.notes.push_back(text(OwnText::ExportFolder) + " UserData\\Exports\\Backgrounds, UserData\\Exports\\Masks");
-    view.notes.push_back(text(OwnText::CustomFolder) + " UserData\\Backgrounds, UserData\\Masks");
+    view.notes.push_back(text(OwnText::ExportFolder)
+                         + " UserData\\Exports\\Backgrounds, UserData\\Exports\\Masks, UserData\\Exports\\Textures");
+    view.notes.push_back(text(OwnText::CustomFolder) + " UserData\\Backgrounds, UserData\\Masks, UserData\\Textures");
     view.keys = text(OwnText::ToolsKeys);
     int windowWidth = 0, windowHeight = 0;
     windowPixelSize(windowWidth, windowHeight);
@@ -7554,15 +7582,39 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         if (v.shown)
             showCamera(v);
     }
-    // The hero's mouth with the voice, on or off
+    // The player's textures of the models on or off: kept, and the
+    // textures given again
     if (choose && v.toolsRow == 1) {
+        v.settings.hdTextures = !v.settings.hdTextures;
+        saveSettings(v.settings);
+        playLog(v, std::string("HD textures ") + (v.settings.hdTextures ? "on" : "off"));
+        showViewerTextures(v);
+        v.inventoryTextures = nullptr;
+    }
+    // The hero's mouth with the voice, on or off
+    if (choose && v.toolsRow == 2) {
         v.settings.lipSync = !v.settings.lipSync;
         saveSettings(v.settings);
         playLog(v, std::string("lip sync ") + (v.settings.lipSync ? "on" : "off"));
     }
-    if (choose && v.toolsRow == 2)
+    // The fine flashlight and the anisotropic filtering, on or off
+    if (choose && v.toolsRow >= 3 && v.toolsRow <= 5) {
+        bool& on = v.toolsRow == 3   ? v.settings.fineFlashlight
+                   : v.toolsRow == 4 ? v.settings.anisotropicFiltering
+                                     : v.settings.filmGrain;
+        on = !on;
+        saveSettings(v.settings);
+        applyVideoSettings(v.settings);
+        playLog(v, std::string(v.toolsRow == 3   ? "fine flashlight "
+                               : v.toolsRow == 4 ? "anisotropic filtering "
+                                                 : "film grain ")
+                       + (on ? "on" : "off"));
+    }
+    if (choose && v.toolsRow == 6)
         v.backgroundExport.start(v.data);
-    if (toggle || close || (choose && v.toolsRow == 3)) {
+    if (choose && v.toolsRow == 7)
+        v.textureExport.start(v.data);
+    if (toggle || close || (choose && v.toolsRow == 8)) {
         v.toolsOpen = false;
         hideToolsMenu();
         if (v.menu.screen == MenuScreen::Playing)
@@ -7726,11 +7778,11 @@ void showPuzzleObjects(Viewer& v)
         return;
     }
     if (v.inventoryTextures != &v.puzzle.models.front()) {
-        std::vector<ModelImage> images;
+        std::vector<const ModelTexture*> textures;
         for (const SkeletonModel& model : v.puzzle.models)
             for (const ModelTexture& texture : model.textures)
-                images.push_back({ texture.size, texture.rgba });
-        setModelTextures(images);
+                textures.push_back(&texture);
+        setModelTextures(modelImages(textures, v.settings.hdTextures));
         v.inventoryTextures = &v.puzzle.models.front();
     }
     const PuzzleCamera& camera = s.cameras.front();

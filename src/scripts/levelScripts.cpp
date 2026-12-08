@@ -628,6 +628,7 @@ void orderActor(LevelActor& a, int order, int behaviour = -1)
         if (a.presence == ActorPresence::Away) {
             a.presence = ActorPresence::Here;
             a.shown = true;
+            a.comingIn = order == 2;
             if (order == 2)
                 a.effectGroup = 8;
         }

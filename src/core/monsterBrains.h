@@ -4,8 +4,8 @@
 // chosen by its kind (FUN_00454b20) and every class has a brain of its own
 // (entry +0x24 of its table), its own animations to appear, go away and die
 // (+0x60, +0x64, +0x68) and its own way of taking a shot (+0x28). The base
-// class's brain and the PHOTOSAURE's are in core/actorBrain; the others,
-// read from the executable, here (docs/ALONE4_EXE.md, "Los cerebros de los
+// class's brain is in core/actorBrain; the others, read from the
+// executable, here (docs/ALONE4_EXE.md, "Los cerebros de los
 // monstruos").
 //
 // A brain chooses each frame what the actor does (its behaviour, +0x268) and
@@ -27,13 +27,14 @@ struct MonsterSurroundings {
     float heroHeading = 0;        // radians (at 0 it looks along +y)
     bool heroFree = true;         // alive and not held (hero +0x35C)
     bool otherAttacks = false;    // another actor of the level attacks (FUN_00452504 with 2)
+    bool heroHit = false;         // the hero hurt or held (FUN_0042f04c: its +0x4C, states 0x11, 0x12)
+    bool inLight = false;         // the flashlight's beam is on it (FUN_004524ea)
     const std::vector<LevelWay>* ways = nullptr;  // the level's map of ways
     const CollisionMap* collision = nullptr;      // its walls (whether the way to the hero is free)
     float milliseconds = 0;
 };
 
-// Whether the actor's kind has a brain here (not the base one nor the
-// PHOTOSAURE's)
+// Whether the actor's kind has a brain here (not the base one)
 bool hasClassBrain(int kind);
 
 // One frame of the class's brain: the behaviour may change, and the animation

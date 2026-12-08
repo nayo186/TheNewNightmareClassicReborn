@@ -35,6 +35,7 @@ add_shader_program(model_vs model_ps scene.varying.def)
 add_shader_program(overlay_vs overlay_ps overlay.varying.def)
 add_shader_program(beam_vs beam_ps scene.varying.def)
 add_shader_program(shadow_vs shadow_ps overlay.varying.def)
+add_shader_program(grain_vs grain_ps overlay.varying.def)
 # Pieces shared by several shaders
 file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_DIR}/*.sh")
 list(APPEND SOURCES ${SHADER_INCLUDES})

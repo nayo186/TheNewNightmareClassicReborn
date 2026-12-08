@@ -12,7 +12,7 @@ constexpr float kFramesPerMillisecond = 30.0f / 1000.0f;
 
 // The class of a kind (FUN_00454b20): its constructor
 enum class MonsterClass {
-    None,         // the base one (FUN_004509c0) or the PHOTOSAURE's: core/actorBrain
+    None,         // the base one (FUN_004509c0): core/actorBrain
     HowardLaser,  // 1: FUN_0043d7b0, brain FUN_0043d950
     Arracheur,    // 2: FUN_0042c010, FUN_0042c206
     Arachnocide,  // 3: FUN_0042d0c0, FUN_0042d25e
@@ -25,11 +25,13 @@ enum class MonsterClass {
     Hybride,      // 10, 15: FUN_0043f710, FUN_0043f8cf
     Obed,         // 12: FUN_00455ee0, FUN_00456014
     Triceraptor,  // 13: FUN_00467290, FUN_004673ce
+    Photosaure,   // 0: FUN_0045ccd0, FUN_0045ce8f
 };
 
 MonsterClass classOf(int kind)
 {
     switch (kind) {
+    case 0: return MonsterClass::Photosaure;
     case 1: return MonsterClass::HowardLaser;
     case 2: return MonsterClass::Arracheur;
     case 3: return MonsterClass::Arachnocide;
@@ -207,6 +209,24 @@ struct Brain {
                 a.wayPoints = wayBetween(*s.ways, from, to);
         }
     }
+    // FUN_004539ed: the way to a point of the map of ways by its number
+    // (from its point nearest to the actor)
+    void goToWayPoint(int point)
+    {
+        a.goingFor = 0;
+        a.wayPoints.clear();
+        a.wayAt = 0;
+        if (!s.ways || point < 0 || size_t(point) >= s.ways->size())
+            return;
+        const float* place = (*s.ways)[size_t(point)].place;
+        a.goal[0] = place[0];
+        a.goal[1] = place[1];
+        a.goal[2] = place[2];
+        const float here[3] = { body.x, body.y, body.z };
+        const int from = nearestWay(*s.ways, here);
+        if (from >= 0 && from != point)
+            a.wayPoints = wayBetween(*s.ways, from, point);
+    }
     void goToRandomWay()
     {
         if (s.ways && !s.ways->empty())
@@ -298,6 +318,194 @@ struct Brain {
         }
     }
 };
+
+// ---------------------------------------------------------------------------
+// PHOTOSAURE (FUN_0045ccd0, brain FUN_0045ce8f). Its distances: 0x344 250,
+// 0x346 220 (a leap), 0x348 100, 0x34A 80 (a bite; nearer it backs away);
+// +0x34C (own[0]) 0 walks (2) and 1 runs (3), set once it has fled the light
+
+// Where it flees to (FUN_0045e006): 0 back, 1 or 2 to a side if 120 cm that
+// way is free (its side, the first row of its turn); 3 is back too
+int photosaureFlight(Brain& b)
+{
+    const int r = std::rand() & 3;
+    if (r != 1 && r != 2)
+        return 0;
+    const float sign = r == 1 ? -1.0f : 1.0f;
+    const float side[3] = { b.body.x + sign * std::cos(b.body.heading) * 120.0f,
+                            b.body.y + sign * std::sin(b.body.heading) * 120.0f, b.body.z };
+    return b.lineFree(side) ? r : 0;
+}
+
+// Behaviours 2 and 0xC: goes for the hero, leaps, bites, flees the light
+void photosaureChases(Brain& b)
+{
+    LevelActor& a = b.a;
+    b.turnToHero();
+    if (!b.lineFreeToHero()) {
+        b.behave(4);
+        return;
+    }
+    if (b.s.inLight) {
+        if (a.behaviour == 2)
+            a.own[0] = 1;
+        b.behave(0xD + photosaureFlight(b));
+        return;
+    }
+    if (!b.sees()) {
+        b.behave(4);
+        return;
+    }
+    // The hero hurt or held (FUN_0042f04c: its +0x4C, states 0x10 to 0x12):
+    // it backs away to the way point nearest to 2 m behind it
+    const bool backAway = b.s.heroHit || (b.ahead() && b.d < 80);
+    if (!b.s.heroHit) {
+        if (!b.ahead())
+            return;
+        if (b.d < 250 && b.d > 220) {
+            b.behave(0x12);
+            return;
+        }
+        if (b.d < 100 && b.d > 80) {
+            b.behave(0x13);
+            return;
+        }
+    }
+    if (backAway) {
+        const float behind[3] = { b.body.x + std::sin(b.body.heading) * 200.0f,
+                                  b.body.y - std::cos(b.body.heading) * 200.0f, b.body.z };
+        a.goalMarker = b.s.ways && !b.s.ways->empty() ? nearestWay(*b.s.ways, behind) : -1;
+        b.behave(0x11);
+    }
+}
+
+// After an attack or a flight it recovers: 0x15 or 0x16, at random
+void photosaureRecovers(Brain& b)
+{
+    b.behave((std::rand() & 1) + 0x15);
+}
+
+void photosaureBrain(Brain& b)
+{
+    LevelActor& a = b.a;
+    const int walking = a.own[0] + 2;
+    switch (a.behaviour) {
+    case 1:
+        if (!b.fresh()) {
+            if (b.anim(0x10))
+                b.behave(4);
+        } else {
+            b.anim(1);
+            if (b.sees())
+                b.settle();
+        }
+        break;
+    case 2:
+        b.anim(walking);
+        photosaureChases(b);
+        break;
+    case 0xC:
+        b.anim(a.own[0] != 0 && b.d < 250 ? 10 : 3);
+        photosaureChases(b);
+        break;
+    case 3:
+        b.anim(walking);
+        if (!b.fresh()) {
+            if (b.sees() && b.heroFree())
+                b.behave(2);
+            else if (b.followWay() || b.stuck())
+                b.unsettle();
+        } else {
+            b.settle();
+            b.goToRandomWay();
+        }
+        break;
+    case 4:
+        b.anim(walking);
+        if (!b.fresh()) {
+            if (b.sees() && b.lineFreeToHero())
+                b.behave(2);
+            else if (b.stuck())
+                b.unsettle();
+            else if (b.followWay())
+                b.behave(b.sees() && b.lineFreeToHero() ? 2 : 3);
+        } else if (b.sees() && b.lineFreeToHero())
+            b.behave(2);
+        else {
+            b.goTo(b.s.hero);
+            b.settle();
+        }
+        break;
+    case 5:
+        b.goToScriptsPlace(2);
+        break;
+    case 7:
+    case 8:
+        if (!b.fresh()) {
+            if (b.anim(8))
+                b.behave(2);
+        } else {
+            b.settle();
+            b.anim(8);
+        }
+        if (a.life < 1)
+            b.die();
+        break;
+    case 0xD:
+        if (b.anim(0x11))
+            photosaureRecovers(b);
+        break;
+    case 0xE:
+        if (b.anim(0x13))
+            photosaureRecovers(b);
+        break;
+    case 0xF:
+        if (b.anim(0x12))
+            photosaureRecovers(b);
+        break;
+    case 0x10:
+        if (b.anim(0x14))
+            photosaureRecovers(b);
+        break;
+    case 0x11:
+        // Backs away by the map of ways to its point (+0x274), then goes for
+        // the hero again
+        b.anim(walking);
+        if (!b.fresh()) {
+            if (b.followWay())
+                b.behave(a.own[0] == 0 ? 2 : 0xC);
+        } else {
+            b.settle();
+            b.goToWayPoint(a.goalMarker);
+        }
+        break;
+    case 0x12: {
+        b.turnToHero();
+        const bool over = b.anim(4);
+        if (b.s.inLight)
+            b.behave(0xD + photosaureFlight(b));
+        else if (over)
+            photosaureRecovers(b);
+        break;
+    }
+    case 0x13:
+        b.turnToHero();
+        if (b.anim(6))
+            photosaureRecovers(b);
+        break;
+    case 0x15:
+    case 0x16:
+        b.turnToHero();
+        if (b.anim(a.behaviour == 0x15 ? 0xB : 10))
+            b.behave(a.own[0] == 0 ? 2 : 0xC);
+        break;
+    default:  // 0, 6, 10, 0x84...
+        break;
+    }
+    // The hero dead: it wanders (the game asks it every frame)
+    if (!b.s.heroFree && !b.s.heroHit && a.behaviour != 3)
+        b.behave(3);
+}
 
 // ---------------------------------------------------------------------------
 // TYNDALOS, ROTWEILER, ROTWEILER_ZOMBIE (FUN_00461140, FUN_0046137f). Its
@@ -1729,6 +1937,11 @@ int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundi
     const float dx = s.hero[0] - a.body.x, dy = s.hero[1] - a.body.y, dz = s.hero[2] - a.body.z;
     Brain b{ a, model, s, a.body, std::sqrt(dx * dx + dy * dy + dz * dz), a.sight >= 0 ? a.sight : 2000.0f, 0x400 };
     switch (c) {
+    case MonsterClass::Photosaure:
+        if (a.sight < 0)
+            b.sight = 5000;
+        photosaureBrain(b);
+        break;
     case MonsterClass::Dog:
         if (a.sight < 0)
             b.sight = 2000;
@@ -1784,7 +1997,7 @@ int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundi
         break;
     }
     // The hero dead: back to wandering (all the brains end so)
-    if (!s.heroFree && s.hero && a.behaviour == 2)
+    if (c != MonsterClass::Photosaure && !s.heroFree && s.hero && a.behaviour == 2)
         b.behave(3);
     identifier = b.identifier;
     turnBy = b.turnBy;
@@ -1794,6 +2007,8 @@ int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundi
 int classDeathAnimation(const LevelActor& a)
 {
     switch (classOf(a.kind)) {
+    case MonsterClass::Photosaure:
+        return 9;  // FUN_0045ce50
     case MonsterClass::Ophtalmicide:
         return 0xA1;  // FUN_00457ca3
     case MonsterClass::Arachnocide:
@@ -1817,6 +2032,7 @@ int classDeathAnimation(const LevelActor& a)
 int classAppearAnimation(const LevelActor& a)
 {
     switch (classOf(a.kind)) {
+    case MonsterClass::Photosaure: return 0x15;    // FUN_0045cdc8 (0x16 with +0x2C8)
     case MonsterClass::Ophtalmicide: return 2;  // FUN_00457c1b
     case MonsterClass::Ratlux: return 7;        // FUN_0046074b
     case MonsterClass::Arracheur: return 0xC;   // FUN_0042c13f
@@ -1827,6 +2043,7 @@ int classAppearAnimation(const LevelActor& a)
 int classLeaveAnimation(const LevelActor& a)
 {
     switch (classOf(a.kind)) {
+    case MonsterClass::Photosaure: return 0x17;    // FUN_0045ce19
     case MonsterClass::Ophtalmicide: return 4;  // FUN_00457c6c
     case MonsterClass::Ratlux: return 9;        // FUN_0046079c
     case MonsterClass::Arracheur: return 0xE;   // FUN_0042c190
@@ -1927,6 +2144,7 @@ void classHurt(LevelActor& a, int damage, float distance, int weapon, const NpcC
         break;
     case MonsterClass::Ratlux:
     case MonsterClass::Phocomele:
+    case MonsterClass::Photosaure:
         // FUN_00451f8f (the base class's): 8 near, else 7
         a.life -= damage;
         hurtAs(a, bigHit(distance, weapon, npc) ? 8 : 7);

@@ -38,20 +38,31 @@ float distanceTo(const CharacterMover& body, const float point[3])
 
 // Bodies do not go into each other: the actor and the hero are cylinders of
 // radius 20 (FUN_00450c42 gives the actor its own, like the hero's), so the
-// actor is pushed back to 40 cm from the hero if it came nearer
-void keepApart(CharacterMover& body, const float hero[3])
+// actor is pushed back to 40 cm from the hero if it came nearer, through
+// the walls of the map as it moves (never into one)
+void keepApart(CharacterMover& body, const float hero[3], const CollisionMap* collision)
 {
     constexpr float kApart = 2 * kCharacterRadius;
     const float dx = body.x - hero[0], dy = body.y - hero[1];
     const float d = std::sqrt(dx * dx + dy * dy);
     if (d >= kApart || std::fabs(body.z - hero[2]) > 100)
         return;
-    if (d < 0.01f) {
-        body.y = hero[1] - kApart;
+    float to[2] = { hero[0], hero[1] - kApart };
+    if (d >= 0.01f) {
+        to[0] = hero[0] + dx * kApart / d;
+        to[1] = hero[1] + dy * kApart / d;
+    }
+    if (!collision) {
+        body.x = to[0];
+        body.y = to[1];
         return;
     }
-    body.x = hero[0] + dx * kApart / d;
-    body.y = hero[1] + dy * kApart / d;
+    const float from[3] = { body.x, body.y, body.z + kCharacterCentreHeight };
+    const float target[3] = { to[0], to[1], from[2] };
+    float end[3];
+    moveSphere(*collision, from, target, kCharacterRadius, end);
+    body.x = end[0];
+    body.y = end[1];
 }
 
 // Sets the behaviour from the next frame on, as just started (FUN_00452586)
@@ -67,12 +78,6 @@ ActorClass actorClass(int kind)
 {
     ActorClass c;
     switch (kind) {
-    case 0:  // PHOTOSAURE (FUN_0045ccd0): bites with 6 (behaviour 0x13 of its brain; blow at 100 cm)
-        c.sight = 5000;
-        c.reach = 100;
-        c.attacking = 6;
-        c.hurt = 8;
-        break;
     case 10:  // HYBRIDE_2 and HYBRIDE (FUN_0043f710)
     case 15:
         c.sight = 2000;
@@ -192,172 +197,6 @@ void actorMoment(LevelActor& actor, const AnimationEvent& e, std::vector<int>* s
         actor.shakesScreen = true;
 }
 
-// The PHOTOSAURE's distances (its constructor, +0x344 to +0x34A): it leaps
-// from 220 to 250 cm, bites from 80 to 100, and backs away if nearer
-constexpr float kLeapFar = 250, kLeapNear = 220, kBiteFar = 100, kBiteNear = 80;
-constexpr float kBackAway = 200;       // cm behind it
-constexpr float kGoalReached = 40;     // cm
-constexpr float kGoalGiveUp = 2500;    // milliseconds (ours: it has no waypoints)
-
-// After an attack or a flight, the PHOTOSAURE recovers (0x15 or 0x16, at random)
-int photosaureRecovery()
-{
-    return (std::rand() & 1) + 0x15;
-}
-
-// Where it flees to (FUN_0045e006): 0 back, 1 or 2 to a side (the game
-// checks that 120 cm that way is free); the behaviours 0xD + that
-int photosaureFlight()
-{
-    const int r = std::rand() & 3;
-    return 0xD + (r == 3 ? 0 : r);
-}
-
-// After recovering, it goes for the hero again: walking (2) or, once it
-// has fled, running (0xC)
-int photosaureChase(const LevelActor& actor)
-{
-    return actor.walkVariant == 0 ? 2 : 0xC;
-}
-
-// The PHOTOSAURE's brain before moving (FUN_0045ce8f): its animation and
-// how much it turns this frame
-void photosaureChooses(LevelActor& actor, const ActorClass& c, const float hero[3], bool heroAlive, bool inLight,
-                       float milliseconds, int& animation, float& turnBy)
-{
-    CharacterMover& body = actor.body;
-    const bool fresh = actor.behaviourFresh;
-    actor.behaviourFresh = false;
-    const float distance = distanceTo(body, hero);
-    const int walking = actor.walkVariant + 2;  // 2 walks, 3 runs (+0x34C)
-    animation = c.standing;
-    switch (actor.behaviour) {
-    case 1:
-        if (fresh) {
-            if (distance > c.sight)
-                actor.behaviourFresh = true;  // still waiting
-        } else
-            animation = 0x10;  // roars; when it ends, 4
-        break;
-    case 2:
-    case 0xC:
-        animation = actor.behaviour == 2 || actor.walkVariant == 0 ? walking : distance < kLeapFar ? 10 : 3;
-        turnBy = turnTowards(body, hero, c.turning, milliseconds);
-        if (inLight) {
-            actor.walkVariant = 1;
-            behave(actor, photosaureFlight());
-        } else if (!heroAlive || distance > c.sight)
-            behave(actor, heroAlive ? 4 : 1);
-        else if (heroAhead(body, hero)) {
-            if (distance < kLeapFar && distance > kLeapNear)
-                behave(actor, 0x12);
-            else if (distance < kBiteFar && distance > kBiteNear)
-                behave(actor, 0x13);
-            else if (distance < kBiteFar) {
-                // Backs away: to a place 2 m behind it
-                actor.goal[0] = body.x + std::sin(body.heading) * kBackAway;
-                actor.goal[1] = body.y - std::cos(body.heading) * kBackAway;
-                actor.goal[2] = body.z;
-                actor.goingFor = 0;
-                behave(actor, 0x11);
-            }
-        }
-        break;
-    case 3:
-    case 9:
-    case 0x80:
-    case 0x81:
-    case 0x82:
-    case 0x83:
-        behave(actor, 1);
-        break;
-    case 4:
-        animation = walking;
-        turnBy = turnTowards(body, hero, c.turning, milliseconds);
-        if (heroAlive && distance <= c.sight)
-            behave(actor, 2);
-        break;
-    case 7:
-    case 8:
-        animation = c.hurt;
-        break;
-    case 0xD:
-        animation = 0x11;
-        break;
-    case 0xE:
-        animation = 0x13;
-        break;
-    case 0xF:
-        animation = 0x12;
-        break;
-    case 0x10:
-        animation = 0x14;
-        break;
-    case 0x11: {
-        animation = walking;
-        turnBy = turnTowards(body, actor.goal, c.turning, milliseconds);
-        actor.goingFor += milliseconds;
-        const float dx = actor.goal[0] - body.x, dy = actor.goal[1] - body.y;
-        if (dx * dx + dy * dy < kGoalReached * kGoalReached || actor.goingFor > kGoalGiveUp)
-            behave(actor, photosaureChase(actor));
-        break;
-    }
-    case 0x12:
-        animation = 4;
-        turnBy = turnTowards(body, hero, c.turning, milliseconds);
-        if (inLight)
-            behave(actor, photosaureFlight());
-        break;
-    case 0x13:
-        animation = 6;
-        turnBy = turnTowards(body, hero, c.turning, milliseconds);
-        break;
-    case 0x15:
-        animation = 0xB;
-        turnBy = turnTowards(body, hero, c.turning, milliseconds);
-        break;
-    case 0x16:
-        animation = 10;
-        turnBy = turnTowards(body, hero, c.turning, milliseconds);
-        break;
-    default:  // 0, 5 (not done), 6, 10, 0x84...
-        break;
-    }
-}
-
-// The PHOTOSAURE's brain once its animation has ended (over) this frame
-void photosaureAfter(LevelActor& actor, bool over)
-{
-    if (!over || actor.behaviourFresh)
-        return;
-    switch (actor.behaviour) {
-    case 1:
-        behave(actor, 4);
-        break;
-    case 7:
-    case 8:
-        if (actor.life < 1)
-            actor.presence = ActorPresence::Dying;
-        else
-            behave(actor, 2);
-        break;
-    case 0xD:
-    case 0xE:
-    case 0xF:
-    case 0x10:
-    case 0x12:
-    case 0x13:
-        behave(actor, photosaureRecovery());
-        break;
-    case 0x15:
-    case 0x16:
-        behave(actor, photosaureChase(actor));
-        break;
-    default:
-        break;
-    }
-}
-
 } // namespace
 
 // Stuck or not after its move (FUN_00451e79): its place in whole
@@ -382,7 +221,7 @@ static void noteStuck(LevelActor& actor, float milliseconds)
 static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const float hero[3], bool heroAlive,
                      float milliseconds, const CollisionMap* collision, const NpcCharacteristics* npc,
                      std::vector<int>* sounds, float heroHeading, bool otherAttacks,
-                     const std::vector<LevelWay>* ways)
+                     const std::vector<LevelWay>* ways, bool inLight, bool heroHit)
 {
     CharacterMover& body = actor.body;
     int identifier = 1;
@@ -390,11 +229,14 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
     int damage = 0;
     // Just appeared: its class's animation for it first (+0x60)
     // (shots do not hurt it meanwhile: +0x27D, FUN_00457c1b)
-    if (actor.presence == ActorPresence::Here && !actor.wasHere && classAppearAnimation(actor) >= 0
+    // (only shown with its effect, order 2: FUN_00451012 calls +0x60 in presence 3)
+    if (actor.presence == ActorPresence::Here && !actor.wasHere && actor.comingIn && classAppearAnimation(actor) >= 0
         && animationWithIdentifier(model, classAppearAnimation(actor)) >= 0) {
         actor.appearing = true;
         actor.invulnerable = true;
     }
+    if (actor.presence == ActorPresence::Here && !actor.wasHere)
+        actor.comingIn = false;
     actor.wasHere = actor.presence == ActorPresence::Here;
     if (actor.appearing && actor.lastIdentifier == classAppearAnimation(actor) && actor.animationOver) {
         actor.appearing = false;
@@ -428,6 +270,8 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
         s.heroHeading = heroHeading;
         s.heroFree = heroAlive;
         s.otherAttacks = otherAttacks;
+        s.heroHit = heroHit;
+        s.inLight = inLight;
         s.ways = ways;
         s.collision = collision;
         s.milliseconds = milliseconds;
@@ -472,7 +316,7 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
                 actor.shown = false;
         }
     } else if (actor.presence != ActorPresence::Leaving)
-        keepApart(body, hero);
+        keepApart(body, hero, actor.offFloor ? nullptr : collision);
     // Its blows (FUN_00452b31): a moment of code 1 hurts the hero within its
     // value and ahead
     for (const AnimationEvent& e : body.events) {
@@ -493,7 +337,7 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
 int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[3], bool heroAlive,
                 float milliseconds, const CollisionMap* collision, const NpcCharacteristics* npc,
                 std::vector<int>* sounds, bool inLight, float heroHeading, bool otherAttacks,
-                const std::vector<LevelWay>* ways)
+                const std::vector<LevelWay>* ways, bool heroHit)
 {
     if (actor.life < 0)
         actor.life = npc && !npc->name.empty() ? npc->life() : 1;
@@ -503,12 +347,11 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
     CharacterMover& body = actor.body;
     if (actor.walkVariant < 0)
         actor.walkVariant = c.randomWalk && (std::rand() & 1) ? 25 : 0;
-    const bool photosaure = actor.kind == 0;
 
     // The classes with brains of their own (core/monsterBrains)
     if (hasClassBrain(actor.kind))
         return updateClassActor(actor, model, hero, heroAlive, milliseconds, collision, npc, sounds, heroHeading,
-                                otherAttacks, ways);
+                                otherAttacks, ways, inLight, heroHit);
 
     // Going away with its effect: away at once (the class has no animation for it)
     if (actor.presence == ActorPresence::Leaving) {
@@ -536,11 +379,8 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
     int animation = c.standing;
     float turnBy = 0;
     const bool fresh = actor.behaviourFresh;
-    if (photosaure)
-        photosaureChooses(actor, c, hero, heroAlive, inLight, milliseconds, animation, turnBy);
-    else
-        actor.behaviourFresh = false;
-    switch (photosaure ? -1 : actor.behaviour) {
+    actor.behaviourFresh = false;
+    switch (actor.behaviour) {
     case 1:
         // Waits until it sees the hero (FUN_00452277), then goes for it the
         // frame after
@@ -601,7 +441,7 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
         wanted = 0;
     const AnimationClock clock = moveBody(body, model, wanted, milliseconds, turnBy, collision);
     const bool over = clock != AnimationClock::Running;
-    keepApart(body, hero);
+    keepApart(body, hero, collision);
 
     // Its blows (FUN_00452b31): a moment of code 1 hurts the hero if it is
     // within its value (cm) and ahead, with the damage of its attack
@@ -616,10 +456,6 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
     }
 
     // What waits for the end of an animation
-    if (photosaure) {
-        photosaureAfter(actor, over || wanted < 0);
-        return damage;
-    }
     if (actor.behaviour == 2 && over) {
         if (distance > c.reach)
             behave(actor, 4);

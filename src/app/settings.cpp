@@ -60,8 +60,16 @@ GameSettings loadSettings()
             s.softShadows = a != 0;
         else if (name == "hdbackgrounds")
             s.hdBackgrounds = a != 0;
+        else if (name == "hdtextures")
+            s.hdTextures = a != 0;
         else if (name == "lipsync")
             s.lipSync = a != 0;
+        else if (name == "fineflashlight")
+            s.fineFlashlight = a != 0;
+        else if (name == "filmgrain")
+            s.filmGrain = a != 0;
+        else if (name == "anisotropicfiltering")
+            s.anisotropicFiltering = a != 0;
         else
             for (size_t k = 0; k < kGameActions; k++)
                 if (name == std::string("key.") + kActionKeys[k])
@@ -84,7 +92,11 @@ bool saveSettings(const GameSettings& s)
     out << "antialiasing=" << s.antialiasing << "\n";
     out << "softshadows=" << (s.softShadows ? 1 : 0) << "\n";
     out << "hdbackgrounds=" << (s.hdBackgrounds ? 1 : 0) << "\n";
+    out << "hdtextures=" << (s.hdTextures ? 1 : 0) << "\n";
     out << "lipsync=" << (s.lipSync ? 1 : 0) << "\n";
+    out << "fineflashlight=" << (s.fineFlashlight ? 1 : 0) << "\n";
+    out << "filmgrain=" << (s.filmGrain ? 1 : 0) << "\n";
+    out << "anisotropicfiltering=" << (s.anisotropicFiltering ? 1 : 0) << "\n";
     if (!s.gameFolder.empty())
         out << "game=" << s.gameFolder << "\n";
     for (size_t k = 0; k < kGameActions; k++)
@@ -99,6 +111,9 @@ void applyVideoSettings(const GameSettings& s)
     setRenderHeight(s.resolution);  // in both modes (a window too small for it shows it smaller)
     setAntialiasing(s.antialiasing);
     setSoftShadows(s.softShadows);
+    setFineFlashlight(s.fineFlashlight);
+    setAnisotropicFiltering(s.anisotropicFiltering);
+    setFilmGrain(s.filmGrain);
 }
 
 int nextAntialiasing(int samples, int step)

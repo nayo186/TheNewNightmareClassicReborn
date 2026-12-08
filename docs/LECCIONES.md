@@ -569,3 +569,21 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Para saber qué guarda el juego de un objeto al salir de un nivel, seguir la función de "salir del nivel" hasta los métodos virtuales que llama en cada lista (aquí el `+0xC` de cada cosa, que en los actores lleva a su `+0x50`): leer la tabla de métodos de la clase directamente del ejecutable (la dirección que pone su constructor), porque el descompilador no muestra los datos. El empaquetado de bits del guardado dice exactamente qué campos sobreviven y cuáles no (aquí, la posición no).
 
 - Una opción que el jugador ve como una sola (la resolución) debe ser un solo valor: guardar uno por modo hace que al cambiar de modo parezca que cambió sola. Y una lista que ofrece "la del monitor" no debe ofrecer también ese mismo tamaño como fijo.
+
+- Un cerebro (o cualquier lógica) hecho a mano al principio, antes de tener las piezas comunes, se queda atrás cuando luego se copian del ejecutable los demás: conviene volver a él y pasarlo al mismo armazón en cuanto existe, en vez de parchearlo. Aquí el primer monstruo hecho seguía sin buscar camino semanas después, cuando todos los demás ya lo hacían, y el documento lo decía ("sin hacer").
+- Antes de ligar una animación o efecto a "cuando aparece", buscar quién llama al método en el ejecutable y en qué estado: aquí la animación de aparecer solo se veía con una de las dos órdenes de los scripts que hacen aparecer a un actor.
+
+- Cuando una función del ejecutable devuelve "ha acabado", mirar todos sus bits: aquí la misma respuesta junta el final de la animación (1, 2) y el de sus grupos y mezclas (× 4), y cada estado mira bits distintos. Tomarla como un solo "acabó" hizo que el héroe se quedara 2 s quieto tras cada disparo.
+
+- Lo que el ejecutable **no escribe** también cuenta: aquí la pose del hueso raíz nunca se rellenaba al animar y se quedaba en el 0 con que se preparó el búfer. Tomar como valor por defecto la posición de reposo (lo "lógico") hacía flotar a un personaje cuya raíz no estaba en el suelo. Al copiar un bucle del ejecutable, mirar qué casos se salta y con qué valor quedan.
+
+- Mejora propia de la luz del juego sin tocar su cálculo: la misma fórmula del ejecutable, que el juego aplica en los puntos de la malla (colores de vértice), se puede evaluar en cada píxel pasando la posición del punto al shader de píxeles. Se mantienen las dos (opción) y el resultado tiene la forma del original, pero con borde limpio a cualquier resolución.
+- Texturas pequeñas de modelos antiguos: generar los mipmaps uno mismo (media de 4 píxeles) y pedir filtro anisótropo; la opción se aplica volviendo a crear las texturas.
+- En pruebas automáticas, ignorar también la posición del ratón del usuario, no solo sus botones: un menú que reacciona al ratón encima puede cambiar opciones solo.
+
+- Al empezar una partida nueva, borrar **todo** lo que la partida guarda, no solo la estructura principal: aquí las variables de los scripts (los indicadores de "esto ya pasó") vivían en otro sitio y se quedaban de la partida cargada antes. El fallo solo se ve al cargar y luego empezar otra sin cerrar el juego. Para encontrarlo sirvió leer en las partidas guardadas el indicador que pide el script.
+
+- Texturas propias de modelos: nombrarlas por el CRC de sus píxeles (y su tamaño) y no por archivo o modelo. El mismo personaje está en casi todos los niveles: así son 271 texturas distintas en vez de miles, y una sola imagen sirve en todas partes. Al usar la del jugador, tomar la transparencia de la original (ampliada) evita que una imagen sin canal alfa, o con bordes suavizados, rompa los recortes (pelo, rejas).
+- Para exportar "todo lo que tiene modelos" sirvió recorrer la carpeta del juego entera e intentar leer un banco de modelos en cada archivo (descartando vídeos, sonidos y fondos por su nombre): menos de 20 s para 1713 archivos, y no se escapa ningún archivo que no se conociera.
+
+- Un efecto que suma y resta (granulado) sin leer la imagen de debajo: dibujarlo dos veces sobre la pantalla, la mitad clara con mezcla de suma y la mitad oscura con resta inversa (`BLEND_EQUATION_REVSUB`). No hace falta una imagen intermedia ni otra pasada de composición. Ojo con la capa final que se borra antes de dibujar: el efecto necesita su propia capa sin borrado.

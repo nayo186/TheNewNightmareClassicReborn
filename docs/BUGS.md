@@ -719,3 +719,32 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Video: la resolución cambiaba al pasar de pantalla completa a ventana, y salía dos veces 1080** (2026-12-07):
 - *Qué pasaba*: el menú guardaba dos resoluciones, el ancho de la ventana y la altura de dibujo de la pantalla completa, y al cambiar de modo mostraba la del otro. "Pantalla (1920 × 1080)" y "1920 × 1080" aparecían juntas en un monitor de 1080.
 - *Arreglo (propio)*: una sola resolución, una altura, para los dos modos. En pantalla completa se dibuja a esa altura con la forma de la pantalla; en ventana, la ventana es 4:3 a esa altura (la más grande que quepa si no cabe, sin perder la elección) y también se dibuja a esa altura. La altura igual a la del monitor ya no se ofrece aparte de "Pantalla". El valor `window=` de `settings.ini` desaparece.
+
+**El PHOTOSAURE se atascaba contra las paredes al perseguir** (2026-12-08):
+- *Qué pasaba*: en el nivel 17 un PHOTOSAURE pasaba más de 10 segundos "persiguiendo" a Carnby sin moverse, empujando una pared.
+- *Por qué*: su cerebro se hizo a mano al principio, antes de copiar los de las demás clases, y se quedó a medias: perseguir (2) iba siempre en línea recta hacia el héroe, sin mirar si había pared, y no usaba el mapa de caminos del nivel. Además: con el héroe herido no retrocedía, y su animación de aparecer se veía también con la orden 1 de los scripts (unos 5 s quieto), y el empujón que separa al monstruo del héroe podía meterlo dentro de una pared.
+- *Arreglo (como el juego)*: su cerebro (`0x45CE8F`) copiado entero en `core/monsterBrains`, con las demás clases: con pared en medio pasa a 4 y llega por el mapa de caminos; deambula (3) por puntos al azar; retrocede por el mapa (0x11); huye de la linterna; con el héroe herido o agarrado se aparta. La animación de aparecer, solo con la orden 2 (para todas las clases, `0x451012`). El empujón entre los dos cuerpos se para en las paredes.
+
+**Tras cada disparo el héroe se quedaba unos 2 s apuntando, sin poder correr** (2026-12-08):
+- *Qué pasaba*: con algunas armas (de Aline y de Carnby), después de cada disparo el héroe seguía en el estado de disparar unos 2 segundos aunque se soltara el gatillo; no se podía correr ni huir.
+- *Por qué*: el disparo de pie esperaba a que acabara la animación entera (1947 ms). En el juego, `setModelAnimation` avisa aparte (valores 4 y 8, `0x4279C0`) cuando acaba un grupo con reloj propio o una mezcla, y el estado de disparar (10 en `0x436236`) sale con cualquier aviso: el retroceso del brazo es una mezcla de unos 400 ms. Andando ya se hacía, pero mirando los grupos fijos, que estas armas no tienen.
+- *Arreglo (como el juego)*: el disparo, de pie y andando, dura lo que el más corto de sus grupos con reloj y sus mezclas (si no tiene, su primer grupo fijo), o la animación si acaba antes.
+
+**El hombre de la bata del nivel 5 flotaba en la escena con Aline** (2026-12-08):
+- *Qué pasaba*: en la escena de radio `cs\a104_001` (nivel 5, cámara 5) el personaje de la escena se veía unos 58 cm por encima del suelo.
+- *Por qué*: su modelo tiene la raíz (hueso 0) a 58,8 cm en reposo, y sus animaciones dan la cadera (hueso 1) a 100 cm contando desde el suelo. El juego llena de ceros la pose de los huesos al preparar el modelo (`0x4254D0`) y al animar nunca escribe el hueso 0 (`0x4279C0`: su pista solo mueve el cuerpo), así que la raíz queda en 0. Nosotros le dejábamos su altura de reposo y se sumaba.
+- *Arreglo (como el juego)*: mientras anima, la raíz va en 0 para todos los modelos. En los héroes no cambia nada (su raíz ya está en 0).
+
+**Al abrir F1 se pulsaba solo el botón que estaba bajo el ratón** (2026-12-08):
+- *Qué pasaba*: si al pulsar F1 el ratón estaba encima de un botón del menú de herramientas, ese botón se activaba (por ejemplo, se apagaba una opción) sin hacer clic.
+- *Por qué*: al abrir el menú se daba el botón del ratón por "pulsado", así que en la imagen siguiente, al verlo suelto, contaba como un clic.
+- *Arreglo*: al abrir se toma el estado real del botón; un clic solo cuenta si se pulsa y se suelta dentro del menú. Además, en las pruebas (`--test-steps`) se ignora la posición del ratón del usuario.
+
+**Partida nueva con Aline sin la escena de radio del tejado** (2026-12-08):
+- *Qué pasaba*: tras cargar una partida de Aline, salir al título y empezar una nueva con Aline, en el tejado del nivel 132 no salía la radio (`\radio\98`) al entrar en la zona 0.
+- *Por qué*: la zona 0 lanza la escena solo si el bit 12 de la variable 4 de los scripts está a 0, y luego lo pone a 1. Las variables de los scripts de la partida (0x418 bytes) no se borraban al empezar partida nueva (solo el estado de la partida), así que venían de la partida cargada antes, donde Aline ya la había oído.
+- *Arreglo*: `startNewGame` pone a 0 también las variables de los scripts. Cerrar y abrir el juego también lo evitaba (al arrancar, todo empieza a cero).
+**"DOCUMENTOS" cortado en el inventario** (2026-12-08):
+- *Qué pasaba*: en español, la última pestaña del inventario se salía por el borde derecho de la pantalla ("DOCUMENT...").
+- *Por qué*: el juego pone los nombres de las pestañas siempre en la misma columna (x = 0x1C8 de 640, `FUN_004442a8`) sin mirar su ancho; en inglés "DOCUMENTS" cabe por poco, en español no.
+- *Arreglo (propio)*: si un nombre no cabe hasta el borde, se estrecha a lo ancho lo justo para que quepa, con la misma altura que los demás.

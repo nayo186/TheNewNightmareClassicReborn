@@ -83,7 +83,7 @@ float textWidth(const MenuFont& font, const std::string& text)
 }
 
 void addText(std::vector<OverlayRect>& out, const InventoryScreen& s, const MenuFont& font, const std::string& text,
-             float x, float y, uint32_t colour)
+             float x, float y, uint32_t colour, float narrow = 1.0f)
 {
     const InventoryScreen::Placed* p = placedPicture(s, font.picture);
     if (!p)
@@ -92,10 +92,11 @@ void addText(std::vector<OverlayRect>& out, const InventoryScreen& s, const Menu
     for (unsigned char c : text) {
         const MenuGlyph& g = font.glyphs[c];
         if (g.right > g.left)
-            out.push_back({ std::round(x), y + float(g.top - g.rowTop), float(g.right - g.left), float(g.bottom - g.top),
-                            float(p->x + g.left) / w, float(p->y + g.top) / h, float(p->x + g.right) / w,
-                            float(p->y + g.bottom) / h, colour, true });
-        x += advance(font, c);
+            out.push_back({ narrow < 1.0f ? x : std::round(x), y + float(g.top - g.rowTop),
+                            float(g.right - g.left) * narrow, float(g.bottom - g.top), float(p->x + g.left) / w,
+                            float(p->y + g.top) / h, float(p->x + g.right) / w, float(p->y + g.bottom) / h, colour,
+                            true });
+        x += advance(font, c) * narrow;
     }
 }
 
@@ -271,7 +272,11 @@ void addMenuRow(std::vector<OverlayRect>& out, const InventoryScreen& s, const s
            lit ? rgba(0xC4, 0xC2, 0xB8) : rgba(0x0B, 0x0A, 0x09));
     addPicture(out, s, lit ? "BMP_LINE_SELECTION" : "BMP_LINE_NOSELECTION", x - 10, y - 4, gameColour(0xB4B4B4, 1));
     const uint32_t colour = lit ? gameColour(0xFFFFFF, float(s.labelLight) / 255.0f) : gameColour(0xB4B4B4, 1);
-    addText(out, s, *font, name, x, y, colour);
+    // Ours: a name wider than the room to the screen's right edge (the
+    // game's column is fixed: "DOCUMENTOS" in Spanish went past it) is
+    // narrowed to fit, as tall as the others
+    const float room = 640.0f - 6.0f - kMenuX, width = textWidth(*font, name);
+    addText(out, s, *font, name, x, y, colour, width > room ? room / width : 1.0f);
 }
 
 } // namespace

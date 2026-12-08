@@ -271,8 +271,10 @@ bool mouseButtonHeld(bool right)
 void mousePixelPosition(float& x, float& y)
 {
     // SDL gives it in window units; with a high pixel density they are not pixels
-    float mouseX = 0, mouseY = 0;
-    SDL_GetMouseState(&mouseX, &mouseY);
+    // A test (--test-steps) ignores the user's mouse: far outside the window
+    float mouseX = -1e6f, mouseY = -1e6f;
+    if (!s_testing)
+        SDL_GetMouseState(&mouseX, &mouseY);
     int units = 0, unitsHigh = 0, pixels = 0, pixelsHigh = 0;
     SDL_GetWindowSize(s_window, &units, &unitsHigh);
     SDL_GetWindowSizeInPixels(s_window, &pixels, &pixelsHigh);

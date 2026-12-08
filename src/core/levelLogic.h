@@ -227,6 +227,7 @@ struct LevelActor {
     bool thrashing = false;  // the PHOCOMELE strikes or is hurt (+0x344): its bigger splashes
     bool started = false;    // its class's values were set (its constructor)
     bool wasHere = false;    // it was here the frame before
+    bool comingIn = false;   // shown by order 2, with its effect (presence 3): its class's animation to appear (+0x60)
     bool appearing = false;  // playing its class's animation to appear (+0x60)
     int16_t own[16] = {};
     // Once dead, milliseconds before its body goes (FUN_00453878, +0x2AC:

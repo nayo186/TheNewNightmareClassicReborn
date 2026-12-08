@@ -167,6 +167,11 @@ std::vector<uint8_t> s_mask;
 int s_maskWidth = 0, s_maskHeight = 0;
 bool s_maskChanged = false;
 bool s_maskSmooth = false;  // the player's mask: read smoothly, its edge blended (ours)
+bool s_fineFlashlight = false;  // ours: the image of the light worked out at each pixel, 4 times larger
+bool s_anisotropic = false;     // ours: the models' textures with mipmaps and anisotropic filtering
+bool s_filmGrain = false;       // ours: the film grain over the game
+bgfx::ProgramHandle s_grainProgram = BGFX_INVALID_HANDLE;
+bgfx::UniformHandle s_grainUniform = BGFX_INVALID_HANDLE;
 bgfx::TextureHandle s_maskTexture = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_maskSampler = BGFX_INVALID_HANDLE;
 std::vector<MeshVertex> s_foregroundPoints;
@@ -235,7 +240,7 @@ bool s_pointLightsOn = false;
 // picture lit by the light; then the models, the foreground and the layer
 // over everything
 constexpr bgfx::ViewId kBeamView = 0, kShadowView = 1, kShadowAcrossView = 2, kShadowDownView = 3, kPictureView = 4,
-                       kModelView = 5, kScreenView = 6, kUiView = 7;
+                       kModelView = 5, kScreenView = 6, kGrainView = 7, kUiView = 8;
 
 // Our menus' layer (setUiLayer) and its texture
 std::vector<UiPoint> s_uiPoints;
@@ -373,11 +378,42 @@ void uploadModelTextures()
     if (!s_modelTexturesChanged)
         return;
     destroyModelTextures();
-    for (const ModelImage& image : s_modelImages)
+    for (const ModelImage& image : s_modelImages) {
+        if (!s_anisotropic) {
+            s_modelTextures.push_back(bgfx::createTexture2D(
+                uint16_t(image.size), uint16_t(image.size), false, 1, bgfx::TextureFormat::RGBA8,
+                BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+                bgfx::copy(image.rgba.data(), uint32_t(image.rgba.size() * sizeof(uint32_t)))));
+            continue;
+        }
+        // Ours: every half size down to 1 (each pixel the mean of four),
+        // read with anisotropic filtering: sharp seen from the side, no
+        // shimmer far away
+        std::vector<uint32_t> levels(image.rgba);
+        std::vector<uint32_t> level(image.rgba);
+        for (int size = image.size; size > 1;) {
+            const int half = size / 2;
+            std::vector<uint32_t> smaller(size_t(half) * size_t(half));
+            for (int y = 0; y < half; y++)
+                for (int x = 0; x < half; x++) {
+                    uint32_t out = 0;
+                    for (int c = 0; c < 32; c += 8) {
+                        uint32_t sum = 0;
+                        for (int k = 0; k < 4; k++)
+                            sum += level[size_t(2 * y + k / 2) * size_t(size) + size_t(2 * x + k % 2)] >> c & 0xFF;
+                        out |= ((sum + 2) / 4) << c;
+                    }
+                    smaller[size_t(y) * size_t(half) + size_t(x)] = out;
+                }
+            levels.insert(levels.end(), smaller.begin(), smaller.end());
+            level.swap(smaller);
+            size = half;
+        }
         s_modelTextures.push_back(bgfx::createTexture2D(
-            uint16_t(image.size), uint16_t(image.size), false, 1, bgfx::TextureFormat::RGBA8,
-            BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
-            bgfx::copy(image.rgba.data(), uint32_t(image.rgba.size() * sizeof(uint32_t)))));
+            uint16_t(image.size), uint16_t(image.size), true, 1, bgfx::TextureFormat::RGBA8,
+            BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC,
+            bgfx::copy(levels.data(), uint32_t(levels.size() * sizeof(uint32_t)))));
+    }
     s_modelTexturesChanged = false;
 }
 
@@ -527,6 +563,36 @@ void drawRects(const std::vector<OverlayRect>& rects, bool textured, bgfx::Textu
 
 // The layer's rectangles under the glows, or the others
 // Our menus' layer, over everything at the window's pixels
+// The film grain (ours, as in Alone in the Dark: Classic Reborn) over the
+// whole window, under our menus: 3.5 % strong, new 24 times a second (by the
+// clock: the same at any frame rate), a pixel big up to 1200 lines high and
+// two above. Its light half added, its dark half taken away
+void drawFilmGrain()
+{
+    if (!s_filmGrain || !bgfx::isValid(s_grainProgram))
+        return;
+    bgfx::setViewFrameBuffer(kGrainView, BGFX_INVALID_HANDLE);
+    bgfx::setViewRect(kGrainView, 0, 0, uint16_t(s_width), uint16_t(s_height));
+    bgfx::touch(kGrainView);
+    const double seconds = double(SDL_GetTicksNS()) / 1e9;
+    const float frame = float(std::fmod(std::floor(seconds * 24.0), 1000.0));
+    const uint32_t white = 0xFFFFFFFFu;
+    const OverlayVertex c[4] = { { -1, 1, 0, 0, 0, white }, { 1, 1, 0, 1, 0, white },
+                                 { -1, -1, 0, 0, 1, white }, { 1, -1, 0, 1, 1, white } };
+    for (int half = 0; half < 2; half++) {
+        std::vector<OverlayVertex> points = { c[0], c[1], c[2], c[2], c[1], c[3] };
+        bgfx::TransientVertexBuffer buffer;
+        if (!copyPoints(points, s_overlayLayout, buffer))
+            return;
+        const float grain[4] = { 0.035f, frame, s_height > 1200 ? 2.0f : 1.0f, half == 0 ? 1.0f : -1.0f };
+        bgfx::setVertexBuffer(0, &buffer);
+        bgfx::setUniform(s_grainUniform, grain);
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD
+                       | (half == 1 ? BGFX_STATE_BLEND_EQUATION_REVSUB : 0));
+        bgfx::submit(kGrainView, s_grainProgram);
+    }
+}
+
 void drawUiLayer()
 {
     if (s_uiImageChanged) {
@@ -628,7 +694,8 @@ uint64_t s_nextFrame = 0;  // nanoseconds (SDL_GetTicksNS) the next frame may be
 
 uint32_t resetFlags()
 {
-    return s_verticalSync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
+    // The most anisotropy the card has, for the samplers that ask for it
+    return (s_verticalSync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE) | BGFX_RESET_MAXANISOTROPY;
 }
 
 // Waits until the frame's time is over at the limit of frames a second
@@ -710,6 +777,8 @@ bool initRenderer(RendererChoice choice, int width, int height)
     s_foregroundProgram = loadShaderProgram("foreground");
     s_modelProgram = loadShaderProgram("model");
     s_overlayProgram = loadShaderProgram("overlay");
+    s_grainProgram = loadShaderProgram("grain");
+    s_grainUniform = bgfx::createUniform("u_grain", bgfx::UniformType::Vec4);
     s_overlayLayout.begin()
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
@@ -788,6 +857,10 @@ void shutdownRenderer()
     destroyHandle(s_highlightUniform);
     destroyHandle(s_ambientUniform);
     destroyHandle(s_lookUniform);
+    destroyHandle(s_grainUniform);
+    if (bgfx::isValid(s_grainProgram))
+        bgfx::destroy(s_grainProgram);
+    s_grainProgram = BGFX_INVALID_HANDLE;
 
     destroyHandle(s_beamProgram);
     destroyHandle(s_beamSampler);
@@ -920,6 +993,23 @@ void setForegroundMesh(const std::vector<MeshVertex>& points, const std::vector<
     s_maskHeight = height;
     s_maskSmooth = smoothMask;
     s_maskChanged = true;
+}
+
+void setFineFlashlight(bool on)
+{
+    s_fineFlashlight = on;
+}
+
+void setFilmGrain(bool on)
+{
+    s_filmGrain = on;
+}
+
+void setAnisotropicFiltering(bool on)
+{
+    if (on != s_anisotropic)
+        s_modelTexturesChanged = true;
+    s_anisotropic = on;
 }
 
 void setModelTextures(const std::vector<ModelImage>& textures)
@@ -1124,7 +1214,7 @@ void drawFrame(int windowWidth, int windowHeight)
     if ((s_spotPlace[3] > 0.0f || s_pointLightsOn) && s_focal > 0.0f && s_picture.ready() && bgfx::isValid(s_maskTexture)
         && bgfx::isValid(s_beam)
         && copyPoints(s_foregroundPoints, s_textureLayout, meshPoints)) {
-        const uint16_t scale = s_maskSmooth ? kBigBeamScale : 1;
+        const uint16_t scale = s_maskSmooth || s_fineFlashlight ? kBigBeamScale : 1;
         if (scale > 1 && !bgfx::isValid(s_bigBeam)) {
             const uint64_t flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
             bgfx::TextureHandle a[2] = {
@@ -1140,7 +1230,8 @@ void drawFrame(int windowWidth, int windowHeight)
         bgfx::touch(kBeamView);
         const float wholeCamera[4] = { s_focal / (0.5f * float(kBeamWidth)), s_focal / (0.5f * float(kBeamHeight)),
                                        kFar / (kFar - kNear), -kNear * kFar / (kFar - kNear) };
-        const float roomEverywhere[4] = { 0, 1, 0, 0 }, objectsOnly[4] = { 0, 1, 1, 0 };
+        const float fine = s_fineFlashlight ? 1.0f : 0.0f;
+        const float roomEverywhere[4] = { 0, 1, 0, fine }, objectsOnly[4] = { 0, 1, 1, fine };
         for (int part = 0; part < 2; part++) {
             if (!setTriangles(meshPoints, part == 0 ? s_roomTriangles : s_objectTriangles))
                 continue;
@@ -1585,6 +1676,7 @@ void drawFrame(int windowWidth, int windowHeight)
             bgfx::submit(kScreenView, s_overlayProgram);
         }
     }
+    drawFilmGrain();
     drawUiLayer();
     bgfx::frame();
 }

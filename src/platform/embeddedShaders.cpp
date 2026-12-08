@@ -27,6 +27,10 @@
 #include "dx11/shadow_ps.sc.bin.h"
 #include "spirv/shadow_vs.sc.bin.h"
 #include "spirv/shadow_ps.sc.bin.h"
+#include "dx11/grain_vs.sc.bin.h"
+#include "dx11/grain_ps.sc.bin.h"
+#include "spirv/grain_vs.sc.bin.h"
+#include "spirv/grain_ps.sc.bin.h"
 
 namespace {
 
@@ -53,6 +57,7 @@ const ShaderProgram kPrograms[] = {
     SHADER_PROGRAM(overlay),
     SHADER_PROGRAM(beam),
     SHADER_PROGRAM(shadow),
+    SHADER_PROGRAM(grain),
 };
 
 bgfx::ShaderHandle createShader(const ShaderCode& code)

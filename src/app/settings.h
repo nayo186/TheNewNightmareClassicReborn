@@ -31,8 +31,18 @@ struct GameSettings {
     // Ours (F1): the player's HD backgrounds and masks (UserData\Backgrounds
     // and \Masks) shown, with their smooth edges; off, the game's own
     bool hdBackgrounds = true;
+    // Ours (F1): the player's textures of the 3D models (UserData\Textures,
+    // customTextures.h); off, the game's own
+    bool hdTextures = true;
     // Ours (F1): the hero's mouth moves with the voice (core/lipSync.h)
     bool lipSync = true;
+    // Ours (F1): the flashlight's light worked out at each pixel (a round,
+    // clean edge); off, at the points of the scene's mesh as the game
+    bool fineFlashlight = true;
+    // Ours (F1): a fine film grain over the game
+    bool filmGrain = true;
+    // Ours (F1): the models' textures with mipmaps and anisotropic filtering
+    bool anisotropicFiltering = true;
     GameControls controls = defaultGameControls();
     std::string gameFolder;  // where the game was found (its folder is only read)
 };

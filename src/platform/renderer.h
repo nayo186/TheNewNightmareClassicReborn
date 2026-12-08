@@ -42,6 +42,18 @@ void setLight(float everywhere);
 void setFlashlight(bool on, const float place[3], const float aim[3], float reach, float coneSquared = 10000.0f,
                    const float* colour = nullptr);
 
+// Ours: the light of the flashlight (and of the scene's lights) on the
+// picture worked out at each pixel, in an image 4 times the game's, instead
+// of at the points of the scene's mesh as the game does: a round, clean edge
+void setFineFlashlight(bool on);
+
+// Ours: a fine film grain over the game (not over our menus)
+void setFilmGrain(bool on);
+
+// Ours: the models' textures with mipmaps and anisotropic filtering (sharp
+// seen from the side, no shimmer far away); they are made again
+void setAnisotropicFiltering(bool on);
+
 // A light of type 2 over the camera's scene (FUN_00419e50): where it is in
 // camera space, how far it reaches (cm) and its colour (0..1 each)
 struct SceneLight {
