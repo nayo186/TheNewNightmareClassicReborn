@@ -599,6 +599,10 @@ struct Viewer {
     // meet the water's surface and a ring at its hips when none does; the
     // surface's height (function 44 of the scripts: its point + 2)
     ParticleEmitter heroSplashes[3], heroRing;
+    // The hero's blood (FUN_0043acda): let out at its bone 3 when a blow
+    // reaches it (bleeds: on the next frame, when its bones are known)
+    ParticleEmitter heroBlood;
+    bool heroBleeds = false;
     float waterHeight = 2.0f;
     float lastHeroPlace[3] = {};
     float rainBox[3] = {};
@@ -1888,6 +1892,7 @@ void hurtHero(Viewer& v, const LevelActor& by, int damage)
     const float along = d > 0.01f ? (-std::sin(v.mover.heading) * dx + std::cos(v.mover.heading) * dy) / d : 0.0f;
     const int side = along > 0.5f ? 2 : along < -0.5f ? 0 : 1;
     hitCharacter(v.mover, hurtAnimation(by.kind, side), life < 1);
+    v.heroBleeds = true;  // FUN_0043acda
     showTitle(v);
 }
 
@@ -2038,20 +2043,16 @@ void rememberActors(Viewer& v);
 void recallActors(Viewer& v);
 void placeCharacterAtStart(Viewer& v, bool keepCamera);
 
-// The hero has lain dead a while: the level starts again (its actors and
-// things as at first) with full life. The game ends the game instead
-// (FUN_0044d444), not done
-void restartAfterDeath(Viewer& v)
+// The hero lies dead (its death's animation over, +0x4D; the time kept in
+// +0x33C): 5 seconds later, or at the use button, the game is lost
+// (readHeroControls 0x438920 -> FUN_0044d344 with 1: the picture
+// \DOC\GAMEOVER, then the title)
+void loseAfterDeath(Viewer& v, uint32_t buttons)
 {
-    if (v.mover.state != CharacterState::Dead || v.mover.sinceDeath < 3000)
+    if (v.mover.state != CharacterState::Dead || !v.mover.lying || v.gameOver || v.endGameAsked >= 0)
         return;
-    v.scripts.state().life = 100;
-    v.mover = CharacterMover();
-    rememberObjects(v);
-    loadLogic(v);
-    recallObjects(v);
-    placeCharacterAtStart(v, false);
-    showTitle(v);
+    if (v.mover.sinceDeath > 4999 || (buttons & kButtonAction))
+        v.endGameAsked = 1;
 }
 
 // The actors of the level that are drawn, where their
@@ -2375,6 +2376,7 @@ void loadBulletPictures(Viewer& v)
 
 void findMuzzle(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones);
 void heroSplashes(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones, int frameMilliseconds);
+void heroBlood(Viewer& v, const std::vector<BoneMatrix>& bones, int frameMilliseconds);
 void weaponFired(Viewer& v, const Character& c);
 // The lights the weapons' and actors' property animations drive that are on
 // now, with their places (animatedLights)
@@ -2491,6 +2493,12 @@ void loadLevelParticles(Viewer& v, const char* file)
     for (ParticleEmitter& e : v.heroSplashes)
         e = ParticleEmitter(systemOf(v.logic.splashSystem));
     v.heroRing = ParticleEmitter(systemOf(v.logic.ringSystem));
+    // The blood, in every level that has one (FUN_0043a3e0)
+    const int blood = v.logic.bloodSystem;
+    v.heroBlood = ParticleEmitter(blood >= 0 && size_t(blood) < v.particleSystems.size()
+                                      ? &v.particleSystems[size_t(blood)]
+                                      : nullptr);
+    v.heroBleeds = false;
     v.waterHeight = 2.0f;
     v.flashLeft = 0;
     v.flareHand = nullptr;  // the glows' image is made again with these textures
@@ -4839,6 +4847,8 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
         }
     if (v.heroRing.system())
         draw(v.heroRing);
+    if (v.heroBlood.system())
+        draw(v.heroBlood);
     return out;
 }
 
@@ -5501,7 +5511,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
             time = float((milliseconds() - v.animationStart) % character.model.animations[animation].length);
     }
     updateActors(v, frameMilliseconds);
-    restartAfterDeath(v);
+    loseAfterDeath(v, buttons);
     refreshViewerTextures(v);
     // The pose: the one the brain gives (it blends animations), or the
     // animation looked at standing still
@@ -5529,6 +5539,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     findMuzzle(v, character, bones);
     aimFlashlight(v, character, bones);
     heroSplashes(v, character, bones, frameMilliseconds);
+    heroBlood(v, bones, frameMilliseconds);
     // The hero's light: 20 cm over its bone 3 (FUN_0043a655 with the
     // hero's +0x24, 0x42BFA9: the place of bone 3), while the flashlight is on
     // (the state's +0x0A, 0x435751)
@@ -5600,6 +5611,25 @@ void heroSplashes(Viewer& v, const Character& c, const std::vector<BoneMatrix>& 
             v.heroRing.keepEmitting();
         }
     }
+}
+
+// The hero's blood (FUN_0043acda): a blow that reached it lets the level's
+// blood out at its bone 3 (the hero's method +0x40, 0x42BFA9)
+void heroBlood(Viewer& v, const std::vector<BoneMatrix>& bones, int frameMilliseconds)
+{
+    v.heroBlood.step(frameMilliseconds);
+    if (!v.heroBleeds)
+        return;
+    v.heroBleeds = false;
+    if (!v.heroBlood.system() || bones.size() <= 3)
+        return;
+    float turn[9];
+    turnAboutZ(v.mover.heading, turn);
+    const float* b = bones[3].m[3];
+    const float feet[3] = { v.mover.x, v.mover.y, v.mover.z };
+    for (int k = 0; k < 3; k++)
+        v.heroBlood.place[k] = turn[3 * k] * b[0] + turn[3 * k + 1] * b[1] + turn[3 * k + 2] * b[2] + feet[k];
+    v.heroBlood.keepEmitting();
 }
 
 // Where the held weapon's muzzle is in the world (for its smoke): the middle
@@ -7227,7 +7257,7 @@ void goToTitle(Viewer& v)
 
 // The game ended by a script (function 17; the program's loop, FUN_004798c9):
 // its end plays the last video (1) and then the title, lost shows the picture
-// \DOC\GAMEOVER until a key, else the title
+// \DOC\GAMEOVER for 7 seconds, else the title
 void endGameAsked(Viewer& v)
 {
     const int how = v.endGameAsked;
@@ -8743,10 +8773,15 @@ int main(int argc, char* argv[])
         logChanges(viewer);
         stepScreenEffects(viewer, frameMilliseconds);
         endGameAsked(viewer);
-        // Lost (function 17 with 1): the picture \DOC\GAMEOVER, then the title
+        // Lost (function 17 with 1; FUN_004798c9): the level is gone, with its
+        // music and sounds, and the picture \DOC\GAMEOVER stays 7 seconds,
+        // whatever is pressed (FUN_004a44ef with 7000 and no buttons); then
+        // the title
         if (viewer.gameOver) {
             if (!viewer.gameOverShown) {
-                viewer.scripts.viewDocument("\\DOC\\GAMEOVER", -1, kPuzzleUse | kPuzzleAccept | kPuzzleCancel);
+                viewer.music.stopAll();
+                stopAllVoices();
+                viewer.scripts.viewDocument("\\DOC\\GAMEOVER", 7000, 0);
                 viewer.gameOverShown = true;
             } else if (!viewer.scripts.document()) {
                 viewer.scripts.viewDocument("", -1, 0);  // over: the scripts' picture is free again

@@ -748,3 +748,19 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - *Qué pasaba*: en español, la última pestaña del inventario se salía por el borde derecho de la pantalla ("DOCUMENT...").
 - *Por qué*: el juego pone los nombres de las pestañas siempre en la misma columna (x = 0x1C8 de 640, `FUN_004442a8`) sin mirar su ancho; en inglés "DOCUMENTS" cabe por poco, en español no.
 - *Arreglo (propio)*: si un nombre no cabe hasta el borde, se estrecha a lo ancho lo justo para que quepa, con la misma altura que los demás.
+
+## Los golpes al héroe no hacían sangre y el avance de las animaciones con giro se torcía (2026-12-08)
+
+**Qué pasaba:** con los perros (nivel 33) el usuario veía que se lanzaban sin hacer daño salvo al agarrar el brazo, y que un golpe no tenía animación ni sangre.
+
+**Por qué:** el golpe del salto del perro se calcula como en el original y falla igual: muerde cuando el perro ya ha girado y la heroína le queda a unos 23° (el original pide menos de 20°; ver `docs/ALONE4_EXE.md`). La animación de herido ya salía con los golpes que acertaban, pero la sangre no existía: el juego suelta el sistema de partículas del byte `+0x3F9` del nivel en el hueso 3 del héroe (`0x43ACDA`). Además, el avance de una animación que gira se giraba con el rumbo actual, y el juego lo gira con el rumbo con que empezó la animación (`0x451C79`), porque el sitio de la raíz va en ese marco.
+
+**Arreglo:** la sangre del héroe en cada golpe que acierta (no en los mordiscos estando agarrado, como el juego), y el avance de la raíz girado con el rumbo del principio de la animación, para el héroe y los actores.
+
+## Al morir, el nivel volvía a empezar en vez de acabar la partida (2026-12-08)
+
+**Qué pasaba:** al morir con los perros del nivel 33, a los pocos segundos el juego ponía a la heroína en la entrada del nivel con la vida llena y los perros en sus sitios de salida.
+
+**Por qué:** era un apaño provisional nuestro (volver a leer el nivel a los 3 s). El juego, cuando el héroe ya está tumbado (`+0x4D`, la hora guardada en `+0x33C`), espera 5 s o la tecla de usar y acaba la partida como perdida (`readHeroControls` → `0x44D344` con 1): la imagen `\DOC\GAMEOVER` y luego el título, desde donde se carga una partida.
+
+**Arreglo:** como el juego: 5 s después de caer (o al pulsar usar), la música y los sonidos del nivel se paran, GAME OVER se ve 7 s justos (las teclas no lo saltan, `0x4A44EF` con 7000 y sin botones; antes lo cerraba cualquier tecla) y luego el título. El juego no tiene música propia de GAME OVER ni fundido.

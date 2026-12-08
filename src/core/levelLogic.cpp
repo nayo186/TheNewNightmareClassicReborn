@@ -278,6 +278,7 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
     out.splashSystem = int8_t(block[0x3F3]);
     out.thrashSystem = int8_t(block[0x3F5]);
     out.ringSystem = int8_t(block[0x3F7]);
+    out.bloodSystem = int8_t(block[0x3F9]);
     const int waterCount = readI16(block + 0x3A4);
     const uint32_t water = readU32(block + 0x3D4);
     for (int k = 0; water != 0 && k < waterCount && water + 0x20 * size_t(k) + 12 <= size; k++) {

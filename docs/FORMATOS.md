@@ -87,7 +87,7 @@ No son solo el personaje: son **los datos del nivel para la aventura de cada uno
 | `G3DB` (hueco 0) | **los modelos 3D del nivel y sus texturas**: personajes, monstruos y objetos |
 | `DSND` | los sonidos (sin estudiar) |
 
-No encajan: `Carnby04` de los niveles 52 y 57 (no empiezan con `DRAM`) y `Aline01` del nivel 63 (mucho más pequeño). Sin estudiar. Además, 33 archivos tienen una **versión anterior** del `DRAM` (`0x01313153`) que el juego rechaza al cargar ("invalid file format"): restos sin usar.
+No encajan: `Carnby04` de los niveles 52 y 57 (no empiezan con `DRAM`) y `Aline01` del nivel 63 (mucho más pequeño). Sin estudiar. Además, 32 archivos tienen una **versión anterior** del `DRAM` (`0x01313153`) que el juego rechaza al cargar ("invalid file format"): en cada uno de esos niveles solo es antiguo el del personaje que **no lo visita** (`Aline01` de los niveles 30, 33 y 131, de Carnby; `Carnby01` de 100, 106, 124...). El juego carga siempre `\LEVELS\<nivel>\<CARNBY o ALINE><variante>` (la variante, `+0x274 + nivel` del estado, `0x44BEBD`), sin probar el del otro.
 
 ### La cabecera del `DRAM` (`FUN_0044a39d`)
 
@@ -509,7 +509,7 @@ En el bloque: `+0x14` cuántos, `+0x18` dónde (0x60 bytes cada uno). Lluvia, re
 
 Efectos (sobre la edad de la partícula; la clave anterior vale hasta la siguiente): 0 y 2 aceleran (claves de 3 `float` + tiempo `int`; 2 girado como el emisor), 1 y 3 lo mismo al azar entre −valor y +valor; 4 y 5 giro; 6 color (claves r, g, b, tiempo de 16 bits, interpoladas; ×2 hasta 255); 7 y 10 crecer (10 al azar); 8 visible; 9 forma de mezclar (0 a 3; 3 = sumar luz a un cuarto); 11 trozo de la textura (x, y, lado, tiempo). Las demás claves son valor y tiempo de 16 bits.
 
-Quién los usa: las "cosas" del nivel (lista `+0x3C4` del `DRAM`, 0x1C bytes: `+1` sistema, `+2` marcas (1 siempre visible), `+4` sitio, `+0x10` giros), que los scripts muestran unos milisegundos (funciones 116 y 117) y las escenas (orden 20); la lluvia, si la cabecera del nivel tiene la marca `0x02` en `+0x10` (sistema en `+0x3F1`; `0x04` llueve desde el principio, función 105 la enciende o apaga); `+0x3F3` salpicaduras bajo los pies (marca `0x08`), `+0x3F7` las **ondas** alrededor de la cintura del héroe en el agua (marca `0x08`, `0x43A4FD`), `+0x3F5`, `+0x3F9` efectos de actores y del héroe. Los bytes van en parejas (1, número): `+0x3F0`/`+0x3F1`, `+0x3F2`/`+0x3F3`...
+Quién los usa: las "cosas" del nivel (lista `+0x3C4` del `DRAM`, 0x1C bytes: `+1` sistema, `+2` marcas (1 siempre visible), `+4` sitio, `+0x10` giros), que los scripts muestran unos milisegundos (funciones 116 y 117) y las escenas (orden 20); la lluvia, si la cabecera del nivel tiene la marca `0x02` en `+0x10` (sistema en `+0x3F1`; `0x04` llueve desde el principio, función 105 la enciende o apaga); `+0x3F3` salpicaduras bajo los pies (marca `0x08`), `+0x3F7` las **ondas** alrededor de la cintura del héroe en el agua (marca `0x08`, `0x43A4FD`), `+0x3F5` las salpicaduras grandes del PHOCOMELE, `+0x3F9` **la sangre del héroe** (su emisor `+0x70`, `0x43A3E0`; sale en su hueso 3 cuando le alcanza un golpe, `0x43ACDA`). Los bytes van en parejas (1, número): `+0x3F0`/`+0x3F1`, `+0x3F2`/`+0x3F3`...
 
 - **`BALLES`** (textura con nombre del banco de cada `weapon\<personaje>\weaponN`): la bala de la pantalla de apuntar (8×32, 8×16 o 32×32, 1-5-5-5 con transparencia).
 

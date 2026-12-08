@@ -597,3 +597,19 @@ En el motor: `throwProjectile`, `stepProjectiles`, `poseProjectiles` y `loadWeap
 - **Cuánto dura un disparo (2026-12-08):** `setModelAnimation` devuelve 1 (se repitió) o 2 (acabó) de la animación, y esos valores × 4 (`0x4279C0`, `local_54 << 2`) de sus grupos con reloj propio y mezclas. El estado 10 (disparar de pie) vuelve a apuntar (9) con cualquier valor distinto de 0, y el 2 (disparar andando) con `>> 2`, o sea, al acabar el retroceso del brazo (una mezcla de unos 400 ms en una animación de 1947).
 
 - **El hueso raíz al animar (2026-12-08):** `0x4254D0` reserva la pose de los huesos (`+0x14`, 0x128 bytes por hueso) llena de ceros, y `0x4279C0` solo escribe los huesos distintos del 0 (`if (hueso != 0)`); la pista del hueso 0 la lee `0x4285A0`/`advanceAnimationAndMotion` como desplazamiento del cuerpo. Así la raíz está siempre en 0 mientras el modelo anima, aunque su posición de reposo sea otra.
+
+## Los golpes al héroe y el salto de los perros (2026-12-08)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x45244E` | ¿Tiene el actor al héroe delante? Dirección actor → héroe sin altura, normalizada, por la **columna 1** de la matriz de giro del actor (`+0x20`, su eje hacia delante: `0x477669` multiplica fila por vector), × 4096 (`0x4BD61C`) ≥ `0xF00`: unos 20° a cada lado. |
+| `0x42F1F4` | Vector del actor al héroe; con 1, con altura (la distancia de un golpe es en 3D). |
+| `0x43ACDA` | Tras un golpe (`0x435281`): pone el emisor `+0x70` del héroe en su método `+0x40` (`0x42BFA9`/`0x42EAE8`: el sitio del hueso 3) y lo suelta (`0x41775D`): **la sangre**. Los mordiscos agarrado (`0x435338` solo) no sangran. |
+| `0x43A3E0` | Al cargar el modelo del héroe crea su emisor `+0x70` (tipo 7) con el sistema del byte `+0x3F9` del nivel. |
+| `0x451C79` | El avance de un actor por su animación: suma el giro de la raíz a sus ángulos (`+0x14..`), y gira el avance de la raíz con **los ángulos menos el giro absoluto de la raíz** (`+0xC0`, `0x417F47`): el rumbo con que empezó la animación, porque el sitio de la raíz va en ese marco. El héroe igual (`0x434802`). |
+| `0x4285A0` | Avanza la animación del modelo y guarda lo que se movió la raíz (`+0xB4..`) y lo que giró (`+0xCC..`), y su giro absoluto (`+0xC0..`). |
+
+El salto del perro (animación `0xB7`, comportamiento 0xE): avanza unos 68 cm, muerde en el instante 132 ms (momento 1, 120 cm) y luego da media vuelta. Al morder, la raíz va 14 cm a la izquierda y 7° girada a la izquierda: a un héroe quieto al que apuntaba de frente lo deja a unos 23°, fuera de los 20° del golpe. El original funciona como mucho a unos 60 fotogramas por segundo y decide en el mismo instante, así que también falla casi siempre: el salto es una pasada, y el daño de los perros viene sobre todo del agarre.
+
+| `0x438920` (muerte) | Con el héroe tumbado (`+0x4D`, puesto al acabar la animación `0x8C`/`0x8D` del estado 0x10, que guarda en `+0x33C` el reloj del juego `+0x1E14`, `0x44D444`): pasados 5 s (`4999 <` reloj − `+0x33C`) o con el botón de usar (`0x10`), `0x44D344` con 1: partida perdida. El bucle del programa (`0x4798C9`, caso 1) deshace la partida (`0x44D1CF`), carga `\DOC\GAMEOVER` (`0x487038`), lo dibuja una vez y espera **7000 ms sin mirar teclas** (`0x4A44EF` con máscara 0), lo quita (`0x4870AD`) y va al título. Sin música ni fundido propios. El juego no vuelve a empezar el nivel. |
+| `0x434409` (muerte) | Las animaciones de muerte de los dos héroes llevan el momento `0x65` con `0x67`: el sonido general 5 del nivel (`0x42F0F8` → la tabla `+0x34` del `DRAM`). Cada archivo trae el suyo: Carnby `0142_b` (un quejido de hombre), Aline `0242_a` (de mujer). No hay más sonido ni música al morir. |

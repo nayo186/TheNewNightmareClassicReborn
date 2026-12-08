@@ -431,10 +431,13 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
         }
     }
 
-    // The turn asked for, then the move along the heading (FUN_00434802)
+    // The turn asked for, then the move (FUN_00434802, FUN_00451c79): the
+    // root bone's place is along the heading the animation started with, so
+    // the move turns by the heading less what the root has turned so far
     c.heading += turn + turnBy;
     c.heading = std::remainder(c.heading, 2 * kPi);
-    const float cs = std::cos(c.heading), sn = std::sin(c.heading);
+    const float along = plays ? c.heading - c.rootAngles[2] : c.heading;
+    const float cs = std::cos(along), sn = std::sin(along);
     const float dx = cs * move[0] - sn * move[1], dy = sn * move[0] + cs * move[1];
     // Up and down only off the floor (on it, the floor gives the height)
     const float dz = onFloor ? 0.0f : move[2];

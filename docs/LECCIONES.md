@@ -587,3 +587,11 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Para exportar "todo lo que tiene modelos" sirvió recorrer la carpeta del juego entera e intentar leer un banco de modelos en cada archivo (descartando vídeos, sonidos y fondos por su nombre): menos de 20 s para 1713 archivos, y no se escapa ningún archivo que no se conociera.
 
 - Un efecto que suma y resta (granulado) sin leer la imagen de debajo: dibujarlo dos veces sobre la pantalla, la mitad clara con mezcla de suma y la mitad oscura con resta inversa (`BLEND_EQUATION_REVSUB`). No hace falta una imagen intermedia ni otra pasada de composición. Ojo con la capa final que se borra antes de dibujar: el efecto necesita su propia capa sin borrado.
+
+- Antes de "arreglar" que un ataque no acierta, reproducir la geometría exacta del original: posición y giro de la raíz en el instante del golpe y la prueba de ángulo del exe. Aquí el original también fallaba (el salto del perro es una pasada); lo que faltaba de verdad era otra cosa (la sangre). El desensamblado directo (capstone sobre el exe) resolvió lo que el C de Ghidra escondía: la escala ×4096 y la comparación `≥ 0xF00` no salían en el C.
+- El sitio de la raíz de una animación va en el marco con que empezó la animación: si la raíz también gira, el avance de cada fotograma se gira con el rumbo menos el giro acumulado de la raíz, no con el rumbo actual.
+
+- Los apaños provisionales ("de momento, al morir se reinicia el nivel") acaban pareciendo errores al jugador. Dejar en el comentario qué hace el original y con qué dirección, para cambiarlo luego sin volver a investigar.
+
+- Probar solo combinaciones que existen en el juego: en cada nivel, el archivo del personaje que no lo visita es una versión antigua del `DRAM`. Probar a Aline en un nivel de Carnby cargó los datos de Carnby y dio una conclusión falsa ("los dos tienen el mismo quejido"). Mirar en la partida del jugador con qué personaje juega antes de comparar.
+- Cuando un registro da algo raro (un "?", un archivo de respaldo cargado), parar y averiguar por qué antes de sacar conclusiones.

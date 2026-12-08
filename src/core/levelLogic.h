@@ -332,6 +332,9 @@ struct LevelLogic {
     // The hero's ring on the water when the splashes find no bone at its
     // surface (+0x3F7; FUN_0043a4fd)
     int ringSystem = -1;
+    // The hero's blood as a blow reaches it (+0x3F9; FUN_0043a3e0 makes the
+    // hero's emitter +0x70 of it, FUN_0043acda lets it out at bone 3)
+    int bloodSystem = -1;
     // The points of the water's surface (+0x3D4, +0x3A4 how many; 0x20 bytes
     // each for the game, FUN_0044a113): function 44 of the scripts takes one,
     // and its height + 2 is the water's (DAT_00505768, 0x4BC4B0)
