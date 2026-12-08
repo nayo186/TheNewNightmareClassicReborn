@@ -38,6 +38,12 @@ struct GameState {
     // with flag 0x01, at their number (+0x1E): 0x01 kept, 0x02 seen, 0x04
     // their glint seen
     uint8_t objects[256] = {};
+    // What the level's actors kept when their level was left or the game
+    // saved (+0x30C, 8 bytes at their number +0xA; FUN_004555ef, taken back
+    // by FUN_00455422): first word bit 0 kept, 1..8 behaviour, 9..18 life,
+    // 19 +0x4D, 20 shown, 21 invulnerable, 22..29 the way point it goes to;
+    // second word 0..7 its place on its way, 8..11 +0x2AA, 12..13 presence
+    uint32_t actors[256][2] = {};
     int32_t pair[2] = {};          // +0x1074, +0x1078 (functions 161, 162)
     int life = 100;                // the hero's life points (+0xC; 100 at most, FUN_00435338)
     // A list of up to 16 numbers ranked by a value (+0x104C; functions 9, 10, 27)

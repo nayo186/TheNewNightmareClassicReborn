@@ -45,6 +45,7 @@ void startSequence(SequencePlayer& p, const MusicSequence& sequence, int left, i
     p.right = (right & 0xFF) << 7;
     p.section = section;
     p.repeats = repeats;
+    p.sectionPlaying = section;
     for (int c = 0; c < 16; c++) {
         p.volume[c] = 0x7F;
         p.pan[c] = 0x40;
@@ -55,6 +56,18 @@ void startSequence(SequencePlayer& p, const MusicSequence& sequence, int left, i
     if (d.size() >= 10)
         p.tempo = (int64_t(d[6]) << 24) | (int64_t(d[7]) << 16) | (int64_t(d[8]) << 8) | int64_t(d[9]);
     p.playing = true;
+}
+
+void chooseSection(SequencePlayer& p, int section, int repeats)
+{
+    if (section == p.section || p.section == p.sectionPlaying) {
+        p.section = section;
+        p.repeats = repeats;
+        p.queuedSection = -1;
+    } else {
+        p.queuedSection = section;
+        p.queuedRepeats = repeats;
+    }
 }
 
 int sequenceVolume(const SequencePlayer& p)
@@ -140,7 +153,16 @@ void stepSequence(SequencePlayer& p, std::vector<MusicEvent>& out)
                 if (v < 0x40) {
                     if (p.section != v) {
                         if (p.section == v - 1) {
-                            // The end of the section playing: back to its loop
+                            // The end of the section playing: the one asked
+                            // for meanwhile (ours), else back to its loop
+                            if (p.queuedSection >= 0) {
+                                p.section = p.queuedSection;
+                                p.repeats = p.queuedRepeats;
+                                p.queuedSection = -1;
+                                p.sectionPlaying = p.section;
+                                jumpTo(p, mark(size_t(p.section) * 2));
+                                continue;
+                            }
                             if (p.repeats == 0 || --p.repeats != 0) {
                                 jumpTo(p, mark(entry + 1));
                                 continue;
@@ -149,13 +171,16 @@ void stepSequence(SequencePlayer& p, std::vector<MusicEvent>& out)
                             out.push_back({ MusicEvent::Stop });
                             return;
                         }
+                        p.sectionPlaying = p.section;
                         jumpTo(p, mark(entry));
                         continue;
                     }
                 } else if (p.section != v - 0x40) {
+                    p.sectionPlaying = p.section;
                     jumpTo(p, mark(entry));
                     continue;
                 }
+                p.sectionPlaying = p.section;  // a mark of the section chosen: it plays
                 break;
             }
             case 0x67:  // a signal for the game: number and value (FUN_00499d8e)

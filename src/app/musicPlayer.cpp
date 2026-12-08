@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "audio.h"
+#include "playLog.h"
 
 namespace {
 
@@ -95,10 +97,8 @@ void MusicPlayer::setSection(int slot, int section, int repeats)
 {
     if (slot < 0 || slot >= kSlots || !slots_[slot].player.playing || !slots_[slot].player.sequence)
         return;
-    if (section >= 0 && size_t(section) < slots_[slot].player.sequence->marks.size() / 2) {
-        slots_[slot].player.section = section;
-        slots_[slot].player.repeats = repeats;
-    }
+    if (section >= 0 && size_t(section) < slots_[slot].player.sequence->marks.size() / 2)
+        chooseSection(slots_[slot].player, section, repeats);
 }
 
 void MusicPlayer::fade(int slot, int left, int right, int seconds)
@@ -213,9 +213,12 @@ void MusicPlayer::update(float milliseconds)
             Slot& sl = slots_[s];
             if (!sl.player.playing)
                 continue;
-            const int left = sl.player.left, right = sl.player.right;
+            const int left = sl.player.left, right = sl.player.right, section = sl.player.sectionPlaying;
             events.clear();
             stepSequence(sl.player, events);
+            if (sl.player.sectionPlaying != section)
+                playLogLine("            music channel " + std::to_string(s) + " plays section "
+                            + std::to_string(sl.player.sectionPlaying));
             for (const MusicEvent& e : events)
                 apply(s, e);
             if (sl.player.left != left || sl.player.right != right)

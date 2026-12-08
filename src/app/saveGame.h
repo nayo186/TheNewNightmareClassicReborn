@@ -18,6 +18,9 @@ struct SavedMusicChannel {
     int channel = -1;
     std::string sequence;
     int left = 127, right = 127, section = 0, repeats = 0;
+    // Ours: its last volume heard (left and right; -1 none yet), to bring it
+    // back when a script chooses a section after it faded out
+    int heardLeft = -1, heardRight = -1;
 };
 
 struct SaveGame {
@@ -30,6 +33,7 @@ struct SaveGame {
     bool flashlightOn = true;
     int leftHand = 1, rightHand = 0;
     GameState state;
+    bool clipsSaved = false;  // the weapons' clips are in it (not in the older saves)
     std::vector<uint8_t> variables;  // the scripts' game variables
     std::vector<std::string> musicFiles;          // the files of midi\ loaded
     std::vector<SavedMusicChannel> musicChannels; // what plays

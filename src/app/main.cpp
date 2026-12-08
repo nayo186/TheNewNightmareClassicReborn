@@ -609,10 +609,7 @@ struct Viewer {
     FlarePicture blink;
     std::array<int, 2> blinkPlace = { -1, -1 };
     float blinkClock = 0;
-    // The aiming screen (FUN_0046d920): the bullets in the clip of each weapon
-    // (filled from the box by reloading, CharacterState::Reload) and the
-    // beat of the life bar (FUN_00414422)
-    std::map<int, int> clip;
+    // The beat of the life bar of the aiming screen (FUN_00414422)
     // A weapon that fires on and on firing (the plasma and lightning ones,
     // +0x40 at 2): its clock and the moment of its next bullets (+0x78/+0x7C,
     // +0xC8/+0xCC) and its sound going round (+0xE, its +0x80)
@@ -649,6 +646,21 @@ struct Viewer {
     bool byAction = false; // the animation was chosen by action
     uint64_t animationStart = 0;  // milliseconds() when it started
 };
+
+// The bullets in the clip of one of the hero's weapons: kept in the
+// inventory, as the game does (FUN_00448d31), so the inventory, the aiming
+// screen and the shots all see the same
+int& clipOf(Viewer& v, const WeaponCharacteristics& w)
+{
+    return v.scripts.state().inventory.clips[w.number];
+}
+
+int clipOf(const Viewer& v, const WeaponCharacteristics& w)
+{
+    const std::map<int, int>& clips = v.scripts.state().inventory.clips;
+    const auto found = clips.find(w.number);
+    return found != clips.end() ? found->second : 0;
+}
 
 int currentLevel(const Viewer& v)
 {
@@ -2018,6 +2030,8 @@ void updateActors(Viewer& v, float frameMilliseconds)
 void loadLogic(Viewer& v);
 void rememberObjects(Viewer& v);
 void recallObjects(Viewer& v);
+void rememberActors(Viewer& v);
+void recallActors(Viewer& v);
 void placeCharacterAtStart(Viewer& v, bool keepCamera);
 
 // The hero has lain dead a while: the level starts again (its actors and
@@ -2210,6 +2224,10 @@ void loadLevelSounds(Viewer& v, const char* file)
 // What the scripts asked of the music and the ambient sounds (functions 93,
 // 94, 51, 52, 53, 95), done on the music player
 // The record of what plays on a channel (made if there is none)
+// The volume a silent channel comes back to when none was heard before
+// (the one level 30 gives the music of the garden, its numbered script 6)
+constexpr int kMusicHeardVolume = 80;
+
 SavedMusicChannel& musicChannelOf(Viewer& v, int channel)
 {
     for (SavedMusicChannel& c : v.musicChannels)
@@ -2237,13 +2255,36 @@ void playScriptMusic(Viewer& v)
             c.right = r.b;
             c.section = r.c;
             c.repeats = r.d;
+            if (r.a > 0 || r.b > 0) {
+                c.heardLeft = r.a;
+                c.heardRight = r.b;
+            }
             break;
         }
-        case LevelScripts::MusicRequest::Section:
+        case LevelScripts::MusicRequest::Section: {
+            SavedMusicChannel& c = musicChannelOf(v, r.channel);
+            if (c.section != r.a || c.repeats != r.b)  // some scripts ask every frame
+                playLog(v, "music channel " + std::to_string(r.channel) + " section " + std::to_string(r.a) + " times "
+                               + std::to_string(r.b));
             v.music.setSection(r.channel, r.a, r.b);
-            musicChannelOf(v, r.channel).section = r.a;
-            musicChannelOf(v, r.channel).repeats = r.b;
+            c.section = r.a;
+            c.repeats = r.b;
+            // Ours: a section chosen on a channel that faded out comes back
+            // to its last volume heard in 4 seconds (level 30 fades the
+            // music of the garden out after 2 minutes, and the tension of
+            // the dogs of level 131, on that music, was not heard)
+            if (c.left == 0 && c.right == 0) {
+                const bool heard = c.heardLeft > 0 || c.heardRight > 0;
+                const int left = heard ? c.heardLeft : kMusicHeardVolume;
+                const int right = heard ? c.heardRight : kMusicHeardVolume;
+                playLog(v, "music channel " + std::to_string(r.channel) + " silent: back to " + std::to_string(left)
+                               + "," + std::to_string(right));
+                v.music.fade(r.channel, left, right, 4);
+                c.left = left;
+                c.right = right;
+            }
             break;
+        }
         case LevelScripts::MusicRequest::Stop:
             v.music.stop(r.channel);
             v.musicChannels.erase(std::remove_if(v.musicChannels.begin(), v.musicChannels.end(),
@@ -2258,6 +2299,10 @@ void playScriptMusic(Viewer& v)
                 v.music.fade(r.channel, r.a, r.b, r.c);
             musicChannelOf(v, r.channel).left = r.a;
             musicChannelOf(v, r.channel).right = r.b;
+            if (r.a > 0 || r.b > 0) {
+                musicChannelOf(v, r.channel).heardLeft = r.a;
+                musicChannelOf(v, r.channel).heardRight = r.b;
+            }
             break;
         }
     }
@@ -2524,6 +2569,57 @@ void rememberObjects(Viewer& v)
             v.scripts.state().objects[o.memory] = uint8_t(1 | (o.visible ? 2 : 0) | (o.shadowVisible ? 4 : 0));
 }
 
+// What the level's actors are, kept in the game's state as the level is
+// left or the game saved (FUN_004555ef, each actor's method +0x50): their
+// presence (going away counts as away), behaviour, life, shown, shots not
+// hurting them and the way point they go to. Not where they are: back in
+// the level they stand at their place in it
+void rememberActors(Viewer& v)
+{
+    if (!v.logicLoaded)
+        return;
+    for (LevelActor& a : v.logic.actors) {
+        if (a.memory < 0 || a.memory >= 256)
+            continue;
+        if (a.presence == ActorPresence::Leaving)
+            a.presence = ActorPresence::Away;
+        // Ours: a life not given yet (its class gives it on its first turn)
+        // as 0x3FF, so it comes back not given
+        const uint32_t life = a.life < 0 ? 0x3FFu : uint32_t(std::min(a.life, 0x3FE));
+        const uint32_t first = 1u | (uint32_t(a.behaviour) & 0xFF) << 1 | life << 9 | (a.shown ? 1u : 0u) << 20
+                               | (a.invulnerable ? 1u : 0u) << 21 | (uint32_t(a.goalMarker) & 0xFF) << 22;
+        const uint32_t second = 0xFFu | (uint32_t(int(a.presence)) & 3) << 12;
+        v.scripts.state().actors[a.memory][0] = first;
+        v.scripts.state().actors[a.memory][1] = second;
+    }
+}
+
+// And take it back as the level is made, before its script runs
+// (FUN_00455422, each actor's method +0x4C): its behaviour starts afresh
+void recallActors(Viewer& v)
+{
+    if (!v.logicLoaded)
+        return;
+    for (LevelActor& a : v.logic.actors) {
+        if (a.memory < 0 || a.memory >= 256)
+            continue;
+        const uint32_t first = v.scripts.state().actors[a.memory][0];
+        const uint32_t second = v.scripts.state().actors[a.memory][1];
+        if ((first & 1) == 0)
+            continue;
+        a.presence = ActorPresence(int(second >> 12 & 3));
+        a.behaviour = int(first >> 1 & 0xFF);
+        a.behaviourFresh = true;
+        const int life = int(first >> 9 & 0x3FF);
+        a.life = life == 0x3FF ? -1 : life;
+        a.shown = (first >> 20 & 1) != 0;
+        a.invulnerable = (first >> 21 & 1) != 0;
+        const int goal = int(first >> 22 & 0xFF);
+        a.goalMarker = goal == 0xFF ? -1 : goal;
+        a.wayPoints.clear();
+    }
+}
+
 // And take it back as the level is made (FUN_004689de, from FUN_0046850c and
 // on loading), before its script runs
 void recallObjects(Viewer& v)
@@ -2563,7 +2659,14 @@ void goToLevel(Viewer& v, int level)
     const auto found = std::find(v.levels.begin(), v.levels.end(), level);
     if (found == v.levels.end())
         return;
+    // The level's script for leaving it, at once, with its actors still
+    // there (FUN_0044bb59, then every machine runs, FUN_00462a0d): level
+    // 141 marks so the monster chasing the hero, if alive, waits for him
+    // behind the gate of level 140
+    if (v.logicLoaded && v.scripts.startScript(v.logic.leaveLevelScript))
+        v.scripts.runFrame(0.0f);
     rememberObjects(v);
+    rememberActors(v);
     v.fromLevel = currentLevel(v);
     v.levelIndex = size_t(found - v.levels.begin());
     v.radio.stop();
@@ -2574,6 +2677,7 @@ void goToLevel(Viewer& v, int level)
     showCamera(v);
     loadLogic(v);
     recallObjects(v);
+    recallActors(v);
     placeCharacterAtStart(v, false);
 }
 
@@ -3793,8 +3897,7 @@ void addAimingScreen(Viewer& v, std::vector<OverlayRect>& rects, int millisecond
     for (const TitleMenu::Placed& p : v.menu.placed) {
         if (p.name != name)
             continue;
-        auto found = v.clip.find(weapon->number);
-        const int bullets = found != v.clip.end() ? found->second : weapon->clipBullets;
+        const int bullets = clipOf(v, *weapon);
         const float u0 = float(p.x) / float(v.menu.atlasWidth), u1 = float(p.x + p.width) / float(v.menu.atlasWidth);
         const float v0 = float(p.y) / float(v.menu.atlasHeight), v1 = float(p.y + p.height) / float(v.menu.atlasHeight);
         for (int k = 0; k < std::min(bullets, 40); k++)
@@ -4266,8 +4369,7 @@ void steadyFire(Viewer& v, const Character& character, const WeaponCharacteristi
             if (v.fireLoop >= 0)
                 stopVoice(v.fireLoop);
             v.fireLoop = -1;
-            auto found = v.clip.find(weapon->number);
-            int& bullets = found != v.clip.end() ? found->second : (v.clip[weapon->number] = weapon->clipBullets);
+            int& bullets = clipOf(v, *weapon);
             const int used = std::max(weapon->bulletsPerShot, 1);
             if (v.chargeTime > 1000 && bullets >= used && character.rightHand < character.rightHands.size()) {
                 bullets -= used;
@@ -4299,8 +4401,7 @@ void steadyFire(Viewer& v, const Character& character, const WeaponCharacteristi
     }
     for (ParticleEmitter& e : v.weaponEmitters)
         e.keepEmitting();
-    auto found = v.clip.find(weapon->number);
-    int& bullets = found != v.clip.end() ? found->second : (v.clip[weapon->number] = weapon->clipBullets);
+    int& bullets = clipOf(v, *weapon);
     const int used = std::max(weapon->bulletsPerShot, 1);
     int ticks = 0;
     v.fireTime += milliseconds;
@@ -5306,8 +5407,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         // reloads if there are bullets in the box
         v.mover.clipEmpty = v.mover.canReload = false;
         if (weapon) {
-            const auto found = v.clip.find(weapon->number);
-            const int bullets = found != v.clip.end() ? found->second : weapon->clipBullets;
+            const int bullets = clipOf(v, *weapon);
             v.mover.clipEmpty = bullets < std::max(weapon->bulletsPerShot, 1);
             v.mover.canReload = itemCount(v.scripts.state().inventory, weapon->ammunitionItem) > 0;
         }
@@ -5358,8 +5458,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         if (weapon && v.mover.fired) {
             // The clip, in bullets: a shot takes its bullets (FUN_004490fa);
             // with too few, the empty click (+0xF) and no shot (FUN_0046a0e2)
-            auto found = v.clip.find(weapon->number);
-            int& bullets = found != v.clip.end() ? found->second : (v.clip[weapon->number] = weapon->clipBullets);
+            int& bullets = clipOf(v, *weapon);
             const int used = std::max(weapon->bulletsPerShot, 1);
             if (bullets < used)
                 playWeaponSound(v, 3);
@@ -5807,8 +5906,7 @@ std::vector<InventoryEntry> inventoryEntries(const Viewer& v, int part)
                 if (hero)
                     for (const WeaponCharacteristics& w : hero->weapons)
                         if (w.item == item) {
-                            const auto found = v.clip.find(w.number);
-                            e.label = std::to_string(found != v.clip.end() ? found->second : 0);
+                            e.label = std::to_string(clipOf(v, w));
                         }
             }
         } else if (e.count >= 2)
@@ -6061,7 +6159,7 @@ bool reloadInventoryItem(Viewer& v, int item)
     for (const WeaponCharacteristics& w : v.characters[v.character].weapons) {
         if (w.item != item)
             continue;
-        int& clip = v.clip[w.number];
+        int& clip = clipOf(v, w);
         const int box = itemCount(inventory, w.ammunitionItem);
         const int moved = std::min(std::max(w.clipBullets - clip, 0), box);
         if (moved <= 0)
@@ -6522,6 +6620,7 @@ bool saveGameTo(Viewer& v, const std::string& name)
     g.leftHand = int(v.characters[v.character].leftHand);
     g.rightHand = int(v.characters[v.character].rightHand);
     rememberObjects(v);
+    rememberActors(v);
     g.state = v.scripts.state();
     g.variables = v.scripts.variables();
     g.musicFiles = v.musicFiles;
@@ -6617,7 +6716,14 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
     loadLogic(v);
     setHeroRadio(v);
     v.scripts.state() = g.state;
+    // Saved before the clips were kept: the weapons full, as the aiming
+    // screen showed them then
+    if (!g.clipsSaved)
+        for (const WeaponCharacteristics& w : c.weapons)
+            if (hasItem(v.scripts.state().inventory, w.item))
+                clipOf(v, w) = w.clipBullets;
     recallObjects(v);
+    recallActors(v);
     if (g.variables.size() == v.scripts.variables().size())
         v.scripts.variables() = g.variables;
     v.mover.x = g.place[0];
@@ -6674,7 +6780,6 @@ void giveStartingItems(Viewer& v, int hero)
     for (size_t k = 0; k < c.rightHands.size(); k++)
         if (c.rightHands[k].name.size() >= 8 && c.rightHands[k].name.compare(c.rightHands[k].name.size() - 8, 8, "/righthd") == 0)
             c.rightHand = k;
-    v.clip.clear();
     if (hero == 1) {
         state.life = 50;
         for (int item : { 0x80, 0x9C, 0x9D })
@@ -6685,7 +6790,7 @@ void giveStartingItems(Viewer& v, int hero)
         equipInventoryItem(v, 0x5E);
         for (const WeaponCharacteristics& w : c.weapons)
             if (w.item == 0x5E)
-                v.clip[w.number] = w.clipBullets;  // full (FUN_004490d1: +4 of its table)
+                clipOf(v, w) = w.clipBullets;  // full (FUN_004490d1: +4 of its table)
     }
     showViewerTextures(v);
 }
@@ -7065,22 +7170,17 @@ void showVideoSettings(Viewer& v)
     v.menu.fullscreen = v.settings.fullscreen;
     v.menu.antialiasing = v.settings.antialiasing;
     v.menu.softShadows = v.settings.softShadows;
+    // The same in both modes: the window 4:3 at the height, the whole
+    // screen that height at its shape
     int width = 0, height = 0;
-    windowPixelSize(width, height);
-    const int h = v.settings.resolution;
-    if (!v.settings.fullscreen)  // the window's size
-        v.menu.resolution = std::to_string(width) + " x " + std::to_string(height);
-    else if (h <= 0 || height <= 0)  // the screen's
-        v.menu.resolution = ownText(v.menu.language, OwnText::Screen) + " (" + std::to_string(width) + " x "
-                            + std::to_string(height) + ")";
-    else  // that height at the screen's shape
-        v.menu.resolution = std::to_string(int(float(h) * float(width) / float(height) + 0.5f)) + " x "
-                            + std::to_string(h);
+    if (!resolutionSize(v.settings, width, height))
+        windowPixelSize(width, height);
+    const std::string size = std::to_string(width) + " x " + std::to_string(height);
+    v.menu.resolution = v.settings.resolution <= 0 ? ownText(v.menu.language, OwnText::Screen) + " (" + size + ")" : size;
 }
 
 // Video (ours), in the rows' order: fullscreen or a window (which 0), the
-// resolution (1: in a window its size, on the whole screen the height
-// drawn), the edges smoothed (2), soft or original shadows (3), the frame
+// resolution (1: a height for both, see GameSettings), the edges smoothed (2), soft or original shadows (3), the frame
 // rate (4) to the next or the one before (step), the vertical sync on or off
 // (5); kept and used at once
 void changeVideoSetting(Viewer& v, int which, int step)
@@ -7089,12 +7189,9 @@ void changeVideoSetting(Viewer& v, int which, int step)
         v.settings.fullscreen = !v.settings.fullscreen;
         applyDisplaySettings(v.settings);
     } else if (which == 1) {
-        if (v.settings.fullscreen)
-            v.settings.resolution = nextResolution(v.settings.resolution, step);
-        else {
-            v.settings.windowWidth = nextWindowWidth(v.settings.windowWidth, step);
+        v.settings.resolution = nextResolution(v.settings.resolution, step);
+        if (!v.settings.fullscreen)
             applyDisplaySettings(v.settings);
-        }
     } else if (which == 2)
         v.settings.antialiasing = nextAntialiasing(v.settings.antialiasing, step);
     else if (which == 3)

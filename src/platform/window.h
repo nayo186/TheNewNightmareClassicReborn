@@ -113,3 +113,7 @@ void resizeWindow(int width, int height);
 // The part of the screen the window is on that a window can use (without
 // the task bar), in window units; false if unknown
 bool usableScreenSize(int& width, int& height);
+
+// The size of the screen the window is on, in pixels (its desktop mode);
+// false if unknown
+bool screenPixelSize(int& width, int& height);

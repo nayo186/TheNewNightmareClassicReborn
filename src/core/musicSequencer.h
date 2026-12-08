@@ -43,6 +43,13 @@ struct SequencePlayer {
     int leftTarget = -1, rightTarget = -1, leftStep = 0, rightStep = 0;
     int section = 0;              // the section chosen (+0xC20)
     int repeats = 0;              // how many more times it loops (0: for ever; +0xC22)
+    // Ours: the section reached last, and one asked for while the section
+    // chosen had not been reached yet (-1 none): it waits for the end of
+    // that one, so no section asked for is lost (in the game the second
+    // replaces the first before it plays, and the tension music of a scene
+    // sometimes did not play)
+    int sectionPlaying = 0;
+    int queuedSection = -1, queuedRepeats = 0;
     int volume[16] = {}, pan[16] = {}, program[16] = {};
 };
 
@@ -54,6 +61,11 @@ constexpr float kMusicStepMilliseconds = 5.0f;
 // section to play and how many times (0 for ever)
 void startSequence(SequencePlayer& player, const MusicSequence& sequence, int left, int right, int section,
                    int repeats);
+
+// Chooses the section to play next and how many times (FUN_00499589); if
+// the one chosen before has not been reached yet, after it (ours, see
+// queuedSection)
+void chooseSection(SequencePlayer& player, int section, int repeats);
 
 // Its volume now (0..127) and its pan (0 left .. 127 right), from left and
 // right (FUN_004998b3)

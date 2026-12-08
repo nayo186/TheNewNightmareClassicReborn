@@ -54,6 +54,9 @@ bool writeSaveGame(const std::string& name, const SaveGame& g)
     for (const SavedMusicChannel& c : g.musicChannels)
         out << "musicchannel " << c.channel << ' ' << c.left << ' ' << c.right << ' ' << c.section << ' ' << c.repeats
             << ' ' << c.sequence << '\n';
+    for (const SavedMusicChannel& c : g.musicChannels)
+        if (c.heardLeft >= 0)
+            out << "musicheard " << c.channel << ' ' << c.heardLeft << ' ' << c.heardRight << '\n';
     out << "hero " << g.hero << '\n' << "level " << g.level << '\n' << "camera " << g.camera << '\n';
     out << "place " << g.place[0] << ' ' << g.place[1] << ' ' << g.place[2] << '\n' << "heading " << g.heading << '\n';
     out << "flashlight " << (g.flashlightOn ? 1 : 0) << '\n';
@@ -64,6 +67,11 @@ bool writeSaveGame(const std::string& name, const SaveGame& g)
     out << "story " << toHex(s.story, sizeof s.story) << '\n';
     out << "done " << toHex(s.done, sizeof s.done) << '\n';
     out << "objects " << toHex(s.objects, sizeof s.objects) << '\n';
+    out << "actors";
+    for (int k = 0; k < 256; k++)
+        if (s.actors[k][0] & 1)
+            out << ' ' << k << ' ' << s.actors[k][0] << ' ' << s.actors[k][1];
+    out << " -1\n";
     out << "pair " << s.pair[0] << ' ' << s.pair[1] << '\n';
     out << "ranked " << s.ranked.size();
     for (const auto& r : s.ranked)
@@ -74,6 +82,9 @@ bool writeSaveGame(const std::string& name, const SaveGame& g)
     out << '\n' << "chosen " << s.inventory.chosen << '\n' << "noted " << s.inventory.noted.size();
     for (int n : s.inventory.noted)
         out << ' ' << n;
+    out << '\n' << "clips " << s.inventory.clips.size();
+    for (const auto& clip : s.inventory.clips)
+        out << ' ' << clip.first << ' ' << clip.second;
     out << '\n' << "timers";
     for (const auto& bank : s.timers)
         for (const GameState::Timer& timer : bank)
@@ -101,6 +112,14 @@ bool readSaveGame(const std::string& name, SaveGame& out)
             SavedMusicChannel c;
             in >> c.channel >> c.left >> c.right >> c.section >> c.repeats >> c.sequence;
             out.musicChannels.push_back(c);
+        } else if (key == "musicheard") {
+            int channel = -1, left = -1, right = -1;
+            in >> channel >> left >> right;
+            for (SavedMusicChannel& c : out.musicChannels)
+                if (c.channel == channel) {
+                    c.heardLeft = left;
+                    c.heardRight = right;
+                }
         } else if (key == "label") {
             std::getline(in, out.label);
             if (!out.label.empty() && out.label[0] == ' ')
@@ -136,6 +155,15 @@ bool readSaveGame(const std::string& name, SaveGame& out)
                 copyHex(hex, s.objects);
             else
                 out.variables = fromHex(hex);
+        } else if (key == "actors") {
+            for (int k = 0; in >> k && k >= 0;) {
+                uint32_t first = 0, second = 0;
+                in >> first >> second;
+                if (k < 256) {
+                    s.actors[k][0] = first;
+                    s.actors[k][1] = second;
+                }
+            }
         } else if (key == "pair")
             in >> s.pair[0] >> s.pair[1];
         else if (key == "ranked") {
@@ -154,6 +182,15 @@ bool readSaveGame(const std::string& name, SaveGame& out)
                 in >> item.item >> item.count;
                 s.inventory.items.push_back(item);
             }
+        } else if (key == "clips") {
+            size_t n = 0;
+            in >> n;
+            for (size_t k = 0; k < n && k < 64; k++) {
+                int weapon = 0, bullets = 0;
+                in >> weapon >> bullets;
+                s.inventory.clips[weapon] = bullets;
+            }
+            out.clipsSaved = true;
         } else if (key == "timers") {
             for (auto& bank : s.timers)
                 for (GameState::Timer& timer : bank)

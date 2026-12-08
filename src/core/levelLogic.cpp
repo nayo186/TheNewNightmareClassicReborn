@@ -13,6 +13,7 @@ constexpr uint32_t kMagic = 0xDEADBEEF, kVersion = 0x0131554C;
 
 // Places in the header of the DRAM block (FUN_0044a39d)
 constexpr size_t kLevelScript = 0x14;
+constexpr size_t kLeaveLevelScript = 0x18;
 constexpr size_t kNoActionScript = 0x1C;
 constexpr size_t kTexts = 0x374;             // points to: u32 0, number of texts, list of places
 constexpr size_t kPassTriggerCount = 0x390;  // i16
@@ -85,6 +86,7 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
     }
 
     out.levelScript = readU32(block + kLevelScript);
+    out.leaveLevelScript = readU32(block + kLeaveLevelScript);
     out.noActionScript = readU32(block + kNoActionScript);
     const uint32_t map = readU32(block + kCollisionMap);
     out.hasCollision = map != 0 && readCollisionMap(block, size, map, out.collision);
@@ -310,6 +312,7 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
             LevelActor actor;
             actor.model = readI16(p);
             actor.kind = readI16(p + 8);
+            actor.memory = readI16(p + 0xA);
             for (int i = 0; i < 3; i++) {
                 actor.place[i] = readFloat(p + 0x18 + 4 * size_t(i));
                 actor.angles[i] = readFloat(p + 0x24 + 4 * size_t(i));

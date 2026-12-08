@@ -16,13 +16,12 @@ struct GameSettings {
     // and the vertical sync
     int frameRate = 60;
     bool verticalSync = true;
-    // Ours (Video): on the whole screen or in a window. Its resolution, kept
-    // for each: in a window, the window's width inside (its height 3/4 of
-    // it, as the game's 640 x 480: no black bands); on the whole screen, the
-    // height of the image drawn and scaled to it (0: the screen's own; 1080,
-    // 2160 (4K)...), with black bands at the sides
+    // Ours (Video): on the whole screen or in a window, and one resolution
+    // for both, a height (0: the screen's own; 1080, 2160 (4K)...): on the
+    // whole screen the image is drawn at it and scaled to the screen, with
+    // black bands at the sides; a window is 4:3 at that height, as the
+    // game's 640 x 480 (no black bands), smaller if it does not fit
     bool fullscreen = false;
-    int windowWidth = 1280;
     int resolution = 0;
     // Ours (Video): the 3D's edges smoothed with that many samples a pixel
     // (2, 4, 8; 0 off)
@@ -61,10 +60,12 @@ int nextAntialiasing(int samples, int step);
 // Puts the window as the settings say: its size, and fullscreen or not
 void applyDisplaySettings(const GameSettings& settings);
 
-// The resolutions offered (heights; 0 the screen's own) and the next one
-// after a height (step 1) or the one before (-1)
+// The resolutions offered (heights; 0 the screen's own, so not the height
+// the screen has again) and the next one after a height (step 1) or the
+// one before (-1)
 int nextResolution(int height, int step);
 
-// The window sizes offered (4:3 widths that fit on the screen) and the
-// next one after a width (step 1) or the one before (-1)
-int nextWindowWidth(int width, int step);
+// The size a resolution means: on the whole screen the image drawn (at the
+// screen's shape), in a window the 4:3 window asked for (before it is made
+// to fit). False if the screen's size is unknown
+bool resolutionSize(const GameSettings& settings, int& width, int& height);

@@ -688,3 +688,34 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - *El tono de cada cara estaba cambiado de fila* (al anciano le tocaba el de la anciana): se ordenaron.
 - *Con el herido se confundía quién hablaba*: los dos hombres tienen voces del mismo tono (de 92 a 183 Hz), así que adivinar por el tono no sirve. Las escenas de la PS2 sí dicen quién habla (órdenes 55-60), y ahora una tabla propia con esos números decide en las 1350 frases; solo se adivina si una frase no está en la tabla. En las escenas de radio se corrige con el tono un descuido de la PS2 (en la torre abre la boca de la héroe una frase antes de tiempo).
 - *La boca de Aline era demasiado ancha*: ahora se abre en óvalo y las comisuras se cierran 1,1 cm.
+
+**Arma recién cogida: vacía en el inventario, llena al apuntar** (2026-12-07):
+- *Qué pasaba*: al coger la escopeta de tres cañones (nivel 2, cámara 7), el inventario la mostraba con 0 balas, pero al apuntar salía llena. Con una partida cargada, también el revólver salía con 0.
+- *Por qué*: el motor guardaba las balas del cargador aparte, en el visor, y no las llenaba al coger el arma. Si un arma no tenía cuenta, el inventario suponía 0 y la mira y el disparo suponían lleno. Tampoco se guardaban en las partidas.
+- *Arreglo (como el juego)*: el cargador va dentro del inventario, como en el ejecutable (`0x448D31`). Coger un arma la llena (`0x4490D1`), y el inventario, la mira y el disparo leen la misma cuenta. Las partidas guardan los cargadores (línea `clips`); las anteriores, que no los tienen, cargan sus armas llenas, como se veían al apuntar.
+
+**Los perros del nivel 131 desaparecían a la vista** (2026-12-07):
+- *Qué pasaba*: tras el vídeo de los perros, Carnby se da la vuelta y cambia la cámara; los perros, que corren a su punto del mapa de caminos y se van al llegar, seguían a la vista en la cámara nueva y se esfumaban.
+- *Por qué*: el motor los daba por llegados a 50 cm de su punto; el juego, a 150 cm (`+0x25E`, del constructor del actor `0x4509C0`; solo Obed transformado usa 50). Además, un camino de menos de dos puntos cuenta como llegado al instante (`0x453A6F`), y eso no se hacía.
+- *Arreglo (como el juego)*: la distancia de llegada de cada clase y la regla del camino corto. Llegan antes y ya no se les ve irse (el usuario lo dio por bueno; la décima de segundo que aún queda parece cosa de la versión de GOG).
+
+**La música de tensión del primer vídeo del nivel 131 a veces no sonaba** (2026-12-07; también pasa en la versión de GOG):
+- *Qué pasaba*: al empezar el vídeo de los perros, el script pide la sección 4 de la música (tensión); al acabar, 1,8 s después, como ya no hay perros, pide la 6. La música solo cambia de sección al llegar al final de la que suena, y el juego (`0x499589`) guarda una sola sección pedida: si la 4 aún no había llegado a sonar, la 6 la sustituía y la tensión se perdía. Dependía de en qué punto de su sección iba la música.
+- *Arreglo (propio)*: el reproductor recuerda qué sección suena (`sectionPlaying`); una sección pedida mientras otra pedida aún espera su turno se pone en cola y suena al acabar esa (`chooseSection`). La tensión suena una vez entera y después la música tranquila. El registro apunta cada sección pedida (`music channel N section S`) y cada una que empieza a sonar (`plays section S`).
+- *Y además, el volumen*: esa música (`intro_c1`, canal 3) la arranca el nivel 30 a volumen 0; su script numerado 6 la sube a 80 en 4 s y pone un reloj de 2 minutos que lanza el 5, que la baja a 0 en 15 s. El nivel 131 no toca su volumen: si se tardaba más de 2 minutos en llegar al vídeo, la tensión sonaba a volumen 0 (y las partidas guardadas así la conservan). Arreglo (propio): una sección elegida por un script en un canal que se quedó en silencio lo devuelve en 4 s a su último volumen oído (guardado en las partidas como `musicheard`; sin él, 80, el del nivel 30). El registro lo apunta (`silent: back to`).
+- *De paso*: los actores mandados por los scripts a un punto recorren el camino como el juego (`0x453A6F`): de punto en punto, al siguiente solo a 150 cm del actual y si lo ven; antes iban directos a la meta en cuanto la veían y llegaban antes.
+
+**El monstruo que persigue a Carnby no salía detrás de la reja del nivel 140** (2026-12-07):
+- *Qué pasaba*: en el nivel 141 un OPHTALMICIDE persigue al héroe; al abrir la reja se pasa al nivel 140, y en GOG el monstruo se queda al otro lado de los barrotes atacando. Aquí no salía.
+- *Por qué*: el monstruo de detrás de la reja es otro, el actor 0 del nivel 140, que su script del nivel saca solo con la marca 104:11. Esa marca la pone el **script de salida** del nivel 141 (`+0x18` del `DRAM`, si su actor 0 no ha muerto), y el motor no ejecutaba los scripts de salida de ningún nivel (37 los tienen).
+- *Arreglo (como el juego)*: al ir a otro nivel, primero su script de salida, cumplido al momento con los actores aún presentes (`0x44BB59`, `0x462A0D`). `tools/listScripts.py` los muestra ("leave level script").
+- *De paso*: el registro apuntaba la misma sección de música en cada fotograma (un script del nivel 141 la pide sin parar); ahora solo los cambios.
+
+**Los monstruos no se acordaban de nada al volver a un nivel, y el de detrás de la reja no se acercaba** (2026-12-07):
+- *Qué pasaba*: al volver al nivel 141, el OPHTALMICIDE que perseguía a Carnby no estaba (en GOG está en su sitio, mordiendo el cuerpo del perro, y al ver al héroe vuelve a atacar). Y en el nivel 140 el de detrás de la reja se iba a un lado en vez de acercarse a Carnby por detrás de los barrotes.
+- *Por qué*: el motor no guardaba el estado de los actores al salir de un nivel (el juego guarda 8 bytes por actor: presencia, comportamiento, vida...; `0x4555EF`/`0x455422`). Y hacía el camino de los monstruos a su manera: con un solo punto del mapa de caminos iba a ese punto, y si veía la meta iba directo; el juego, con un solo punto, no hace camino y va hacia el héroe.
+- *Arreglo (como el juego)*: `rememberActors`/`recallActors` al salir y entrar de un nivel y en las partidas (clave `actors`); `goTo` y `followWay` de los cerebros como `0x45393B` y `0x453A6F`, para todas las clases.
+
+**Video: la resolución cambiaba al pasar de pantalla completa a ventana, y salía dos veces 1080** (2026-12-07):
+- *Qué pasaba*: el menú guardaba dos resoluciones, el ancho de la ventana y la altura de dibujo de la pantalla completa, y al cambiar de modo mostraba la del otro. "Pantalla (1920 × 1080)" y "1920 × 1080" aparecían juntas en un monitor de 1080.
+- *Arreglo (propio)*: una sola resolución, una altura, para los dos modos. En pantalla completa se dibuja a esa altura con la forma de la pantalla; en ventana, la ventana es 4:3 a esa altura (la más grande que quepa si no cabe, sin perder la elección) y también se dibuja a esa altura. La altura igual a la del monitor ya no se ofrece aparte de "Pantalla". El valor `window=` de `settings.ini` desaparece.

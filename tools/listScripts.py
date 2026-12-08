@@ -49,6 +49,7 @@ def main():
     aitd4data.read_level_logic(dram)  # checks the version
     calls = Counter()
     show(dram, "level script", struct.unpack_from("<I", dram, DRAM_LEVEL_SCRIPT)[0], calls)
+    show(dram, "leave level script", struct.unpack_from("<I", dram, 0x18)[0], calls)
     starts = struct.unpack_from("<I", dram, aitd4data.DRAM_STARTS)[0]
     if starts:
         camera, = struct.unpack_from("<h", dram, starts + 0x1A)

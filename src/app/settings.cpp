@@ -52,8 +52,6 @@ GameSettings loadSettings()
             s.verticalSync = a != 0;
         else if (name == "fullscreen")
             s.fullscreen = a != 0;
-        else if (name == "window")
-            s.windowWidth = std::clamp(a, 640, 7680);
         else if (name == "resolution")
             s.resolution = std::clamp(a, 0, 4320);
         else if (name == "antialiasing")
@@ -82,7 +80,6 @@ bool saveSettings(const GameSettings& s)
     out << "fps=" << s.frameRate << "\n";
     out << "vsync=" << (s.verticalSync ? 1 : 0) << "\n";
     out << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
-    out << "window=" << s.windowWidth << "\n";
     out << "resolution=" << s.resolution << "\n";
     out << "antialiasing=" << s.antialiasing << "\n";
     out << "softshadows=" << (s.softShadows ? 1 : 0) << "\n";
@@ -99,7 +96,7 @@ void applyVideoSettings(const GameSettings& s)
 {
     setFrameLimit(s.frameRate);
     setVerticalSync(s.verticalSync);
-    setRenderHeight(s.fullscreen ? s.resolution : 0);  // a window: drawn at its size
+    setRenderHeight(s.resolution);  // in both modes (a window too small for it shows it smaller)
     setAntialiasing(s.antialiasing);
     setSoftShadows(s.softShadows);
 }
@@ -125,58 +122,50 @@ int nextFrameRate(int frameRate, int step)
     return rates[((at + step) % count + count) % count];
 }
 
-namespace {
-
-// The window widths offered: 4:3 as the game, up to the screen's size
-std::vector<int> windowWidths()
-{
-    static const int widths[] = { 640, 800, 1024, 1152, 1280, 1440, 1600, 1920, 2048, 2560, 2880 };
-    int screenWidth = 0, screenHeight = 0;
-    const bool known = usableScreenSize(screenWidth, screenHeight);
-    std::vector<int> out;
-    for (int w : widths)
-        if (!known || (w <= screenWidth && w * 3 / 4 <= screenHeight - 40) || w == widths[0])
-            out.push_back(w);
-    return out;
-}
-
-} // namespace
-
 int nextResolution(int height, int step)
 {
-    static const int heights[] = { 0, 480, 720, 1080, 1440, 2160 };
-    constexpr int count = int(sizeof(heights) / sizeof(heights[0]));
+    // The screen's own is offered once, as "the screen's" (0)
+    int screenWidth = 0, screenHeight = 0;
+    const bool known = screenPixelSize(screenWidth, screenHeight);
+    std::vector<int> heights;
+    for (int h : { 0, 480, 720, 1080, 1440, 2160 })
+        if (h == 0 || !known || h != screenHeight)
+            heights.push_back(h);
+    const int count = int(heights.size());
     int at = 0;
     for (int k = 0; k < count; k++)
-        if (heights[k] == height)
+        if (heights[size_t(k)] == height)
             at = k;
-    return heights[((at + step) % count + count) % count];
+    return heights[size_t(((at + step) % count + count) % count)];
 }
 
-int nextWindowWidth(int width, int step)
+bool resolutionSize(const GameSettings& s, int& width, int& height)
 {
-    const std::vector<int> widths = windowWidths();
-    const int count = int(widths.size());
-    int at = -1;
-    for (int k = 0; k < count; k++)
-        if (widths[k] <= width)
-            at = k;  // the largest one not wider
-    if (at < 0)
-        at = 0;
-    else if (widths[size_t(at)] != width && step < 0)
-        at++;  // between two: the one below is the one before
-    return widths[size_t(((at + step) % count + count) % count)];
+    int screenWidth = 0, screenHeight = 0;
+    if (!screenPixelSize(screenWidth, screenHeight))
+        return false;
+    height = s.resolution > 0 ? s.resolution : screenHeight;
+    width = s.fullscreen ? int(float(height) * float(screenWidth) / float(screenHeight) + 0.5f) : height * 4 / 3;
+    return true;
 }
 
 void applyDisplaySettings(const GameSettings& s)
 {
-    if (!s.fullscreen) {
-        setFullscreen(false);
-        // A size kept that no longer fits: the largest one that does
-        const int width = nextWindowWidth(nextWindowWidth(s.windowWidth, 1), -1);
-        resizeWindow(width, width * 3 / 4);
-    } else
+    if (s.fullscreen) {
         setFullscreen(true);
+        return;
+    }
+    setFullscreen(false);
+    // 4:3 at the resolution's height; if it does not fit (with the window's
+    // frame and the task bar), the largest that does: the setting is kept
+    int width = 0, height = 0;
+    if (!resolutionSize(s, width, height))
+        height = s.resolution > 0 ? s.resolution : 960;
+    int usableWidth = 0, usableHeight = 0;
+    if (usableScreenSize(usableWidth, usableHeight))
+        height = std::min({ height, usableHeight - 40, usableWidth * 3 / 4 });
+    height = std::max(height, 480);
+    resizeWindow(height * 4 / 3, height);
 }
 
 void applySoundSettings(const GameSettings& s)

@@ -331,6 +331,17 @@ void resizeWindow(int width, int height)
     SDL_SyncWindow(s_window);
 }
 
+bool screenPixelSize(int& width, int& height)
+{
+    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(s_window));
+    if (!mode || mode->w <= 0 || mode->h <= 0)
+        return false;
+    const float density = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
+    width = int(float(mode->w) * density + 0.5f);
+    height = int(float(mode->h) * density + 0.5f);
+    return true;
+}
+
 bool usableScreenSize(int& width, int& height)
 {
     SDL_Rect bounds;

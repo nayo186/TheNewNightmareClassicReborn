@@ -557,3 +557,15 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 
 - Si la versión de PC de un juego quitó algo (aquí las bocas que se mueven), buscarlo en la de otra consola: las mismas escenas pueden traer las órdenes que faltan (quién habla en cada frase). Sacar solo el dato que hace falta, como números en una tabla propia, nunca los archivos.
 - Comprobar una tabla así con otra señal independiente (aquí el tono de la voz: hombre o mujer) antes de fiarse: también los datos originales tienen descuidos.
+
+- Un mismo dato leído en varios sitios con un "valor por defecto" distinto en cada uno (0 en una pantalla, lleno en otra) acaba en contradicciones: guardarlo en un solo lugar, el mismo que usa el original, y leerlo siempre con una única función.
+
+- Un valor "por ahora fijo" (aquí, a qué distancia llega un monstruo) apuntado como pendiente acaba dando fallos de tiempos en las escenas: buscar en el constructor de la clase base quién escribe ese campo; con el resultado completo del descompilador se encuentra rápido buscando la escritura `+0xNNN) =`.
+
+- Un fallo que "a veces sí y a veces no" en la música suele ser una carrera entre dos órdenes seguidas: el reproductor guarda una sola petición pendiente y la segunda pisa a la primera antes de que suene. Registrar por separado lo pedido y lo que empieza a sonar lo deja ver en un solo registro; una cola de una petición lo arregla sin cambiar los scripts.
+
+- Cuando un script lee una marca que ningún script parece poner, buscar los bytes de la instrucción que la escribe en los archivos ya descomprimidos (aquí `3E 68 00 0B`, "poner el bit 11 de la variable 104"): apareció en un script al que no llegaba la lista, porque colgaba de un campo de la cabecera (el script de salida del nivel) que se había dejado "sin estudiar". Un campo de cabecera sin estudiar que apunta a código es casi siempre algo que falta en el motor.
+
+- Para saber qué guarda el juego de un objeto al salir de un nivel, seguir la función de "salir del nivel" hasta los métodos virtuales que llama en cada lista (aquí el `+0xC` de cada cosa, que en los actores lleva a su `+0x50`): leer la tabla de métodos de la clase directamente del ejecutable (la dirección que pone su constructor), porque el descompilador no muestra los datos. El empaquetado de bits del guardado dice exactamente qué campos sobreviven y cuáles no (aquí, la posición no).
+
+- Una opción que el jugador ve como una sola (la resolución) debe ser un solo valor: guardar uno por modo hace que al cambiar de modo parezca que cambió sola. Y una lista que ofrece "la del monitor" no debe ofrecer también ese mismo tamaño como fijo.

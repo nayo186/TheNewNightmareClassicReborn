@@ -183,6 +183,7 @@ enum class ActorPresence : int {
 struct LevelActor {
     int model = -1;         // in the level's bank
     int kind = 0;           // its class (+8)
+    int memory = -1;        // its slot among the actors kept from level to level (+0xA of its record)
     float place[3] = {};    // world
     float angles[3] = {};   // radians, turned as the things with a model
     ActorPresence presence = ActorPresence::Away;
@@ -298,6 +299,7 @@ struct LevelLogic {
     std::vector<PassTrigger> passTriggers;
     std::vector<ZoneTrigger> zoneTriggers;
     uint32_t levelScript = 0;    // run when entering the level, before the entry's (+0x14)
+    uint32_t leaveLevelScript = 0; // run when leaving the level (+0x18, FUN_0044bb59)
     uint32_t noActionScript = 0; // the action button pressed outside any zone with one (+0x1C)
     std::vector<LevelEntry> entries;
     std::vector<LevelMarker> markers;

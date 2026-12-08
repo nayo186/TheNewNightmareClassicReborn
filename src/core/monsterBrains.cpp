@@ -197,10 +197,13 @@ struct Brain {
         a.goingFor = 0;
         a.wayPoints.clear();
         a.wayAt = 0;
-        if (s.ways && !s.ways->empty() && !lineFree(point)) {
+        // As the game (FUN_0045393b): by the map of ways, from its point
+        // nearest to the actor to the one nearest to the goal; the same
+        // point, no way (and followWay says it is there at once)
+        if (s.ways && !s.ways->empty()) {
             const float here[3] = { body.x, body.y, body.z };
             const int from = nearestWay(*s.ways, here), to = nearestWay(*s.ways, point);
-            if (from >= 0 && to >= 0)
+            if (from >= 0 && to >= 0 && from != to)
                 a.wayPoints = wayBetween(*s.ways, from, to);
         }
     }
@@ -211,23 +214,48 @@ struct Brain {
         else
             goTo(s.hero);
     }
+    // Its way as the game follows it (FUN_00453a6f): a way of fewer than two
+    // points is over at once; else as followScriptsWay
     bool followWay()
     {
         a.goingFor += s.milliseconds;
-        // The next point of the way, passed once within 50 cm (or once the
-        // goal itself can be gone to straight)
-        while (a.wayAt < a.wayPoints.size()) {
-            const float* p = (*s.ways)[size_t(a.wayPoints[a.wayAt])].place;
-            const float dx = p[0] - body.x, dy = p[1] - body.y;
-            if (dx * dx + dy * dy < 50.0f * 50.0f || lineFree(a.goal))
-                a.wayAt++;
-            else
-                break;
+        if (!s.ways || a.wayPoints.size() < 2) {
+            a.wayPoints.clear();
+            a.wayAt = 0;
+            return true;
         }
-        const float* target = a.wayAt < a.wayPoints.size() ? (*s.ways)[size_t(a.wayPoints[a.wayAt])].place : a.goal;
-        turnTo(target);
-        const float dx = a.goal[0] - body.x, dy = a.goal[1] - body.y;
-        return dx * dx + dy * dy < 50.0f * 50.0f || a.goingFor > 20000.0f;
+        if (followScriptsWay()) {
+            a.wayPoints.clear();
+            a.wayAt = 0;
+            return true;
+        }
+        return false;
+    }
+    // The scripts' way as the game follows it (FUN_00453a6f): there once
+    // within arrival() of its last point; else towards its point now, from
+    // the first (the one nearest to where it started), on to the next once
+    // within arrival() of it and that next one is seen straight
+    bool followScriptsWay()
+    {
+        a.goingFor += s.milliseconds;
+        const std::vector<LevelWay>& ways = *s.ways;
+        auto near = [&](const float* p) {
+            const float dx = p[0] - body.x, dy = p[1] - body.y;
+            return dx * dx + dy * dy < arrival() * arrival();
+        };
+        if (near(ways[size_t(a.wayPoints.back())].place))
+            return true;
+        if (a.wayAt + 1 < a.wayPoints.size() && near(ways[size_t(a.wayPoints[a.wayAt])].place)
+            && lineFree(ways[size_t(a.wayPoints[a.wayAt + 1])].place))
+            a.wayAt++;
+        turnTo(ways[size_t(a.wayPoints[a.wayAt])].place);
+        return false;
+    }
+    // How near the end of its way it has got there (+0x25E: 150 cm, set by
+    // the actor's maker FUN_004509c0; OBED_TRANSFORME's FUN_00455ee0 50)
+    float arrival() const
+    {
+        return classOf(a.kind) == MonsterClass::Obed ? 50.0f : 150.0f;
     }
     // FUN_004515c7: order 5, it dies
     void die()
@@ -241,15 +269,24 @@ struct Brain {
     {
         anim(walk);
         if (fresh()) {
-            // The way to the scripts' place by the map of ways (FUN_004539ed),
-            // as for any goal: straight, it would run into the walls
-            const float place[3] = { a.goal[0], a.goal[1], a.goal[2] };
-            goTo(place);
+            // The way to the scripts' point by the map of ways, from the
+            // point nearest to it (FUN_004539ed); with no way of two points
+            // or more (no map, or that point is the goal) it is there at once
+            // (FUN_00453a6f: fewer than 2)
+            a.goingFor = 0;
+            a.wayAt = 0;
+            a.wayPoints.clear();
+            const float here[3] = { body.x, body.y, body.z };
+            const int from = s.ways && !s.ways->empty() ? nearestWay(*s.ways, here) : -1;
+            const int to = a.goalMarker;
+            if (from >= 0 && to >= 0 && size_t(to) < s.ways->size() && from != to)
+                a.wayPoints = wayBetween(*s.ways, from, to);
             settle();
             a.invulnerable = true;
-            return;
+            if (a.wayPoints.size() >= 2)
+                return;
         }
-        if (followWay()) {
+        if (a.wayPoints.size() < 2 || followScriptsWay()) {
             a.goalReached = true;  // the viewer starts its script
             a.goalMarker = -1;
             a.invulnerable = false;

@@ -97,7 +97,7 @@ Tiene sitios fijos; el juego los lee al preparar el nivel (los punteros, como de
 |---|---|
 | 0x000 | `0xDEADBEEF` y la versión `0x0131554C` |
 | 0x014 | **el script del nivel**: se ejecuta al entrar, antes del de la posición de entrada (`FUN_0044b91b`). En el nivel 1 prepara muchas cosas (funciones 26, 33, 36, 179, 88...) |
-| 0x018 | otro script (`FUN_0044bb59`, ¿al salir del nivel?) |
+| 0x018 | **el script al salir del nivel** (`FUN_0044bb59`, al cambiar de nivel, con sus actores aún ahí; justo después todas las máquinas dan un paso, `FUN_00462a0d`, así que se cumple al momento). Lo tienen 37 niveles; el del 141 pone la marca 104:11 si su monstruo (actor 0) no está muerto, y con ella el nivel 140 saca al suyo detrás de la reja |
 | 0x01C | el script del **botón de acción fuera de toda zona con acción** (`FUN_00449cb7`) |
 | 0x374 | **un puntero** a los textos del nivel (`FUN_004668f0`): allí u32 0, número de textos (u32) y lista de punteros a textos con cero al final. Están **en inglés** aunque el juego sea el español (la traducción estará en otro sitio). Nivel 1: "This door seems sealed up.", "Yes@No", "Do you want to climb down the ladder?"... La función 108 de los scripts los usa por número |
 | 0x38C, 0x38E | dos números que recibe el personaje al empezar (`initHero`): `0x38C` es **el modelo del héroe** en el banco del mismo archivo (Aline lleva otra ropa en 13 archivos, como `Aline01` del nivel 132) |
@@ -157,6 +157,7 @@ Los scripts la cogen con la función 37 y la cambian con la 38 (mostrar u oculta
 | 0x04 | estado al empezar (i16; "npc start state"): 0 ausente y oculto, 1 presente y visible, 2 presente con comportamiento 2 |
 | 0x06 | marcas (u16; 0x04 sin estudiar) |
 | 0x08 | tipo (i16): 16 clases (0–15; 6, 11 y 14 comparten clase, y 10 y 15) |
+| 0x0A | su número entre los actores que se guardan de nivel a nivel (i16; 8 bytes en `+0x30C` del estado, ver `ALONE4_EXE.md`, `0x4555EF`) |
 | 0x0C | un valor (i16, va a `+0x2AA`) |
 | 0x12 | un valor (i16; menos de 2: `+0x2C6` = −1) |
 | 0x18 | posición (3 float) |
