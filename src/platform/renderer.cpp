@@ -686,6 +686,33 @@ RendererChoice nextRendererChoice(RendererChoice choice)
     }
 }
 
+RendererChoice previousRendererChoice(RendererChoice choice)
+{
+    switch (choice) {
+    case RendererChoice::Vulkan: return RendererChoice::Direct3D12;
+    case RendererChoice::Direct3D12: return RendererChoice::Direct3D11;
+    default: return RendererChoice::Vulkan;
+    }
+}
+
+const char* rendererChoiceKey(RendererChoice choice)
+{
+    switch (choice) {
+    case RendererChoice::Direct3D12: return "d3d12";
+    case RendererChoice::Vulkan: return "vulkan";
+    default: return "d3d11";
+    }
+}
+
+const char* rendererChoiceName(RendererChoice choice)
+{
+    switch (choice) {
+    case RendererChoice::Direct3D12: return "Direct3D 12";
+    case RendererChoice::Vulkan: return "Vulkan";
+    default: return "Direct3D 11";
+    }
+}
+
 namespace {
 bool s_verticalSync = true;
 bool s_verticalSyncShown = true;  // the one bgfx has
@@ -740,8 +767,9 @@ void setAntialiasing(int samples)
 
 bool initRenderer(RendererChoice choice, int width, int height)
 {
-    // Calling renderFrame before init keeps bgfx on this thread (no render thread)
-    bgfx::renderFrame();
+    // bgfx is built without a render thread (BGFX_CONFIG_MULTITHREADED off):
+    // calling renderFrame before init, as before, cannot be done again after
+    // a shutdown (its check fails in Debug)
     bgfx::Init init;
     init.type = toBgfx(choice);
     init.platformData.nwh = nativeWindowHandle();

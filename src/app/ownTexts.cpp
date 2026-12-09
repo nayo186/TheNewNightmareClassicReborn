@@ -21,6 +21,7 @@ const char* const kTexts[int(OwnText::Count)][3] = {
     { "Shadows", "Sombras", "Ombres" },
     { "Soft", "Suaves", "Douces" },
     { "Original", "Originales", "Originales" },
+    { "Graphics API", "API gr\xE1" "fica", "API graphique" },
     { "Tools", "Herramientas", "Outils" },
     { "HD backgrounds", "Fondos HD", "D\xE9" "cors HD" },
     { "HD textures", "Texturas HD", "Textures HD" },

@@ -35,6 +35,12 @@ GameSettings loadSettings()
             s.gameFolder = value;
             continue;
         }
+        if (name == "renderer") {
+            s.renderer = parseRendererChoice(value.c_str());
+            if (s.renderer == RendererChoice::Auto)
+                s.renderer = RendererChoice::Direct3D11;
+            continue;
+        }
         int a = 0, b = kNoKey;
         if (std::sscanf(value.c_str(), "%d,%d", &a, &b) < 1)
             continue;
@@ -91,6 +97,7 @@ bool saveSettings(const GameSettings& s)
     out << "resolution=" << s.resolution << "\n";
     out << "antialiasing=" << s.antialiasing << "\n";
     out << "softshadows=" << (s.softShadows ? 1 : 0) << "\n";
+    out << "renderer=" << rendererChoiceKey(s.renderer) << "\n";
     out << "hdbackgrounds=" << (s.hdBackgrounds ? 1 : 0) << "\n";
     out << "hdtextures=" << (s.hdTextures ? 1 : 0) << "\n";
     out << "lipsync=" << (s.lipSync ? 1 : 0) << "\n";

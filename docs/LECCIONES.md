@@ -352,6 +352,7 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 ## Resolución propia con bgfx (2026-12-02)
 
 - Para dibujar a una resolución elegida (1080, 4K) sin tocar el resto del dibujo: todas las vistas al mismo framebuffer (color + D24S8, para que sigan valiendo la profundidad y el stencil de las sombras), con el tamaño de esa imagen en lugar del de la ventana, y una vista final que la pinta en toda la ventana. La imagen tiene la forma de la ventana, así que las bandas y el ratón no cambian.
+- **Cambiar de API gráfica en marcha** (Direct3D 11/12, Vulkan) es `bgfx::shutdown` + `bgfx::init` con otro tipo, siempre que el renderizador guarde una copia en memoria de todo lo que sube (texturas de modelos, capas de menús, atlas de letras) y la vuelva a subir al arrancar; lo que no guarda (el fondo y sus máscaras) lo vuelve a dar el juego. Si la API elegida no arranca, volver a Direct3D 11 y guardarlo, para que el siguiente arranque no falle. Para reiniciar bgfx en el mismo programa, compilarlo con `BGFX_CONFIG_MULTITHREADED` apagado en vez de llamar a `bgfx::renderFrame()` antes de `init`: ese truco no se puede repetir tras un `shutdown` (su comprobación falla en Debug y aborta). Probar siempre también en Debug.
 - En OpenGL la imagen sale al revés: mirar `bgfx::getCaps()->originBottomLeft` al pintarla.
 
 ## Antialiasing con bgfx (2026-12-02)
@@ -595,3 +596,22 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 
 - Probar solo combinaciones que existen en el juego: en cada nivel, el archivo del personaje que no lo visita es una versión antigua del `DRAM`. Probar a Aline en un nivel de Carnby cargó los datos de Carnby y dio una conclusión falsa ("los dos tienen el mismo quejido"). Mirar en la partida del jugador con qué personaje juega antes de comparar.
 - Cuando un registro da algo raro (un "?", un archivo de respaldo cargado), parar y averiguar por qué antes de sacar conclusiones.
+
+- Las tablas de datos con una marca que "casi nunca" se usa (aquí, la de documento que no es libro) esconden fallos que solo ve quien llega a ese objeto. Al leer una tabla, buscar en el exe qué hace cada valor de cada columna y hacerlo todo, aunque solo lo use una fila.
+- Para comprobar "¿se puede leer todo?": sacar con un script todas las rutas que nombran los datos del juego (los textos de los scripts de cada nivel y las tablas del inventario) y mirar que existan, en vez de esperar a que el jugador tropiece con una.
+
+- Antes de decir que una parte está terminada, buscar en los documentos del exe todo lo marcado "sin hacer" y comprobar que esté en el plan: lo estudiado y no hecho se olvida si solo queda en las notas del ejecutable.
+- Cuando la lógica de un objeto depende de dónde está el jugador (aparecer al acercarse), probarla con un atajo temporal que lo mueva o mate a una hora dada: andar hasta allí en las pruebas automáticas falla porque los monstruos agarran al héroe.
+
+- Un comentario "not done" o "sin hacer" no prueba nada: de cinco detalles apuntados así, tres ya estaban hechos y otro tenía mal el nombre (una "reacción" que era parar la vibración). Antes de planear, leer el código que hay detrás y la función del exe entera, y al acabar algo, borrar o corregir todos los comentarios que lo daban por pendiente.
+- Para saber qué datos usan un momento de animación o una función de script: un volcado temporal en el propio motor al cargar cada nivel (con los dos personajes) da la lista exacta; una búsqueda de bytes en los archivos da falsos positivos.
+
+- Al guardar algo que está a medio camino (un monstruo desapareciendo), mirar qué hace el exe con **todos** los campos de ese estado intermedio, no solo con el principal: aquí pasaba a "ausente" pero se olvidaba "oculto". Y prever un arreglo al cargar para las partidas ya guardadas con el fallo.
+
+- Imágenes de menú propias del jugador sin tocar el resto: la imagen grande de los menús (atlas) se hizo el doble de ancha y las propias van en la mitad nueva; cada imagen guarda dos sitios (la del juego y la propia) y encender o apagar es cambiar de lista, sin volver a subir nada a la tarjeta. Una imagen con transparencia sacada del brillo (luz sobre negro, como el logo) debe pasar por la misma conversión al leer la del jugador.
+
+## Icono del programa (2026-12-09)
+
+- Un icono tiene que leerse a 16 píxeles (barra de tareas, explorador): una silueta sencilla con mucho contraste (oscuro sobre una luz) funciona; un paisaje con detalles no. Probar las muestras a 256, 48, 32 y 16 sobre fondo claro y oscuro antes de elegir.
+- Dibujarlo con un script (a 2048, reducido con Lanczos y un poco más nítido en los tamaños pequeños) deja el icono reproducible y sin depender de un programa de dibujo; un `.ico` con varios tamaños (16, 20, 24, 32, 40, 48, 64, 128, 256) evita que Windows lo escale mal.
+- En Windows, SDL3 usa como icono de la ventana el primer icono de los recursos del `.exe` (`EnumResourceNames` con `RT_GROUP_ICON`): basta un `.rc` con el icono en el proyecto de CMake, sin código. El mismo `.rc` puede llevar `VERSIONINFO` con la versión de la compilación (las definiciones de CMake llegan también al compilador de recursos).

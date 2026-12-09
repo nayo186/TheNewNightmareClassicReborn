@@ -49,7 +49,7 @@ enum MenuItem {
     kTitleNewGame, kTitleLoadGame, kTitleOptions, kTitleCredits, kTitleQuit,
     kConfirmQuit, kContinuePlaying,
     kEffectsVolume, kMusicVolume, kDialogueVolume, kStereo, kControllerConfiguration,
-    kVideo, kFrameRate, kVerticalSync, kDisplayMode, kResolution, kAntialiasing, kSoftShadows,  // ours: Video in the options, and its rows
+    kVideo, kFrameRate, kVerticalSync, kDisplayMode, kResolution, kAntialiasing, kSoftShadows, kRenderer,  // ours: Video in the options, and its rows
     kSavedGame,  // the list of Load Saved Game: kSavedGame + its place in the list
 };
 
@@ -68,6 +68,9 @@ struct TitleMenu {
         int x = 0, y = 0, width = 0, height = 0;  // in the image (what is used of the picture)
     };
     std::vector<Placed> placed;
+    // The game's pictures, and with the player's own in their place
+    // (UserData\Menus, in the image's right half; ours)
+    std::vector<Placed> gamePlaced, ownPlaced;
     MenuScreen screen = MenuScreen::Title;
     int hero = 0;               // chosen: 0 Carnby, 1 Aline
     bool playing = false;       // a game is going on (the title is its pause)
@@ -107,6 +110,7 @@ struct TitleMenu {
     std::string resolution;
     int antialiasing = 4;  // samples a pixel, 0 off
     bool softShadows = true;
+    std::string renderer = "Direct3D 11";  // the graphics API chosen
     int volumeItem = kEffectsVolume;
     int volume = 127;
     std::vector<std::string> controlKeys;
@@ -190,6 +194,18 @@ bool stepCredits(TitleMenu& menu, float milliseconds);
 // Reads the menu files and makes the image of their pictures. False if the
 // files are missing (then there are no menus)
 bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out);
+
+// Ours: writes the menus' pictures (what is used of each, not the fonts) to
+// that folder as <NAME>.png. How many were written
+int exportMenuPictures(const TitleMenu& menu, const std::string& folder);
+
+// Ours: reads the player's own pictures of the menus (<NAME>.png, .jpg, .bmp
+// or .tga in that folder, at any size) into the image, to be shown in place
+// of the game's with showOwnMenuPictures. How many were found
+int loadOwnMenuPictures(TitleMenu& menu, const std::string& folder);
+
+// Ours: the player's own pictures of the menus shown (or the game's)
+void showOwnMenuPictures(TitleMenu& menu, bool on);
 
 // What the layer shows for the screen of the menu (over a black screen),
 // seconds after it was shown (it fades in and its light moves)

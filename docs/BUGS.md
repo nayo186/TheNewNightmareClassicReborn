@@ -764,3 +764,36 @@ Qué pasó y cómo se resolvió en cada arreglo.
 **Por qué:** era un apaño provisional nuestro (volver a leer el nivel a los 3 s). El juego, cuando el héroe ya está tumbado (`+0x4D`, la hora guardada en `+0x33C`), espera 5 s o la tecla de usar y acaba la partida como perdida (`readHeroControls` → `0x44D344` con 1): la imagen `\DOC\GAMEOVER` y luego el título, desde donde se carga una partida.
 
 **Arreglo:** como el juego: 5 s después de caer (o al pulsar usar), la música y los sonidos del nivel se paran, GAME OVER se ve 7 s justos (las teclas no lo saltan, `0x4A44EF` con 7000 y sin botones; antes lo cerraba cualquier tecla) y luego el título. El juego no tiene música propia de GAME OVER ni fundido.
+
+## El dictáfono no se podía consultar y "DOCUMENTOS" seguía cortado en su título (2026-12-08)
+
+- **Qué pasaba:** con Carnby, consultar el dictáfono en los documentos del inventario no abría nada. Y al entrar en los documentos, el título rojo salía cortado ("DOCUMENTO").
+- **Por qué:** en la tabla de documentos del inventario, el dictáfono (objeto 27) lleva una marca que dice que no es un libro: el exe (`0x447CB1`) abre con ella la **pantalla de puzle** `\BOOK\MGDICTA` (`0x473A1A`, con valor 0). Nosotros lo abríamos siempre como libro, y ese archivo no lo es. El título rojo de la parte usa otra columna (`0x1C0`) que las pestañas, y el arreglo anterior solo había estrechado las pestañas.
+- **Cómo se resolvió:** con la marca, el inventario se oculta y se abre la pantalla de puzle del dictáfono (play reproduce la grabación de Fiske; expulsar la cierra y se vuelve al inventario donde estaba, como el exe). El título rojo se estrecha igual que las pestañas si no cabe. El registro de juego apunta ahora también los libros que se abren (antes solo los que fallaban).
+- **Comprobado:** los 30 libros y revistas que abren los scripts de todos los niveles (Carnby y Aline) existen en `book\`, y las tablas de documentos de los dos inventarios están completas (38 cada una).
+
+## Los monstruos no aparecían, ni se iban, ni volvían por sí solos (2026-12-08)
+
+- **Qué pasaba:** 21 monstruos (PHOTOSAURE, ARRACHEUR, OPHTALMICIDE y perros TYNDALOS, en los niveles 79 a 115, con Carnby y con Aline) no salían nunca, o no se iban, o muertos no volvían; solo aparecían si los llamaba un script.
+- **Por qué:** en el original, un monstruo con 2 o más **sitios de aparición** en su registro (`0x451012`) aparece solo con su efecto cuando el héroe se acerca a uno, se va si el héroe o él se alejan (salvo los sitios con la marca 1) y, muerto, vuelve en **otro** sitio pasado su tiempo. Estaba estudiado, pero sin hacer y fuera del plan.
+- **Cómo se resolvió:** se leen los sitios del registro y `actorPlaces` (`core/actorBrain`) hace cada fotograma lo mismo que el exe, con su reloj y sus órdenes; la cola de órdenes de los actores pasó de los scripts al motor para usarla los dos. De paso, la orden 6 (revivir) devuelve la vida, como el exe. El registro de juego apunta cuándo aparece, se va o vuelve cada uno y en qué sitio.
+- **Comprobado:** en el nivel 87 (Carnby) los dos OPHTALMICIDE aparecen en su sitio con el destello azul, se van si el héroe se aleja, y uno muerto vuelve en el otro sitio al llegar el héroe.
+
+## El ruido del golpe del TRICERAPTOR y la vibración que seguía (2026-12-08)
+
+- **Qué pasaba:** el golpe del TRICERAPTOR (nivel 6, Carnby) no tenía su ruido en bucle ni soltaba al héroe al acabar; y la vibración del mando seguía al abrir el inventario, el mapa, la pausa, al cambiar de cámara o al coger un objeto.
+- **Por qué:** el momento `0x309` de las animaciones de los monstruos no se atendía. Y `0x43540E`, que el exe llama en todos esos sitios, se había apuntado como "el personaje reacciona" sin mirarla: en realidad para los motores de vibración.
+- **Cómo se resolvió:** `0x309` con valor arranca el sonido 8 del tipo en bucle; con 0 lo para y suelta al héroe, como `0x435519` con 20000. `stopPadRumble` para la vibración en los mismos sitios que el exe. Revisados también los otros tres "sin hacer" de la lista: estaban hechos y sus comentarios eran viejos.
+
+## El monstruo que se quedaba congelado al cargar la partida (2026-12-08)
+
+- **Qué pasaba:** en el nivel 141 (Carnby, la terraza), si se guardaba mientras el OPHTALMICIDE desaparecía con su haz de luz, al cargar se quedaba quieto y dibujado, sin moverse ni atacar.
+- **Por qué:** al guardar, un actor que se va (presencia 4) se apuntaba como ausente pero seguía marcado como visible. Un actor ausente no piensa, pero se dibujaba en su primera postura.
+- **Cómo se resolvió:** como el exe (`0x4555EF`: presencia 4 → 0 y `+0x27C` = 0), al guardar se apunta ausente y oculto. Las partidas guardadas antes con el fallo se arreglan al cargar: un actor ausente nunca se dibuja.
+
+## Debug se cerraba al cambiar de API gráfica (2026-12-09)
+
+- **Qué pasaba:** en la versión Debug, elegir otra API en Vídeo (o F2) cerraba el juego con "abort() has been called". En RelWithDebInfo funcionaba.
+- **Por qué:** para tener bgfx en el hilo del programa se llamaba a `bgfx::renderFrame()` antes de `bgfx::init`. Tras un `bgfx::shutdown`, bgfx deja su marca de hilo a 0, pero recuerda que `renderFrame` ya se llamó; la segunda llamada falla su comprobación de "hilo de dibujo", que solo existe en Debug, y bgfx aborta.
+- **Arreglo:** bgfx se compila sin hilo de dibujo propio (`BGFX_CONFIG_MULTITHREADED` apagado en `CMakeLists.txt`), que es como ya funcionaba, y se quita la llamada a `renderFrame`.
+- **Cómo se comprobó:** Debug, nivel 21, pausa → Opciones → Vídeo: Direct3D 11 → 12 → Vulkan → 11 y vuelta al juego, sin cierres y con el fondo y los menús bien.

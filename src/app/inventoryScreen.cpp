@@ -100,6 +100,16 @@ void addText(std::vector<OverlayRect>& out, const InventoryScreen& s, const Menu
     }
 }
 
+// Ours: a big name wider than the room from its column (column, fixed in the
+// game) to the screen's right edge is narrowed to fit, as tall as the others
+// ("DOCUMENTOS" in Spanish went past it, as a tab and as the red title)
+void addFittedText(std::vector<OverlayRect>& out, const InventoryScreen& s, const MenuFont& font,
+                   const std::string& text, float x, float y, uint32_t colour, float column)
+{
+    const float room = 640.0f - 6.0f - column, width = textWidth(font, text);
+    addText(out, s, font, text, x, y, colour, width > room ? room / width : 1.0f);
+}
+
 // A text cut into lines no wider than "width"
 std::vector<std::string> wrapLines(const MenuFont& font, const std::string& text, float width)
 {
@@ -272,11 +282,7 @@ void addMenuRow(std::vector<OverlayRect>& out, const InventoryScreen& s, const s
            lit ? rgba(0xC4, 0xC2, 0xB8) : rgba(0x0B, 0x0A, 0x09));
     addPicture(out, s, lit ? "BMP_LINE_SELECTION" : "BMP_LINE_NOSELECTION", x - 10, y - 4, gameColour(0xB4B4B4, 1));
     const uint32_t colour = lit ? gameColour(0xFFFFFF, float(s.labelLight) / 255.0f) : gameColour(0xB4B4B4, 1);
-    // Ours: a name wider than the room to the screen's right edge (the
-    // game's column is fixed: "DOCUMENTOS" in Spanish went past it) is
-    // narrowed to fit, as tall as the others
-    const float room = 640.0f - 6.0f - kMenuX, width = textWidth(*font, name);
-    addText(out, s, *font, name, x, y, colour, width > room ? room / width : 1.0f);
+    addFittedText(out, s, *font, name, x, y, colour, kMenuX);
 }
 
 } // namespace
@@ -457,9 +463,9 @@ std::vector<OverlayRect> inventoryRects(const InventoryScreen& s)
         for (int k = 0; k < kInventoryParts; k++)
             addMenuRow(out, s, text(s, kPartTexts[k]), k, kMenuTop + kMenuStep * float(k), k == s.part, true);
     } else if (s.step == InventoryStep::Examine) {
-        addText(out, s, *big, inventoryActionName(s, kDoExamine), kHeaderX, kMenuTop, kHeaderColour);
+        addFittedText(out, s, *big, inventoryActionName(s, kDoExamine), kHeaderX, kMenuTop, kHeaderColour, kHeaderX);
     } else {
-        addText(out, s, *big, text(s, kPartTexts[s.part]), kHeaderX, kMenuTop, kHeaderColour);
+        addFittedText(out, s, *big, text(s, kPartTexts[s.part]), kHeaderX, kMenuTop, kHeaderColour, kHeaderX);
         for (size_t k = 0; k < s.actions.size(); k++)
             addMenuRow(out, s, inventoryActionName(s, s.actions[k]), int(k), kMenuTop + kMenuStep * float(k + 1),
                        int(k) == s.action, s.step == InventoryStep::Actions);

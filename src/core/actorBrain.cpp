@@ -186,7 +186,8 @@ namespace {
 
 // A moment of its animation (FUN_00452b31): its sounds, and code 0x29A,
 // shots do not hurt it (+0x27D) while its value is not 0; code 999, the
-// screen shakes a little (FUN_004194cd(5, 25): 10 pixels for 25 ms)
+// screen shakes a little (FUN_004194cd(5, 25): 10 pixels for 25 ms); code
+// 0x309 its sound going round, and with 0 the hero let go (loopSound)
 void actorMoment(LevelActor& actor, const AnimationEvent& e, std::vector<int>* sounds)
 {
     if (sounds)
@@ -195,6 +196,11 @@ void actorMoment(LevelActor& actor, const AnimationEvent& e, std::vector<int>* s
         actor.invulnerable = e.value != 0;
     else if (e.code == 999)
         actor.shakesScreen = true;
+    else if (e.code == 0x309) {
+        actor.loopSound = e.value != 0;
+        if (e.value == 0)
+            actor.letsHeroGo = true;
+    }
 }
 
 } // namespace
@@ -545,4 +551,138 @@ bool hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc, flo
     actor.life -= damage;
     behave(actor, 7);
     return true;
+}
+
+void orderActor(LevelActor& a, int order, int behaviour)
+{
+    switch (order) {
+    case 1:  // appear
+    case 2:  // appear with its effect (3, then here; FUN_0045126c: +0x3C, the group 8)
+        if (a.presence == ActorPresence::Away) {
+            a.presence = ActorPresence::Here;
+            a.shown = true;
+            a.comingIn = order == 2;
+            if (order == 2)
+                a.effectGroup = 8;
+        }
+        break;
+    case 3:  // go away
+        if (a.presence == ActorPresence::Here) {
+            a.presence = ActorPresence::Away;
+            a.shown = false;
+        }
+        break;
+    case 4:  // go away with its effect (4: its class's animation, then away;
+             // +0x40, the group 12)
+        if (a.presence == ActorPresence::Here) {
+            a.presence = ActorPresence::Leaving;
+            a.effectGroup = 12;
+        }
+        break;
+    case 5:  // die: its brain plays its animation 5, then it is done and hidden
+        if (a.presence == ActorPresence::Here)
+            a.presence = ActorPresence::Dying;
+        break;
+    case 6:  // start again: its life anew, standing (FUN_00454ab4), and a
+             // behaviour if given (FUN_00452586: fresh, shots hurt it, no way)
+        if (a.presence == ActorPresence::Done) {
+            a.presence = ActorPresence::Away;
+            a.life = -1;  // its kind's, on its next turn (NpcCarac.csv, as 0x507B62)
+            if (behaviour >= 0) {
+                a.behaviour = behaviour;
+                a.behaviourFresh = true;
+                a.invulnerable = false;
+                a.wayPoints.clear();
+                a.wayAt = 0;
+            }
+        }
+        break;
+    }
+}
+
+namespace {
+
+// Whether a point is within a place's reach (FUN_004537cf, FUN_00454a63:
+// FUN_0042f27f with 1, the height counted)
+bool withinPlace(const ActorPlace& place, const float at[3])
+{
+    const float dx = place.place[0] - at[0], dy = place.place[1] - at[1], dz = place.place[2] - at[2];
+    return int(std::sqrt(dx * dx + dy * dy + dz * dz)) <= place.reach;
+}
+
+// Sets the actor at a place, turned as it says (FUN_0042ec5d, FUN_0042ed09)
+void putAtPlace(LevelActor& a, int number)
+{
+    const ActorPlace& place = a.places[size_t(number)];
+    a.placeAt = number;
+    a.body.x = place.place[0];
+    a.body.y = place.place[1];
+    a.body.z = place.place[2];
+    a.body.heading = place.angles[2];
+    a.stillFor = 0;
+    a.stuck = false;
+}
+
+} // namespace
+
+int actorPlaces(LevelActor& a, const float hero[3], float milliseconds)
+{
+    a.placeClock += milliseconds;
+    // Dying (order 5) sets its clock to 0 (FUN_0045126c)
+    const bool dying = a.presence == ActorPresence::Dying;
+    if (dying && !a.wasDying)
+        a.placeClock = 0;
+    a.wasDying = dying;
+    if (a.places.size() < 2)
+        return 0;
+    switch (a.presence) {
+    case ActorPresence::Away:
+        // FUN_00454890: the first place the hero is near; its life anew,
+        // attacking (FUN_00454ab4, FUN_00452586 with 2), and appears with its
+        // effect
+        if (a.placeClock > a.placeWait)
+            for (size_t i = 0; i < a.places.size(); i++)
+                if (withinPlace(a.places[i], hero)) {
+                    putAtPlace(a, int(i));
+                    a.life = -1;
+                    a.behaviour = 2;
+                    a.behaviourFresh = true;
+                    a.invulnerable = false;
+                    a.wayPoints.clear();
+                    a.wayAt = 0;
+                    orderActor(a, 2);
+                    return 1;
+                }
+        break;
+    case ActorPresence::Here: {
+        // FUN_00454811 (presence 1 only: not while it appears, presence 3)
+        if (a.comingIn || a.appearing || a.placeAt < 0 || size_t(a.placeAt) >= a.places.size())
+            break;
+        const ActorPlace& place = a.places[size_t(a.placeAt)];
+        const float at[3] = { a.body.x, a.body.y, a.body.z };
+        if ((place.marks & 1) == 0 && !(withinPlace(place, at) && withinPlace(place, hero))) {
+            a.placeClock = 0;
+            orderActor(a, 4);
+            return 2;
+        }
+        break;
+    }
+    case ActorPresence::Done:
+        // FUN_00454975: another place the hero is near; starts again
+        // attacking (order 6 with 2) and appears with its effect
+        if (a.placeClock > a.placeWait)
+            for (size_t i = 0; i < a.places.size(); i++)
+                if (int(i) != a.placeAt && withinPlace(a.places[i], hero)) {
+                    putAtPlace(a, int(i));
+                    orderActor(a, 6, 2);
+                    a.lastIdentifier = -1;
+                    a.animationOver = false;
+                    orderActor(a, 2);
+                    return 3;
+                }
+        break;
+    default:
+        break;
+    }
+    return 0;
 }

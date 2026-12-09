@@ -16,8 +16,17 @@ enum class RendererChoice {
 // Renderer named on the command line: d3d11, d3d12, vulkan (anything else: Auto)
 RendererChoice parseRendererChoice(const char* name);
 
-// The one after this one, for switching while the program runs (F2)
+// The one after this one, for switching while the program runs (F2, Video)
 RendererChoice nextRendererChoice(RendererChoice choice);
+
+// The one before this one (Video's left)
+RendererChoice previousRendererChoice(RendererChoice choice);
+
+// Its short name, as the command line takes it ("d3d11"...; Auto: "d3d11")
+const char* rendererChoiceKey(RendererChoice choice);
+
+// Its name shown in the menus ("Direct3D 11"...; Auto: Direct3D 11)
+const char* rendererChoiceName(RendererChoice choice);
 
 // Starts bgfx on the window with that renderer. False if it cannot
 bool initRenderer(RendererChoice choice, int width, int height);

@@ -135,6 +135,12 @@ set_target_properties(Launcher PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:Launcher>"
     WIN32_EXECUTABLE TRUE)
+# The project's icon and the programs' names and version, for Explorer
+# (src/assets/newNightmare.ico, drawn by tools/makeIcon.py)
+if(WIN32)
+    target_sources(NewNightmare PRIVATE app/newNightmare.rc)
+    target_sources(Launcher PRIVATE launcher/launcher.rc)
+endif()
 # Building it builds the game next to it, so F5 always starts the game as it is
 add_dependencies(Launcher NewNightmare)
 if(NEWNIGHTMARE_DATA)

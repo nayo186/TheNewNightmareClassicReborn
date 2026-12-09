@@ -26,8 +26,7 @@
 //           beam it flees (0xD to 0x10); ahead of it, at 220 to 250 cm it
 //           leaps (0x12), at 80 to 100 bites (0x13), nearer it backs away
 //           (0x11)
-//   4       goes for the hero; then 2 (the game looks for it by the level's
-//           waypoints: not done)
+//   4       goes for the hero by the level's map of ways; then 2
 //   7, 8    hurt (8), then 2; with no life left it dies
 //   0xC     as 2, running (3, or 10 within 250 cm)
 //   0xD..10 flees (17, 19, 18 or 20), then 0x15 or 0x16
@@ -37,8 +36,8 @@
 //   0x13    bites (6; 100 cm), then 0x15/0x16
 //   0x15/16 recovers (11 or 10), then 2 or 0xC
 //
-// The HYBRIDE's own brain (FUN_0043f8cf: holding the hero, going round
-// it, several attacks...) is not done yet
+// The other classes' brains (the HYBRIDE's FUN_0043f8cf...) are in
+// core/monsterBrains
 
 #include <array>
 #include <vector>
@@ -75,6 +74,20 @@ ActorClass actorClass(int kind);
 // already (only one at a time); ways: the level's map of ways (the classes'
 // brains, core/monsterBrains); heroHit: the hero is hurt or held (the
 // PHOTOSAURE backs away)
+// An order to an actor (its queue, FUN_0045126c; carried out at once here):
+// 1 appear, 2 appear with its effect, 3 go away, 4 go away with its effect,
+// 5 die, 6 start again (its life anew and, if not -1, that behaviour)
+void orderActor(LevelActor& actor, int order, int behaviour = -1);
+
+// What an actor with 2 or more places to appear does by itself this frame,
+// before its brain (FUN_00451012): away, once its wait is over, it appears
+// with its effect at the first place the hero is near; here, unless its
+// place has mark 1, it goes away with its effect when the hero or itself is
+// out of the place's reach; dead, once its wait is over, it comes back at
+// another place the hero is near. hero: where the hero is (far away if
+// none). Returns what it did: 0 nothing, 1 appeared, 2 went away, 3 came back
+int actorPlaces(LevelActor& actor, const float hero[3], float milliseconds);
+
 int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[3], bool heroAlive,
                 float milliseconds, const CollisionMap* collision, const NpcCharacteristics* npc,
                 std::vector<int>* sounds = nullptr, bool inLight = false, float heroHeading = 0,

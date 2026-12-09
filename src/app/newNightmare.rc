@@ -1,0 +1,32 @@
+// The program's icon (Windows also shows it on the window and the taskbar)
+// and what Explorer shows in its properties
+#include <winres.h>
+
+IDI_ICON1 ICON "../assets/newNightmare.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "Alone in the Dark: The New Nightmare - Classic Reborn"
+            VALUE "FileVersion", NEWNIGHTMARE_VERSION
+            VALUE "InternalName", "NewNightmare"
+            VALUE "OriginalFilename", "NewNightmare.exe"
+            VALUE "ProductName", "Alone in the Dark: The New Nightmare - Classic Reborn"
+            VALUE "ProductVersion", NEWNIGHTMARE_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -25,6 +25,7 @@ enum class OwnText {
     Shadows,
     Soft,
     Original,
+    GraphicsApi,
     Tools,
     HdBackgrounds,
     HdTextures,

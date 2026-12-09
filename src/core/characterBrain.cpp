@@ -585,6 +585,15 @@ void hitCharacter(CharacterMover& c, int animation, bool dead)
     c.blending = false;
 }
 
+void letCharacterGo(CharacterMover& c)
+{
+    if (c.state == CharacterState::Dead)
+        return;
+    c.state = c.nextState = CharacterState::Idle;
+    c.holdStep = 0;
+    c.holdBroken = false;
+}
+
 void grabCharacter(CharacterMover& c, int animation, int cycles, int presses)
 {
     if (c.state == CharacterState::Dead)

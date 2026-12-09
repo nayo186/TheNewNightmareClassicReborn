@@ -1,5 +1,5 @@
-// New Nightmare: Classic Reborn. For now, a viewer of the camera backgrounds,
-// to test the window and the renderers (Direct3D 11, Direct3D 12, Vulkan).
+// New Nightmare: Classic Reborn: the game, from its videos and title to the
+// levels, with Direct3D 11, Direct3D 12 or Vulkan.
 //
 //   NewNightmare.exe --data "<game folder>" [--renderer d3d11|d3d12|vulkan]
 //                    [--level N] [--camera N]
@@ -314,6 +314,10 @@ struct Viewer {
     // puzzleShown, the buttons held the frame before, its picture
     PuzzleView puzzle;
     bool puzzleShown = false;
+    // A document of the inventory shown as a puzzle screen (the dictaphone:
+    // its row of table 2 has the mark, FUN_00447cb1 -> FUN_00473a1a with 0);
+    // empty when none. Closing it goes back to the inventory
+    std::string inventoryPuzzle;
     uint32_t puzzleHeld = 0;
     uint64_t puzzleLast = 0;
     std::vector<uint32_t> puzzlePicture;
@@ -725,7 +729,7 @@ void logChanges(Viewer& v)
             continue;
         const std::string now = std::string(o.visible ? "shown" : "hidden") + " model " + std::to_string(o.model)
                                 + " animation " + std::to_string(o.animation) + (o.animating ? " playing" : "")
-                                + " parts " + std::to_string(o.partTime[0]) + "/" + std::to_string(o.partTime[1])
+                                + " parts " + (o.partTime[0] != 0 ? "on" : "off") + "/" + (o.partTime[1] != 0 ? "on" : "off")
                                 + " value " + std::to_string(o.modelValue);
         if (now != v.objectLogged[k]) {
             v.objectLogged[k] = now;
@@ -841,6 +845,7 @@ bool levelLit(const Viewer& v);
 // (view_NNB; loadCamera, 0x44C0CE), if the camera has it
 void showCamera(Viewer& v)
 {
+    stopPadRumble();  // loadCamera stops the pad shaking (FUN_0043540e)
     ViewPicture dark, lit;
     const int camera = v.cameras.empty() ? 0 : v.cameras[v.cameraIndex];
     v.scripts.setShownCamera(camera);
@@ -1832,7 +1837,8 @@ void heroHandEvents(Viewer& v)
 // The sounds of the moments of the hero's animation passed this frame
 // (FUN_00434409): code 100 a footstep, the slot of its value in the table of
 // the floor under its feet; code 0x65 with 100, 0x67 or 0x6E the general
-// sounds 4, 5 and 9 (its weapon's sounds, 1 to 3, are not done)
+// sounds 4, 5 and 9, and with 1 to 3 its weapon's (reloading; with 0 the
+// shot leaves, at the shooting animation's first frame: CharacterMover::fired)
 void heroSounds(Viewer& v)
 {
     if (!v.logicLoaded)
@@ -1944,6 +1950,13 @@ void updateActors(Viewer& v, float frameMilliseconds)
             actor.deathScript = -1;
             v.scripts.startEvent(script);
         }
+        // Its places to appear: it appears, goes and comes back by itself
+        // (FUN_00451012)
+        if (const int did = actorPlaces(actor, heroAt, frameMilliseconds)) {
+            static const char* const kDid[] = { "", "appears", "goes away", "comes back" };
+            playLog(v, "actor " + std::to_string(&actor - v.logic.actors.data()) + " " + kDid[did] + " at its place "
+                           + std::to_string(actor.placeAt));
+        }
         // A body that the level takes away after a while
         if (actor.presence == ActorPresence::Done && actor.shown && actor.removeAfter >= 0
             && (actor.removeAfter -= frameMilliseconds) < 0)
@@ -2018,6 +2031,30 @@ void updateActors(Viewer& v, float frameMilliseconds)
             actor.shakesScreen = false;
             v.shakeAmplitude = 10;  // FUN_004194cd doubles its 5
             v.shakeLeft = 25;
+        }
+        // Its sound going round (code 0x309: its kind's sound 8, as the note
+        // 0x3C, FUN_0042f16f with 1), and the hero let go as it stops
+        // (-2: asked, but no voice: muted, or no sample)
+        if (actor.loopSound && actor.loopVoice == -1 && actor.kind >= 0 && actor.kind < 16) {
+            const int slot = v.logic.actorSounds[size_t(actor.kind)][8];
+            actor.loopVoice = -2;
+            if (slot >= 0 && size_t(slot) < v.levelSounds.size())
+            {
+                const int voice = playSampleAt(v, v.levelSounds[size_t(slot)], at, 60, 0, true);
+                actor.loopVoice = voice >= 0 ? voice : -2;
+            }
+            playLog(v, "actor " + std::to_string(index) + " sound going round: slot " + std::to_string(slot));
+        } else if (!actor.loopSound && actor.loopVoice != -1) {
+            if (actor.loopVoice >= 0)
+                stopVoice(actor.loopVoice);
+            actor.loopVoice = -1;
+        }
+        if (actor.letsHeroGo) {
+            actor.letsHeroGo = false;
+            if (hero) {
+                letCharacterGo(v.mover);
+                playLog(v, "actor " + std::to_string(index) + " lets the hero go");
+            }
         }
         for (int sound : sounds) {
             if (actor.kind < 0 || actor.kind >= 16)
@@ -2583,7 +2620,7 @@ void rememberObjects(Viewer& v)
 
 // What the level's actors are, kept in the game's state as the level is
 // left or the game saved (FUN_004555ef, each actor's method +0x50): their
-// presence (going away counts as away), behaviour, life, shown, shots not
+// presence (going away counts as away and hidden), behaviour, life, shown, shots not
 // hurting them and the way point they go to. Not where they are: back in
 // the level they stand at their place in it
 void rememberActors(Viewer& v)
@@ -2593,8 +2630,11 @@ void rememberActors(Viewer& v)
     for (LevelActor& a : v.logic.actors) {
         if (a.memory < 0 || a.memory >= 256)
             continue;
-        if (a.presence == ActorPresence::Leaving)
+        // Going away counts as away and hidden (+0x2B2 4 to 0, +0x27C to 0)
+        if (a.presence == ActorPresence::Leaving) {
             a.presence = ActorPresence::Away;
+            a.shown = false;
+        }
         // Ours: a life not given yet (its class gives it on its first turn)
         // as 0x3FF, so it comes back not given
         const uint32_t life = a.life < 0 ? 0x3FFu : uint32_t(std::min(a.life, 0x3FE));
@@ -2625,6 +2665,9 @@ void recallActors(Viewer& v)
         const int life = int(first >> 9 & 0x3FF);
         a.life = life == 0x3FF ? -1 : life;
         a.shown = (first >> 20 & 1) != 0;
+        // Ours: saves of older versions kept one that was going away shown
+        if (a.presence == ActorPresence::Away)
+            a.shown = false;
         a.invulnerable = (first >> 21 & 1) != 0;
         const int goal = int(first >> 22 & 0xFF);
         a.goalMarker = goal == 0xFF ? -1 : goal;
@@ -2998,6 +3041,7 @@ void turnHeroToMarker(Viewer& v, int marker, int milliseconds, bool away)
 }
 
 void openBook(Viewer& v, const std::string& file, bool notebook);
+void backToInventory(Viewer& v);
 void goToTitle(Viewer& v);
 // Video (ours): changes the frame rate or the vertical sync (changeVideoSetting)
 void changeVideoSetting(Viewer& v, int which, int step);
@@ -3041,6 +3085,7 @@ public:
     }
     void setCinemaBands(bool on) override { v_.bandsOn = on; }
     void rumble(int strength, int milliseconds) override { rumblePad(float(std::clamp(strength, 0, 255)) / 255.0f, milliseconds); }
+    void stopRumble() override { stopPadRumble(); }
     void playVoice(int voice) override { playXaVoice(v_, voice); }
     bool voicePlaying() const override { return v_.voiceHandle >= 0 && ::voicePlaying(v_.voiceHandle); }
     void openBook(const std::string& name) override
@@ -4123,8 +4168,8 @@ void lockOn(Viewer& v, const WeaponCharacteristics* weapon)
 // (FUN_00454007, the actor's +0x34 from its +0x28): what its model was playing
 // ends, and the three slots of the impact's group (0: 0 to 2, 1: 16 to 18,
 // 2: 20 to 22) start: their particle systems let particles out (FUN_0041f41a)
-// and the property animation on its model starts again (FUN_0041d9be). The
-// light's animations (kind 3) are not done
+// and the property animation on its model starts again (FUN_0041d9be), or
+// on its light (kind 3)
 void startActorEffects(Viewer& v, size_t actor, int first);
 void actorHit(Viewer& v, size_t actor, int impact)
 {
@@ -4137,8 +4182,8 @@ void actorHit(Viewer& v, size_t actor, int impact)
 
 // A group of an actor's effects goes off (its three slots from the first;
 // FUN_00454007, FUN_004540bd, FUN_00454111, FUN_00454165): particle systems
-// let particles out, a property animation starts again on its model. The
-// light's animations (kind 3) are not done
+// let particles out, a property animation starts again on its model or on
+// its light (kind 3: the light of the scene at its middle, levelLights)
 void startActorEffects(Viewer& v, size_t actor, int first)
 {
     if (actor >= v.actorEffects.size() || actor >= v.logic.actors.size() || first < 0 || first + 3 > 24)
@@ -6068,6 +6113,7 @@ void showInventoryStep(Viewer& v, InventoryStep step)
 // WEAPONS category"), the backdrop as the picture, the models over it
 void openInventory(Viewer& v)
 {
+    stopPadRumble();  // FUN_0043540e, as readHeroControls opens it
     const int hero = v.character < v.characters.size() && v.characters[v.character].file[0] == 'A' ? 1 : 0;
     if (v.inventory.hero != hero && !loadInventoryScreen(v.data, hero, v.menu.inGame, v.inventory))
         return;
@@ -6296,6 +6342,18 @@ void hideScene()
 
 // Reads a book (Consult, FUN_00447cb1) or the notebook (FUN_00447c6b): full
 // screen, turned with left and right; back goes to the inventory
+// The inventory again, where it was, after a book or the dictaphone
+// (FUN_004438e5)
+void backToInventory(Viewer& v)
+{
+    InventoryScreen& s = v.inventory;
+    v.menu.screen = MenuScreen::Inventory;
+    v.useBlocked = true;
+    setOverlayImage(s.atlasWidth, s.atlasHeight, s.atlas.data(), true);
+    setPictures(640, 480, s.backdrop.data(), s.backdrop.data());
+    v.inventoryTextures = nullptr;
+}
+
 void openBook(Viewer& v, const std::string& file, bool notebook)
 {
     const int hero = v.inventory.hero;
@@ -6314,6 +6372,7 @@ void openBook(Viewer& v, const std::string& file, bool notebook)
         inventorySound(v, 2);
         return;
     }
+    playLog(v, "book " + (notebook ? std::string("notebook") : file) + " shown");
     hideScene();
     v.menu.screen = MenuScreen::Book;
     v.useBlocked = true;
@@ -6340,12 +6399,7 @@ void bookKey(Viewer& v, int code, bool confirm, bool back)
         showMenuScreen(v, MenuScreen::Playing);
     } else if (back || confirm || isControl(game, kActionInventory, code)) {
         inventorySound(v, 4);
-        InventoryScreen& s = v.inventory;
-        v.menu.screen = MenuScreen::Inventory;
-        v.useBlocked = true;
-        setOverlayImage(s.atlasWidth, s.atlasHeight, s.atlas.data(), true);
-        setPictures(640, 480, s.backdrop.data(), s.backdrop.data());
-        v.inventoryTextures = nullptr;
+        backToInventory(v);
     }
 }
 
@@ -6607,7 +6661,13 @@ void inventoryKey(Viewer& v, int code, bool confirm, bool back)
             case kDoConsult:
                 inventorySound(v, 1);
                 for (const ItemDocument& d : s.tables.documents)
-                    if (d.item == item)
+                    if (d.item == item && d.other) {
+                        // The dictaphone: a puzzle screen of book\ with 0
+                        // (FUN_00447cb1 -> FUN_00473a1a); the game waits
+                        v.inventoryPuzzle = std::string("\\BOOK\\") + d.file;
+                        playLog(v, "document " + d.file + " shown as a puzzle screen");
+                        v.menu.screen = MenuScreen::Playing;
+                    } else if (d.item == item)
                         openBook(v, "book/" + d.file, false);  // \BOOK\%s (FUN_00447cb1)
                 break;
             default:
@@ -7099,7 +7159,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         playMenuSound(v, sounds, 3);
         return true;
     }
-    if (p.screen == PauseScreen::Video && p.chosen < 6 && (left || right)) {
+    if (p.screen == PauseScreen::Video && p.chosen < 7 && (left || right)) {
         playMenuSound(v, sounds, 3);
         changeVideoSetting(v, p.chosen, left ? -1 : 1);
         return true;
@@ -7161,7 +7221,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         }
         break;
     case PauseScreen::Video:
-        if (chosen < 6) {
+        if (chosen < 7) {
             playMenuSound(v, sounds, 3);
             changeVideoSetting(v, chosen, 1);
         } else {
@@ -7208,6 +7268,7 @@ void showVideoSettings(Viewer& v)
     v.menu.fullscreen = v.settings.fullscreen;
     v.menu.antialiasing = v.settings.antialiasing;
     v.menu.softShadows = v.settings.softShadows;
+    v.menu.renderer = rendererChoiceName(v.settings.renderer);
     // The same in both modes: the window 4:3 at the height, the whole
     // screen that height at its shape
     int width = 0, height = 0;
@@ -7217,10 +7278,29 @@ void showVideoSettings(Viewer& v)
     v.menu.resolution = v.settings.resolution <= 0 ? ownText(v.menu.language, OwnText::Screen) + " (" + size + ")" : size;
 }
 
+// Stops bgfx and starts it again with that graphics API (Video, F2); the
+// background is given again. If it cannot start, back to Direct3D 11. Kept
+void switchRenderer(Viewer& v, RendererChoice choice)
+{
+    shutdownRenderer();
+    int width, height;
+    windowPixelSize(width, height);
+    if (!initRenderer(choice, width, height)) {
+        showErrorMessage(kTitle, std::string(rendererChoiceName(choice)) + " could not be started; back to Direct3D 11.");
+        shutdownRenderer();
+        choice = RendererChoice::Direct3D11;
+        initRenderer(choice, width, height);
+    }
+    playLogLine(std::string("renderer ") + rendererName());
+    v.settings.renderer = choice;
+    saveSettings(v.settings);
+    showCamera(v);
+}
+
 // Video (ours), in the rows' order: fullscreen or a window (which 0), the
 // resolution (1: a height for both, see GameSettings), the edges smoothed (2), soft or original shadows (3), the frame
 // rate (4) to the next or the one before (step), the vertical sync on or off
-// (5); kept and used at once
+// (5), the graphics API (6); kept and used at once
 void changeVideoSetting(Viewer& v, int which, int step)
 {
     if (which == 0) {
@@ -7236,8 +7316,10 @@ void changeVideoSetting(Viewer& v, int which, int step)
         v.settings.softShadows = !v.settings.softShadows;
     else if (which == 4)
         v.settings.frameRate = nextFrameRate(v.settings.frameRate, step);
-    else
+    else if (which == 5)
         v.settings.verticalSync = !v.settings.verticalSync;
+    else
+        switchRenderer(v, step < 0 ? previousRendererChoice(v.settings.renderer) : nextRendererChoice(v.settings.renderer));
     showVideoSettings(v);
     applyVideoSettings(v.settings);
     saveSettings(v.settings);
@@ -7378,7 +7460,8 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
                                : item == kAntialiasing  ? 2
                                : item == kSoftShadows   ? 3
                                : item == kFrameRate     ? 4
-                                                        : 5,
+                               : item == kVerticalSync  ? 5
+                                                        : 6,
                                left ? -1 : 1);
         }
     } else if (m.screen == MenuScreen::Volume) {
@@ -7487,6 +7570,7 @@ bool useOnText(Viewer& v);
 // the level the hero is in, the camera's first
 void openMap(Viewer& v)
 {
+    stopPadRumble();  // FUN_0043540e, as readHeroControls opens it
     const int hero = v.character < v.characters.size() && v.characters[v.character].file[0] == 'A' ? 1 : 0;
     if (v.map.hero != hero && !loadMapScreen(v.data, hero, v.menu.inGame, v.map))
         return;
@@ -7609,6 +7693,7 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         v.settings.hdBackgrounds = !v.settings.hdBackgrounds;
         saveSettings(v.settings);
         playLog(v, std::string("HD backgrounds ") + (v.settings.hdBackgrounds ? "on" : "off"));
+        showOwnMenuPictures(v.menu, v.settings.hdBackgrounds);
         if (v.shown)
             showCamera(v);
     }
@@ -7640,8 +7725,14 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
                                                  : "film grain ")
                        + (on ? "on" : "off"));
     }
-    if (choose && v.toolsRow == 6)
+    if (choose && v.toolsRow == 6) {
         v.backgroundExport.start(v.data);
+        // And the menus' pictures (a few, at once; ours)
+        const std::string menus = userDataFolder() + "\\Exports\\Menus";
+        std::error_code error;
+        std::filesystem::create_directories(std::filesystem::u8path(menus), error);
+        playLog(v, "menu pictures exported: " + std::to_string(exportMenuPictures(v.menu, menus)));
+    }
     if (choose && v.toolsRow == 7)
         v.textureExport.start(v.data);
     if (toggle || close || (choose && v.toolsRow == 8)) {
@@ -7887,6 +7978,12 @@ void showPuzzleObjects(Viewer& v)
 bool puzzleFrame(Viewer& v)
 {
     const LevelScripts::Puzzle* asked = v.scripts.puzzle();
+    LevelScripts::Puzzle document;  // the inventory's (the dictaphone), with 0
+    const bool fromInventory = !asked && !v.inventoryPuzzle.empty();
+    if (fromInventory) {
+        document.name = v.inventoryPuzzle;
+        asked = &document;
+    }
     if (!asked) {
         if (v.puzzleShown) {
             v.puzzleShown = false;
@@ -7900,6 +7997,13 @@ bool puzzleFrame(Viewer& v)
     if (!v.puzzleShown) {
         if (!openPuzzleView(v.data, asked->name, asked->value, asked->secondValue, v.puzzle)) {
             std::fprintf(stderr, "Puzzle screen %s could not be read\n", asked->name.c_str());
+            if (fromInventory) {
+                playLog(v, "puzzle screen " + asked->name + " not shown: file not read");
+                v.inventoryPuzzle.clear();
+                backToInventory(v);
+                inventorySound(v, 2);
+                return true;
+            }
             v.scripts.closePuzzle(asked->value, asked->secondValue);  // missing: as if left as it was
             return false;
         }
@@ -7941,6 +8045,14 @@ bool puzzleFrame(Viewer& v)
     screen.missing.clear();
     if (screen.done()) {
         screen.close();
+        if (fromInventory) {
+            // Back to the inventory (FUN_004438e5 with 0x104)
+            v.inventoryPuzzle.clear();
+            v.puzzleShown = false;
+            v.puzzle.models.clear();
+            backToInventory(v);
+            return true;
+        }
         v.scripts.closePuzzle(screen.result(), screen.secondResult());
         v.useBlocked = true;
         return true;
@@ -8236,13 +8348,23 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    // The graphics API: the one given (--renderer, for this time) or the
+    // one chosen in Video; if it cannot start, Direct3D 11
+    if (renderer == RendererChoice::Auto)
+        renderer = viewer.settings.renderer;
     int width, height;
     windowPixelSize(width, height);
     if (!initRenderer(renderer, width, height)) {
-        showErrorMessage(kTitle, "The renderer could not be started.");
-        closeWindow();
-        return 1;
+        shutdownRenderer();
+        if (renderer == RendererChoice::Direct3D11 || !initRenderer(RendererChoice::Direct3D11, width, height)) {
+            showErrorMessage(kTitle, "The renderer could not be started.");
+            closeWindow();
+            return 1;
+        }
+        viewer.settings.renderer = RendererChoice::Direct3D11;
+        saveSettings(viewer.settings);
     }
+    playLogLine(std::string("renderer ") + rendererName());
     // Start at the level and camera asked for, if they exist
     const auto level = std::find(viewer.levels.begin(), viewer.levels.end(), startLevel);
     if (level != viewer.levels.end())
@@ -8269,6 +8391,13 @@ int main(int argc, char* argv[])
         setOverlayImage(viewer.font.width, viewer.font.height, viewer.font.rgba.data());
     // Without a level asked for, the game starts at its title
     viewer.menuLoaded = loadTitleMenu(viewer.data, viewer.menu);
+    // The player's own pictures of the menus (ours), with the HD backgrounds
+    if (viewer.menuLoaded) {
+        const int own = loadOwnMenuPictures(viewer.menu, userDataFolder() + "\\Menus");
+        if (own > 0)
+            playLog(viewer, "own menu pictures: " + std::to_string(own));
+        showOwnMenuPictures(viewer.menu, viewer.settings.hdBackgrounds);
+    }
     viewer.menu.controlNames = readControlNames(viewer.data);
     showVideoSettings(viewer);  // after loading the menu, which starts it anew
     viewer.amuletMessages = readAmuletMessages(viewer.data);
@@ -8687,17 +8816,7 @@ int main(int argc, char* argv[])
                     }
                 break;
             case KeyPress::NextRenderer:
-                // Stop bgfx and start it again with the next renderer
-                shutdownRenderer();
-                renderer = nextRendererChoice(renderer);
-                windowPixelSize(width, height);
-                if (!initRenderer(renderer, width, height)) {
-                    showErrorMessage(kTitle, "That renderer could not be started; back to Direct3D 11.");
-                    shutdownRenderer();
-                    renderer = RendererChoice::Direct3D11;
-                    initRenderer(renderer, width, height);
-                }
-                showCamera(viewer);
+                switchRenderer(viewer, nextRendererChoice(viewer.settings.renderer));
                 break;
             case KeyPress::QuickSave:
                 saveGame(viewer);
@@ -8713,6 +8832,7 @@ int main(int argc, char* argv[])
                     // The game's sounds wait with it (the voice of a scene
                     // stops in the middle of its words; ours)
                     holdVoices(true);
+                    stopPadRumble();  // FUN_0043540e, as readHeroControls pauses
                     openPause(viewer.menu);
                     showMenuScreen(viewer, MenuScreen::Pause);
                 } else

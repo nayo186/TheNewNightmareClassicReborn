@@ -44,6 +44,9 @@ set(BGFX_BUILD_TOOLS_GEOMETRY OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_TOOLS_TEXTURE OFF CACHE BOOL "" FORCE)
 set(BGFX_CUSTOM_TARGETS OFF CACHE BOOL "" FORCE)
 set(BGFX_INSTALL OFF CACHE BOOL "" FORCE)
+# On the program's thread, without a render thread of its own: so it can be
+# stopped and started again with another graphics API (Video)
+set(BGFX_CONFIG_MULTITHREADED OFF CACHE BOOL "" FORCE)
 add_subdirectory(${THIRD_PARTY}/bgfx.cmake)
 # bgfx forces its example-common project while its tools are on; never built
 if(TARGET example-common)

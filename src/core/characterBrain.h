@@ -3,9 +3,9 @@
 // The character the player leads (GE_Hero): its controls (FUN_00438920), its
 // brain (FUN_00436236), which turns the buttons into an action and so into an
 // animation, and how it moves on the floor (FUN_004285a0, FUN_00434802).
-// For now the brain knows standing, walking, running, walking back, turning
-// and the half-turn; it bumps into the walls of the level's collision map
-// and stands on its floors (docs/ALONE4_EXE.md).
+// The brain knows the game's states (standing, walking, running, turning,
+// aiming and shooting, hurt, held, dying...); it bumps into the walls of the
+// level's collision map and stands on its floors (docs/ALONE4_EXE.md).
 
 #include <array>
 #include <cstdint>
@@ -146,6 +146,10 @@ struct CharacterMover {
 // A blow reaches the character (FUN_00435281): hurt with that animation (an
 // identifier), or dead if its life is over (FUN_00435338)
 void hitCharacter(CharacterMover& character, int animation, bool dead);
+
+// The character let go (its method +0x14 with 20000, FUN_00435519): it
+// stands again, not hurt nor held (not if dead)
+void letCharacterGo(CharacterMover& c);
 
 // An actor grabs the character (FUN_004351ad): held with its three
 // animations from that identifier on, for that many cycles or presses of the

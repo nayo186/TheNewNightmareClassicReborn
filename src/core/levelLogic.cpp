@@ -325,6 +325,22 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
                 actor.effectKind[e] = int8_t(p[0xA0 + 2 * e]);
                 actor.effectNumber[e] = int8_t(p[0xA1 + 2 * e]);
             }
+            // Its places to appear (FUN_00451012), as many as +0x12 says: the
+            // game reads them on into the effects if it says 6 (the ARRACHEUR
+            // of level 96)
+            actor.placeWait = float(readI16(p + 0x10)) * 100.0f;
+            const int places = readI16(p + 0x12);
+            for (int i = 0; i < places && 0x14 + 0x1C * size_t(i + 1) <= kActorSize; i++) {
+                const uint8_t* q = p + 0x14 + 0x1C * size_t(i);
+                ActorPlace place;
+                place.marks = uint16_t(readI16(q));
+                place.reach = readI16(q + 2);
+                for (int j = 0; j < 3; j++) {
+                    place.place[j] = readFloat(q + 4 + 4 * size_t(j));
+                    place.angles[j] = readFloat(q + 0x10 + 4 * size_t(j));
+                }
+                actor.places.push_back(place);
+            }
             if (actor.kind == 4 && p[0xAE] != 0)
                 actor.deathFlash = int8_t(p[0xAF]);
             actor.presence = start == 1 || start == 2 ? ActorPresence::Here : ActorPresence::Away;

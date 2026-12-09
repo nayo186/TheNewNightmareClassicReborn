@@ -1,6 +1,7 @@
 #include "titleMenu.h"
 
 #include "ownTexts.h"
+#include "pictureFile.h"
 
 #include <algorithm>
 #include <cctype>
@@ -8,7 +9,8 @@
 
 namespace {
 
-// The pictures used and where they go in the image (2048 x 1024)
+// The pictures used and where they go in the image (its left 2048 x 1024;
+// the right half is for the player's own, ours)
 struct Wanted {
     bool heroes;  // of select2 (else menu2)
     const char* name;
@@ -20,7 +22,8 @@ constexpr Wanted kWanted[] = {
     { false, "BMP_COURIER7", 512, 768 }, { false, "SPRITE_GLOW", 1024, 512 },
 };
 constexpr int kInGameFontX = 1024, kInGameFontY = 768;  // BMP_C7_ING of ingame2
-constexpr int kAtlasWidth = 2048, kAtlasHeight = 1024;
+constexpr int kAtlasWidth = 4096, kAtlasHeight = 1024;
+constexpr int kOwnLeft = 2048;  // where the player's own pictures start
 
 // A white square, for plain rectangles drawn in turn with the pictures
 constexpr int kWhiteX = 1408, kWhiteY = 512, kWhiteSize = 4;
@@ -184,6 +187,7 @@ std::string itemName(const TitleMenu& menu, int item)
                + (menu.antialiasing > 0 ? std::to_string(menu.antialiasing) + "x" : own(menu, OwnText::Off));
     case kSoftShadows:
         return own(menu, OwnText::Shadows) + colon + own(menu, menu.softShadows ? OwnText::Soft : OwnText::Original);
+    case kRenderer: return own(menu, OwnText::GraphicsApi) + colon + menu.renderer;
     case kTitleQuit: return exeText(menu.dataFolder, ExeText::Quit);
     default:
         if (item >= kSavedGame && size_t(item - kSavedGame) < menu.savedGames.size())
@@ -254,6 +258,27 @@ void makeWhite(TitleMenu& out)
 
 } // namespace
 
+namespace {
+
+// The logo and the glow are light on black: their black becomes see through
+// (alpha = the brightest of the colour), so that what is behind (the rays)
+// shows
+bool isLightPicture(const std::string& name)
+{
+    return name == "LOGO_FRONT" || name == "SPRITE_GLOW";
+}
+
+uint32_t seeThroughBlack(uint32_t c)
+{
+    if ((c >> 24) == 0)
+        return c;
+    const uint32_t r = c & 0xFF, g = c >> 8 & 0xFF, b = c >> 16 & 0xFF;
+    const uint32_t a = std::max({ r, g, b });
+    return a == 0 ? 0 : a << 24 | (b * 255 / a) << 16 | (g * 255 / a) << 8 | (r * 255 / a);
+}
+
+} // namespace
+
 bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out)
 {
     out = TitleMenu();
@@ -268,19 +293,11 @@ bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out)
         const MenuPicture* picture = menuPicture(wanted.heroes ? out.heroes : out.title, wanted.name);
         if (!picture)
             continue;
-        // The logo and the glow are light on black: their black becomes see
-        // through (alpha = the brightest of the colour), so that what is
-        // behind (the rays) shows
-        const bool light = picture->name == "LOGO_FRONT" || picture->name == "SPRITE_GLOW";
+        const bool light = isLightPicture(picture->name);
         for (int y = 0; y < picture->height && wanted.y + y < kAtlasHeight; y++)
             for (int x = 0; x < picture->width && wanted.x + x < kAtlasWidth; x++) {
-                uint32_t c = picture->rgba[size_t(y) * picture->width + size_t(x)];
-                if (light && (c >> 24) != 0) {
-                    const uint32_t r = c & 0xFF, g = c >> 8 & 0xFF, b = c >> 16 & 0xFF;
-                    const uint32_t a = std::max({ r, g, b });
-                    c = a == 0 ? 0 : a << 24 | (b * 255 / a) << 16 | (g * 255 / a) << 8 | (r * 255 / a);
-                }
-                out.atlas[size_t(wanted.y + y) * kAtlasWidth + size_t(wanted.x + x)] = c;
+                const uint32_t c = picture->rgba[size_t(y) * picture->width + size_t(x)];
+                out.atlas[size_t(wanted.y + y) * kAtlasWidth + size_t(wanted.x + x)] = light ? seeThroughBlack(c) : c;
             }
         out.placed.push_back({ picture->name, wanted.x, wanted.y, picture->usedWidth, picture->usedHeight });
     }
@@ -293,7 +310,97 @@ bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out)
                         font->rgba[size_t(y) * font->width + size_t(x)];
             out.placed.push_back({ font->name, kInGameFontX, kInGameFontY, font->usedWidth, font->usedHeight });
         }
+    out.gamePlaced = out.ownPlaced = out.placed;
     return true;
+}
+
+namespace {
+
+// The menu files' picture of that name, if it is one the menus use (not a font)
+const MenuPicture* exportedPicture(const TitleMenu& menu, const Wanted& wanted)
+{
+    if (std::string(wanted.name).rfind("BMP_COURIER", 0) == 0)
+        return nullptr;
+    return menuPicture(wanted.heroes ? menu.heroes : menu.title, wanted.name);
+}
+
+} // namespace
+
+int exportMenuPictures(const TitleMenu& menu, const std::string& folder)
+{
+    int written = 0;
+    for (const Wanted& wanted : kWanted) {
+        const MenuPicture* picture = exportedPicture(menu, wanted);
+        if (!picture || picture->usedWidth <= 0 || picture->usedHeight <= 0)
+            continue;
+        std::vector<uint32_t> used(size_t(picture->usedWidth) * picture->usedHeight);
+        for (int y = 0; y < picture->usedHeight; y++)
+            for (int x = 0; x < picture->usedWidth; x++)
+                used[size_t(y) * picture->usedWidth + size_t(x)] = picture->rgba[size_t(y) * picture->width + size_t(x)];
+        if (writePicturePng(folder + "\\" + picture->name + ".png", picture->usedWidth, picture->usedHeight, used.data()))
+            written++;
+    }
+    return written;
+}
+
+int loadOwnMenuPictures(TitleMenu& menu, const std::string& folder)
+{
+    if (menu.atlas.empty())
+        return 0;
+    menu.ownPlaced = menu.gamePlaced;
+    // Side by side in rows in the right half; one larger than it is made
+    // smaller to fit
+    int x = kOwnLeft, y = 0, rowHeight = 0, found = 0;
+    for (const Wanted& wanted : kWanted) {
+        const MenuPicture* picture = exportedPicture(menu, wanted);
+        if (!picture)
+            continue;
+        int width = 0, height = 0;
+        std::vector<uint32_t> rgba;
+        bool read = false;
+        for (const char* type : { ".png", ".jpg", ".bmp", ".tga" })
+            if ((read = readPicture(folder + "\\" + picture->name + type, width, height, rgba)))
+                break;
+        if (!read || width <= 0 || height <= 0)
+            continue;
+        const int room = kAtlasWidth - kOwnLeft;
+        if (width > room || height > kAtlasHeight) {
+            const float scale = std::min(float(room) / float(width), float(kAtlasHeight) / float(height));
+            const int w = std::max(1, int(float(width) * scale)), h = std::max(1, int(float(height) * scale));
+            rgba = resizePicture(rgba, width, height, w, h);
+            width = w;
+            height = h;
+        }
+        if (x + width > kAtlasWidth) {
+            x = kOwnLeft;
+            y += rowHeight;
+            rowHeight = 0;
+        }
+        if (y + height > kAtlasHeight)
+            continue;  // no room left
+        const bool light = isLightPicture(picture->name);
+        for (int py = 0; py < height; py++)
+            for (int px = 0; px < width; px++) {
+                const uint32_t c = rgba[size_t(py) * width + size_t(px)];
+                menu.atlas[size_t(y + py) * kAtlasWidth + size_t(x + px)] = light ? seeThroughBlack(c) : c;
+            }
+        for (TitleMenu::Placed& p : menu.ownPlaced)
+            if (p.name == picture->name) {
+                p.x = x;
+                p.y = y;
+                p.width = width;
+                p.height = height;
+            }
+        x += width + 2;
+        rowHeight = std::max(rowHeight, height + 2);
+        found++;
+    }
+    return found;
+}
+
+void showOwnMenuPictures(TitleMenu& menu, bool on)
+{
+    menu.placed = on ? menu.ownPlaced : menu.gamePlaced;
 }
 
 void buildWheel(TitleMenu& menu, int chosenItem)
@@ -320,9 +427,10 @@ void buildWheel(TitleMenu& menu, int chosenItem)
         break;
     case MenuScreen::Video:
         // Ours: fullscreen or a window, its resolution, the edges smoothed,
-        // the frame rate and the vertical sync
+        // the shadows, the frame rate, the vertical sync and the graphics API
         menu.wheel = { { kDisplayMode, false }, { kResolution, false }, { kAntialiasing, false },
-                       { kSoftShadows, false }, { kFrameRate, false },   { kVerticalSync, false } };
+                       { kSoftShadows, false }, { kFrameRate, false },   { kVerticalSync, false },
+                       { kRenderer, false } };
         break;
     case MenuScreen::LoadList:
         menu.wheel.clear();
@@ -813,11 +921,11 @@ std::vector<std::string> pauseItems(const TitleMenu& menu)
         return { pauseText(menu, 0x17), pauseText(menu, 0x18), pauseText(menu, 0x19),
                  menu.controlNames.empty() ? std::string("CONTROLLER SETUP") : menu.controlNames[0],
                  latin1Upper(own(menu, OwnText::Video)), pauseText(menu, 0x1C) };
-    case PauseScreen::Video:  // ours: display, window size, antialiasing, shadows, frame rate, vertical sync, Back
+    case PauseScreen::Video:  // ours: display, window size, antialiasing, shadows, frame rate, vertical sync, graphics API, Back
         return { latin1Upper(own(menu, OwnText::Display)), latin1Upper(own(menu, OwnText::Resolution)),
                  latin1Upper(own(menu, OwnText::Antialiasing)), latin1Upper(own(menu, OwnText::Shadows)),
                  latin1Upper(own(menu, OwnText::FrameRate)), latin1Upper(own(menu, OwnText::VerticalSync)),
-                 pauseText(menu, 0x1C) };
+                 latin1Upper(own(menu, OwnText::GraphicsApi)), pauseText(menu, 0x1C) };
     case PauseScreen::Quit:  // No, Yes (FUN_0045bd1f case 8)
         return { pauseText(menu, 0x1F), pauseText(menu, 0x1E) };
     case PauseScreen::Controls: {  // list 9: the actions, Restore Defaults, Back
@@ -946,13 +1054,14 @@ std::vector<OverlayRect> pauseRects(const TitleMenu& menu, const int volumes[3],
         // Ours, as Controller Setup: the rows at the left, their values in
         // green, Back in the middle
         float y = std::floor((kScreenHeight - line * float(items.size())) / 2);
-        const std::string values[6] = {
+        const std::string values[7] = {
             latin1Upper(own(menu, menu.fullscreen ? OwnText::Fullscreen : OwnText::Window)),
             latin1Upper(menu.resolution),
             menu.antialiasing > 0 ? std::to_string(menu.antialiasing) + "X" : latin1Upper(own(menu, OwnText::Off)),
             latin1Upper(own(menu, menu.softShadows ? OwnText::Soft : OwnText::Original)),
             menu.frameRate > 0 ? std::to_string(menu.frameRate) + " FPS" : latin1Upper(own(menu, OwnText::Unlimited)),
-            latin1Upper(own(menu, menu.verticalSync ? OwnText::On : OwnText::Off)) };
+            latin1Upper(own(menu, menu.verticalSync ? OwnText::On : OwnText::Off)),
+            latin1Upper(menu.renderer) };
         for (size_t k = 0; k < items.size(); k++) {
             const uint32_t colour = doubledGrey(pauseGrey(menu, int(k)));
             if (k + 1 == items.size())

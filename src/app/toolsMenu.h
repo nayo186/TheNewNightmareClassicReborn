@@ -2,8 +2,10 @@
 
 // Our tools menu (F1, in every build; not the game's): drawn with Dear ImGui
 // in the launcher's look (its Inter font and colours) over the whole window,
-// on the renderer's layer of our menus. For now one tool: exporting every
-// background and mask of the game (customBackgrounds.h).
+// on the renderer's layer of our menus: HD backgrounds and textures, film
+// grain, fine flashlight, anisotropic filtering, lip sync, and exporting the
+// game's backgrounds, masks (customBackgrounds.h) and model textures
+// (customTextures.h).
 
 #include <string>
 #include <vector>

@@ -90,7 +90,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 65 | `464163` | 28 | 260 | 0 | 4 | hecha | Nivel: el actor N (lista de 0xD0, +0x3B8 del DRAM) |
 | 66 | `4641A5` | 27 | 327 | 0,4 | — | hecha | Actor: poner su comportamiento (`+0x268`, FUN_00452586) |
 | 67 | `4641D9` | 0 | 0 | 0 | 4 | hecha | Estado: ¿está iluminado el nivel N? |
-| 68 | `464227` | 0 | 0 | 0,4 | — | en parte | Estado: iluminar el nivel N (el juego rehace luces y cámara si es el actual) |
+| 68 | `464227` | 0 | 0 | 0,4 | — | hecha | Estado: iluminar el nivel N (el juego rehace luces y cámara si es el actual) |
 | 69 | `464297` | 0 | 0 | 0 | 4 | hecha | Estado: ¿se puede iluminar el nivel N? |
 | 70 | `4642E5` | 0 | 0 | 0,4 | — | en parte | Estado: que se pueda iluminar el nivel N |
 | 71 | `464355` | 38 | 154 | — | 0 | hecha | El personaje que lleva el jugador |

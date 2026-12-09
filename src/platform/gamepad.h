@@ -56,3 +56,6 @@ void padStick(bool left, float& x, float& y);
 
 // The pad shakes with a strength (0..1) for some milliseconds (both motors)
 void rumblePad(float strength, int milliseconds);
+
+// The pad stops shaking at once
+void stopPadRumble();

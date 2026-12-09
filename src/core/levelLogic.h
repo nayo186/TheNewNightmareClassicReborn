@@ -2,9 +2,9 @@
 
 // The logic of a level for a character: the DRAM chunk of
 // levels\<level>\CarnbyNN or AlineNN (docs/FORMATOS.md; FUN_0044a39d reads
-// its header). For now its collision map, its trigger map with what its walls
-// and zones do, where the character comes in, and its texts. Its scripts are
-// places in the block.
+// its header): its collision and trigger maps, its lists (objects, things
+// with a model, actors, scene characters, lights, particles...), where the
+// character comes in, and its texts. Its scripts are places in the block.
 
 #include <array>
 #include <cstdint>
@@ -177,6 +177,16 @@ enum class ActorPresence : int {
     Dying = 5,    // order 5
 };
 
+// A place where an actor of the level can appear (its record +0x14 on, 0x1C
+// bytes each; FUN_00451012): marks (1: it does not go away from it), how far
+// the hero (and the actor, to stay) may be from it (cm), where and how turned
+struct ActorPlace {
+    uint16_t marks = 0;
+    int reach = 0;
+    float place[3] = {};
+    float angles[3] = {};
+};
+
 // An actor of the level: a monster or another character (+0x3B8 of the DRAM,
 // 0xD0 bytes each; FUN_00454b20 makes one of 16 classes by its kind, and all
 // read the record with FUN_00450c42)
@@ -252,6 +262,14 @@ struct LevelActor {
     // A moment of its animation shook the screen (code 999); the viewer
     // shakes it and clears it
     bool shakesScreen = false;
+    // A moment of code 0x309 (FUN_00452b31): with a value, its kind's sound 8
+    // goes round (+0x2B1; the viewer keeps its voice, +0x260, -1 none, -2 none
+    // playing); with
+    // 0 it stops and the hero is let go (its method +0x14 with 20000,
+    // FUN_00435519: standing, not hurt nor held). The viewer clears it
+    bool loopSound = false;
+    int loopVoice = -1;
+    bool letsHeroGo = false;
     // The property animation of the light it leaves as it dies (the
     // OPHTALMICIDE: model 5 of the level's bank at its bone 1, FUN_00459268;
     // +0xAF of its record when +0xAE is not 0; -1 none)
@@ -271,6 +289,16 @@ struct LevelActor {
     float stillFor = 0;
     bool stuck = false;
     CharacterMover body;    // its animation and where it is (core/actorBrain)
+    // Its places to appear (+0x12 how many; with 2 or more it appears, goes
+    // and comes back by itself, core/actorBrain actorPlaces), the one it is
+    // at (+0x2C6), the time it waits before appearing or coming back
+    // (+0x10 x 100 ms) and its clock (+0x2D0: from the level's start, set to
+    // 0 as it dies or goes away)
+    std::vector<ActorPlace> places;
+    int placeAt = 0;
+    float placeWait = 0;
+    float placeClock = 0;
+    bool wasDying = false;  // dying the frame before (its clock starts again)
 };
 
 // A point of the level's map of ways (+0x3D0 of the DRAM, 0x20 bytes each):

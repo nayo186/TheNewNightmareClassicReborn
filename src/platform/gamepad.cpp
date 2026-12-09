@@ -175,6 +175,12 @@ void padStick(bool left, float& x, float& y)
     y *= scale;
 }
 
+void stopPadRumble()
+{
+    if (s_pad)
+        SDL_RumbleGamepad(s_pad, 0, 0, 0);
+}
+
 void rumblePad(float strength, int milliseconds)
 {
     if (!s_pad || milliseconds <= 0)

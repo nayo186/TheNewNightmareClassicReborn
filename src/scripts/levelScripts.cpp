@@ -1,5 +1,7 @@
 #include "levelScripts.h"
 
+#include "actorBrain.h"
+
 #include <algorithm>
 #include <cstdlib>
 
@@ -132,8 +134,9 @@ NativeResult levelValue(ScriptMachine& m, void* c)
 }
 
 // 67 to 70: whether level argument 0 is lit, can be lit (FUN_004320e7,
-// FUN_00432096, FUN_0043217f, FUN_0043212e). (Setting them for the level shown
-// also makes the game redo its lights and camera: not done yet.)
+// FUN_00432096, FUN_0043217f, FUN_0043212e). Setting them for the level shown
+// makes the game redo its lights and camera (FUN_0044be2d): the viewer does
+// it after the frame's scripts, when the level's light is not the one shown
 NativeResult isLevelLit(ScriptMachine& m, void* c)
 {
     m.setArgument(4, levelLit(scriptsOf(c), m.argument(0)) ? 1 : 0);
@@ -191,9 +194,16 @@ NativeResult setStoryBit(ScriptMachine& m, void* c)
     return NativeResult::Continue;
 }
 
+// The pad stops shaking (FUN_0043540e), as some functions do first
+void stopRumble(void* c)
+{
+    if (ScriptWorld* world = scriptsOf(c).world())
+        world->stopRumble();
+}
+
 // 13, 23: take an item (argument 4; the state is argument 0), one of it;
-// 23 also shows it taken ("You take...", FUN_0044d543) and the hero
-// reacts (FUN_0043540e, not done)
+// 23 also shows it taken ("You take...", FUN_0044d543) and stops the pad
+// shaking (FUN_0043540e)
 NativeResult takeOneItem(ScriptMachine& m, void* c)
 {
     LevelScripts& s = scriptsOf(c);
@@ -203,6 +213,7 @@ NativeResult takeOneItem(ScriptMachine& m, void* c)
 
 NativeResult pickUpItem(ScriptMachine& m, void* c)
 {
+    stopRumble(c);
     LevelScripts& s = scriptsOf(c);
     takeItem(s.state().inventory, m.argument(4), 1, s.weapons());
     s.notePickup(m.argument(4), 1);
@@ -212,6 +223,7 @@ NativeResult pickUpItem(ScriptMachine& m, void* c)
 // 182: take some of an item (argument 8, at least 1) and say so, as 23
 NativeResult pickUpItems(ScriptMachine& m, void* c)
 {
+    stopRumble(c);
     LevelScripts& s = scriptsOf(c);
     const int count = std::max(m.argument(8), 1);
     takeItem(s.state().inventory, m.argument(4), count, s.weapons());
@@ -235,6 +247,7 @@ NativeResult showPicture(ScriptMachine& m, void* c)
 // last one (at 0; FUN_00465320)
 NativeResult openPuzzle(ScriptMachine& m, void* c)
 {
+    stopRumble(c);  // FUN_0043540e
     int32_t result = 0, second = 0;
     if (!scriptsOf(c).viewPuzzle(m.textArgument(4), m.argument(0), 0, result, second))
         return NativeResult::Retry;
@@ -245,6 +258,7 @@ NativeResult openPuzzle(ScriptMachine& m, void* c)
 
 NativeResult openPuzzleTwo(ScriptMachine& m, void* c)
 {
+    stopRumble(c);  // FUN_0043540e
     int32_t result = 0, second = 0;
     if (!scriptsOf(c).viewPuzzle(m.textArgument(8), m.argument(0), m.argument(4), result, second))
         return NativeResult::Retry;
@@ -264,15 +278,17 @@ NativeResult readLastPuzzleSecond(ScriptMachine& m, void* c)
 // one is closed (FUN_0043ce5f lets it go, FUN_004870ad)
 NativeResult showPictureUntilKey(ScriptMachine& m, void* c)
 {
+    stopRumble(c);
     scriptsOf(c).holdDocument(m.textArgument(8));
     return NativeResult::Continue;
 }
 
 // 42: a video by its number in MOVIES.TXT (argument 0; 4: how it may be
-// skipped, FUN_004811cf); the hero reacts (FUN_0043540e, not done) and the
+// skipped, FUN_004811cf); the pad stops shaking (FUN_0043540e) and the
 // script waits until it is over (FUN_00463908)
 NativeResult playMovie(ScriptMachine& m, void* c)
 {
+    stopRumble(c);
     return scriptsOf(c).viewMovie(m.argument(0)) ? NativeResult::Continue : NativeResult::Retry;
 }
 
@@ -614,50 +630,6 @@ LevelActor* actorOf(void* c, int32_t h)
     if (!level || kind != kListHandle + kListActors || number >= level->actors.size())
         return nullptr;
     return &level->actors[number];
-}
-
-// The game leaves orders to an actor in a queue that it carries out on its
-// turn (FUN_0045126c); here they are carried out at once, and the steps an
-// actor goes through on its own end at once too (3, 4), except dying: its
-// brain plays its death (core/actorBrain)
-void orderActor(LevelActor& a, int order, int behaviour = -1)
-{
-    switch (order) {
-    case 1:  // appear
-    case 2:  // appear with its effect (3, then here; FUN_0045126c: +0x3C, the group 8)
-        if (a.presence == ActorPresence::Away) {
-            a.presence = ActorPresence::Here;
-            a.shown = true;
-            a.comingIn = order == 2;
-            if (order == 2)
-                a.effectGroup = 8;
-        }
-        break;
-    case 3:  // go away
-        if (a.presence == ActorPresence::Here) {
-            a.presence = ActorPresence::Away;
-            a.shown = false;
-        }
-        break;
-    case 4:  // go away with its effect (4: its class's animation, then away;
-             // +0x40, the group 12)
-        if (a.presence == ActorPresence::Here) {
-            a.presence = ActorPresence::Leaving;
-            a.effectGroup = 12;
-        }
-        break;
-    case 5:  // die: its brain plays its animation 5, then it is done and hidden
-        if (a.presence == ActorPresence::Here)
-            a.presence = ActorPresence::Dying;
-        break;
-    case 6:  // start again, with a behaviour (FUN_00454ab4, FUN_00452586)
-        if (a.presence == ActorPresence::Done) {
-            a.presence = ActorPresence::Away;
-            if (behaviour >= 0)
-                a.behaviour = behaviour;
-        }
-        break;
-    }
 }
 
 // 192: the actor argument 0 appears (argument 4: 0 just appears, else appears
@@ -1005,6 +977,7 @@ NativeResult voicePlaying(ScriptMachine& m, void* c)
 // 111: a book to read (its name at 0: "\book\STELE52"; FUN_00464f9d)
 NativeResult openBook(ScriptMachine& m, void* c)
 {
+    stopRumble(c);  // FUN_0043540e
     if (ScriptWorld* world = scriptsOf(c).world())
         world->openBook(m.textArgument(0));
     return NativeResult::Continue;

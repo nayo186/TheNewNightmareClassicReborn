@@ -86,6 +86,9 @@ public:
     virtual void setCinemaBands(bool on) = 0;
     // The pad shakes with a strength for some milliseconds (FUN_00435447)
     virtual void rumble(int strength, int milliseconds) = 0;
+    // The pad stops shaking (FUN_0043540e: the hero's +0x310, +0x314 and
+    // +0x320 cleared; functions 23, 42, 63, 104, 111, 113 and 182)
+    virtual void stopRumble() = 0;
     // A voice of xa\ (FUN_00480e32), and whether one plays (FUN_00480ecb)
     virtual void playVoice(int voice) = 0;
     virtual bool voicePlaying() const = 0;

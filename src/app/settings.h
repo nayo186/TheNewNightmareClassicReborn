@@ -7,6 +7,7 @@
 #include <string>
 
 #include "gameControls.h"
+#include "renderer.h"
 
 struct GameSettings {
     int effectsVolume = 127, musicVolume = 127, dialogueVolume = 127;
@@ -28,6 +29,8 @@ struct GameSettings {
     int antialiasing = 4;
     // Ours (Video): the shadows with soft edges, or hard as the game's
     bool softShadows = true;
+    // Ours (Video): Direct3D 11, Direct3D 12 or Vulkan
+    RendererChoice renderer = RendererChoice::Direct3D11;
     // Ours (F1): the player's HD backgrounds and masks (UserData\Backgrounds
     // and \Masks) shown, with their smooth edges; off, the game's own
     bool hdBackgrounds = true;
