@@ -1,0 +1,49 @@
+# Builds the macOS package when a release is published and attaches it to the
+# release (the Windows and Linux packages are made with tools/makeRelease.py
+# on a PC). Same steps as tools/makeRelease.py on any Mac: Release build
+# without the development tools, one program for Apple Silicon and Intel
+# (macOS 11 or newer), FFmpeg's libraries next to it.
+#
+# NewNightmareClassicReborn-<version>-macos.tar.gz appears in the release when
+# the build ends. It can also be run by hand for an existing tag.
+
+name: Release macOS
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag (e.g. v0.4.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install the build tools
+        run: brew install ninja
+
+      - name: Build FFmpeg (only what plays the Bink videos)
+        run: python3 tools/getFFmpeg.py --macos
+
+      - name: Build and pack
+        run: python3 tools/makeRelease.py "${TAG#v}"
+
+      - name: Compile the Metal shaders with Apple's compiler
+        run: python3 tools/checkMetalShaders.py build/release-macos
+
+      - name: Attach the package to the release
+        run: gh release upload "$TAG" "release/NewNightmareClassicReborn-${TAG#v}-macos.tar.gz" --clobber

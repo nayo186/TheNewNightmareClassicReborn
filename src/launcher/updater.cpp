@@ -41,6 +41,11 @@ const char* const kPackageStart = "NewNightmareClassicReborn-";
 const char* const kPackageEnd = "-windows-x64.zip";
 const char* const kLauncherFile = "Launcher.exe";
 const char* const kGameFile = "NewNightmare.exe";
+#elif defined(__APPLE__)
+// One package for Apple Silicon and Intel; a .tar.gz, as on Linux
+const char* const kPackageEnd = "-macos.tar.gz";
+const char* const kLauncherFile = "Launcher";
+const char* const kGameFile = "NewNightmare";
 #else
 // A .tar.gz keeps the programs' "executable" mark (a .zip loses it)
 const char* const kPackageEnd = "-linux-x64.tar.gz";

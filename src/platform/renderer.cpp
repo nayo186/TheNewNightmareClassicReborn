@@ -424,6 +424,7 @@ bgfx::RendererType::Enum toBgfx(RendererChoice choice)
     case RendererChoice::Direct3D12: return bgfx::RendererType::Direct3D12;
     case RendererChoice::Vulkan: return bgfx::RendererType::Vulkan;
     case RendererChoice::OpenGL: return bgfx::RendererType::OpenGL;
+    case RendererChoice::Metal: return bgfx::RendererType::Metal;
     case RendererChoice::Direct3D11: return bgfx::RendererType::Direct3D11;
     case RendererChoice::Auto:
     default: return toBgfx(defaultRendererChoice());
@@ -679,6 +680,11 @@ const RendererName kRenderers[] = {
     { RendererChoice::Direct3D11, "d3d11", "Direct3D 11" },
     { RendererChoice::Direct3D12, "d3d12", "Direct3D 12" },
     { RendererChoice::Vulkan, "vulkan", "Vulkan" },
+};
+#elif defined(__APPLE__)
+// Apple's own (its OpenGL is old and Vulkan would need MoltenVK)
+const RendererName kRenderers[] = {
+    { RendererChoice::Metal, "metal", "Metal" },
 };
 #else
 const RendererName kRenderers[] = {

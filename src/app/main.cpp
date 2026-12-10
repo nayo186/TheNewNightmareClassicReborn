@@ -1,8 +1,11 @@
 // New Nightmare: Classic Reborn: the game, from its videos and title to the
-// levels, with Direct3D 11, Direct3D 12 or Vulkan.
+// levels, with Direct3D 11, Direct3D 12 or Vulkan (Windows), Vulkan or OpenGL
+// (Linux), Metal (macOS).
 //
-//   NewNightmare.exe --data "<game folder>" [--renderer d3d11|d3d12|vulkan]
+//   NewNightmare.exe --data "<game folder>" [--renderer d3d11|d3d12|vulkan|opengl|metal]
 //                    [--level N] [--camera N]
+//   NewNightmare.exe --check-renderer [--renderer ...]   (without the game:
+//                    draws a test picture, saves UserData/check.bmp, ends)
 //
 // Without --data it uses the folder it is started from if it has the game.
 // The game's keys, as the player set them in the game (keys.bin; without it
@@ -8274,6 +8277,47 @@ struct TestSteps {
     }
 };
 
+// --check-renderer: starts the renderer without the game (coloured bars of
+// its own as the picture), draws a second of frames, saves the window's
+// picture to UserData/check.bmp and ends. For computers without the game,
+// such as the Macs of GitHub a build is checked on. 0 if it drew
+int checkRenderer(RendererChoice choice)
+{
+    int width, height;
+    windowPixelSize(width, height);
+    if (!initRenderer(choice, width, height)) {
+        playLogLine("renderer check: could not start");
+        return 1;
+    }
+    playLogLine(std::string("renderer check: ") + rendererName());
+    // Eight bars (0xAABBGGRR), at half brightness in the dark version
+    const int pictureWidth = 640, pictureHeight = 480;
+    const uint32_t bars[8] = { 0xFFFFFFFF, 0xFF00FFFF, 0xFFFFFF00, 0xFF00FF00,
+                               0xFFFF00FF, 0xFF0000FF, 0xFFFF0000, 0xFF000000 };
+    std::vector<uint32_t> dark(size_t(pictureWidth) * pictureHeight), lit(dark.size());
+    for (int y = 0; y < pictureHeight; y++)
+        for (int x = 0; x < pictureWidth; x++) {
+            const uint32_t colour = bars[x * 8 / pictureWidth];
+            lit[size_t(y) * pictureWidth + x] = colour;
+            dark[size_t(y) * pictureWidth + x] = ((colour >> 1) & 0x007F7F7F) | 0xFF000000;
+        }
+    setPictures(pictureWidth, pictureHeight, dark.data(), lit.data());
+    setLight(1.0f);  // the lit version
+    showWindow();
+    std::vector<KeyPress> keys;
+    std::vector<int> codes;
+    for (int frame = 0; frame < 60; frame++) {
+        pollWindowEvents(keys, codes);
+        if (frame == 40)
+            requestScreenshot(userDataFolder() + "check.bmp");
+        windowPixelSize(width, height);
+        drawFrame(width, height);
+    }
+    shutdownRenderer();
+    playLogLine("renderer check: done");
+    return 0;
+}
+
 int main(int argc, char* argv[])
 {
     Viewer viewer;
@@ -8285,6 +8329,7 @@ int main(int argc, char* argv[])
     int startAtGiven = 0;  // how many of x, y, z
     std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test
     bool originalKeys = false;
+    bool rendererCheck = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc)
             viewer.data = argv[++i];
@@ -8292,6 +8337,8 @@ int main(int argc, char* argv[])
             renderer = parseRendererChoice(argv[++i]);
         else if (std::strcmp(argv[i], "--original-keys") == 0)
             originalKeys = true;
+        else if (std::strcmp(argv[i], "--check-renderer") == 0)
+            rendererCheck = true;
 #if NEWNIGHTMARE_DEV_TOOLS
         else if (std::strcmp(argv[i], "--level") == 0 && i + 1 < argc) {
             startLevel = std::atoi(argv[++i]);
@@ -8317,12 +8364,17 @@ int main(int argc, char* argv[])
     // The player's texture packs (UserData\*.texture)
     openTexturePacks();
     // A test plays its own keys: the player's are left out, nothing is heard
-    // and the window takes no focus
-    if (testSteps.running())
+    // and the window takes no focus (the renderer's check too)
+    if (testSteps.running() || rendererCheck)
         setTestInput(true);
     if (!openWindow(kTitle, 1280, 960)) {
         std::fprintf(stderr, "SDL: %s\n", lastWindowError().c_str());
         return 1;
+    }
+    if (rendererCheck) {
+        const int result = checkRenderer(renderer);
+        closeWindow();
+        return result;
     }
     openGamepads();
     // The game's folder: the one given (--data), the one found before, the

@@ -1,0 +1,61 @@
+# Builds the macOS version on a Mac of GitHub and checks it there without the
+# game (it is never uploaded): Apple's compiler takes every Metal shader, the
+# programs hold both kinds of Mac (Apple Silicon and Intel) and find FFmpeg
+# next to them, the game starts Metal and draws a test picture
+# (--check-renderer, kept as check.png) and the launcher opens. Run by hand,
+# or on a push to the mac-build branch.
+
+name: macOS check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-build]
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Install the build tools
+        run: brew install ninja
+
+      - name: Build FFmpeg (only what plays the Bink videos)
+        run: python3 tools/getFFmpeg.py --macos
+
+      - name: Build and pack
+        run: python3 tools/makeRelease.py 0.0.0-check
+
+      - name: Architectures and libraries of the programs
+        run: |
+          cd build/release-macos/bin/Release
+          for f in NewNightmare Launcher *.*.dylib; do lipo -info "$f"; done
+          otool -L NewNightmare
+
+      - name: Compile the Metal shaders with Apple's compiler
+        run: python3 tools/checkMetalShaders.py build/release-macos
+
+      - name: Start the game (renderer check) and the launcher
+        run: |
+          mkdir -p check && tar -xzf release/NewNightmareClassicReborn-0.0.0-check-macos.tar.gz -C check
+          cd check/NewNightmareClassicReborn-0.0.0-check-macos
+          ./NewNightmare --check-renderer & pid=$!
+          for i in $(seq 60); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          kill $pid 2>/dev/null || true
+          wait $pid && echo "renderer check: exit 0" || echo "renderer check: exit $?"
+          ./Launcher & pid=$!; sleep 10; kill $pid 2>/dev/null || true
+          echo "== play.log"; cat UserData/play.log || true
+          sips -s format png UserData/check.bmp --out "$GITHUB_WORKSPACE/check.png"
+          test -s "$GITHUB_WORKSPACE/check.png"
+
+      - name: Keep the package and the picture
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: NewNightmareClassicReborn-macos
+          path: |
+            release/NewNightmareClassicReborn-0.0.0-check-macos.tar.gz
+            check.png
+          if-no-files-found: ignore

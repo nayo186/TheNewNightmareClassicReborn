@@ -13,8 +13,8 @@ foreach(layer ${LAYERS})
 endforeach()
 
 # Shaders: each .sc of platform/shaders is compiled by bgfx's shaderc into a
-# header in the build folder (Direct3D, or OpenGL 3.2+ outside Windows, and
-# Vulkan versions), read by platform/embeddedShaders.cpp
+# header in the build folder (Direct3D on Windows, Metal on macOS, OpenGL
+# 3.2+ on Linux, and Vulkan versions), read by platform/embeddedShaders.cpp
 set(SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/platform/shaders")
 set(SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 set(SHADER_HEADERS "")
@@ -26,7 +26,7 @@ macro(add_shader_program vs ps varying)
         VARYING_DEF "${SHADER_DIR}/${varying}.sc" INCLUDE_DIRS "${BGFX_DIR}/src" "${SHADER_DIR}"
         OUTPUT_DIR "${SHADER_OUT}" OUT_FILES_VAR ps_out)
     list(APPEND SHADER_HEADERS ${vs_out} ${ps_out})
-    if(NOT WIN32)
+    if(UNIX AND NOT APPLE)
         # bgfx's own rule makes OpenGL 2.1 (profile 120): ours, GLSL 1.50 (OpenGL 3.2 and later)
         foreach(part vs ps)
             if(part STREQUAL "vs")
@@ -94,7 +94,10 @@ if(NEWNIGHTMARE_VIDEO)
     # Its DLLs next to the program
     add_custom_command(TARGET NewNightmare POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLLS} "$<TARGET_FILE_DIR:NewNightmare>")
-    if(NOT WIN32)
+    if(APPLE)
+        # macOS looks for them next to the program, as Windows does
+        set_target_properties(NewNightmare PROPERTIES BUILD_RPATH "@executable_path" INSTALL_RPATH "@executable_path")
+    elseif(NOT WIN32)
         # Linux looks for them next to the program, as Windows does
         set_target_properties(NewNightmare PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
     endif()

@@ -3,7 +3,8 @@
 #include <cstring>
 
 // Headers made by bgfx's shaderc while building (build folder, shaders/):
-// Direct3D on Windows, OpenGL 3.2+ elsewhere, Vulkan (SPIR-V) everywhere
+// Direct3D on Windows, Metal on macOS, OpenGL 3.2+ on Linux, Vulkan (SPIR-V)
+// everywhere
 
 #if defined(_WIN32)
 #include "dx11/picture_vs.sc.bin.h"
@@ -20,6 +21,21 @@
 #include "dx11/shadow_ps.sc.bin.h"
 #include "dx11/grain_vs.sc.bin.h"
 #include "dx11/grain_ps.sc.bin.h"
+#elif defined(__APPLE__)
+#include "metal/picture_vs.sc.bin.h"
+#include "metal/picture_ps.sc.bin.h"
+#include "metal/foreground_vs.sc.bin.h"
+#include "metal/foreground_ps.sc.bin.h"
+#include "metal/model_vs.sc.bin.h"
+#include "metal/model_ps.sc.bin.h"
+#include "metal/overlay_vs.sc.bin.h"
+#include "metal/overlay_ps.sc.bin.h"
+#include "metal/beam_vs.sc.bin.h"
+#include "metal/beam_ps.sc.bin.h"
+#include "metal/shadow_vs.sc.bin.h"
+#include "metal/shadow_ps.sc.bin.h"
+#include "metal/grain_vs.sc.bin.h"
+#include "metal/grain_ps.sc.bin.h"
 #else
 #include "glsl150/picture_vs.sc.bin.h"
 #include "glsl150/picture_ps.sc.bin.h"
@@ -60,13 +76,15 @@ struct ShaderCode {
 
 struct ShaderProgram {
     const char* name;
-    // Direct3D (Windows) or OpenGL (elsewhere), and Vulkan
+    // Direct3D (Windows), Metal (macOS) or OpenGL (Linux), and Vulkan
     ShaderCode vertexOwn, fragmentOwn;
     ShaderCode vertexVulkan, fragmentVulkan;
 };
 
 #if defined(_WIN32)
 #define OWN_KIND dx11
+#elif defined(__APPLE__)
+#define OWN_KIND mtl
 #else
 #define OWN_KIND glsl
 #endif

@@ -9,6 +9,9 @@
 namespace {
 
 SDL_Window* s_window = nullptr;
+#if defined(__APPLE__)
+SDL_MetalView s_metalView = nullptr;  // bgfx's Metal layer (nativeWindow)
+#endif
 
 // A test that plays its own keys (setTestInput): the player's keyboard and
 // mouse are left out, the window takes no focus, and the keys held are these
@@ -108,6 +111,9 @@ bool openWindow(const std::string& title, int width, int height)
     SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
     if (s_testing)
         flags |= SDL_WINDOW_NOT_FOCUSABLE;  // the player goes on using the computer
+#if defined(__APPLE__)
+    flags |= SDL_WINDOW_METAL;  // bgfx draws on its Metal layer (nativeWindow)
+#endif
     s_window = SDL_CreateWindow(title.c_str(), width, height, flags);
     return s_window != nullptr;
 }
@@ -124,6 +130,11 @@ void showWindow()
 
 void closeWindow()
 {
+#if defined(__APPLE__)
+    if (s_metalView)
+        SDL_Metal_DestroyView(s_metalView);
+    s_metalView = nullptr;
+#endif
     if (s_window)
         SDL_DestroyWindow(s_window);
     s_window = nullptr;
@@ -309,6 +320,14 @@ NativeWindow nativeWindow()
         native.display = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
         native.window = (void*)(uintptr_t)SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
     }
+#elif defined(__APPLE__)
+    // A Metal layer on the window's view, made by SDL once and kept (also
+    // when the renderer starts again): bgfx draws on it, at the window's
+    // pixels on Retina screens
+    (void)properties;
+    if (!s_metalView)
+        s_metalView = SDL_Metal_CreateView(s_window);
+    native.window = s_metalView ? SDL_Metal_GetLayer(s_metalView) : nullptr;
 #endif
     return native;
 }

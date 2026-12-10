@@ -36,8 +36,8 @@ endif()
 
 set(THIRD_PARTY "${CMAKE_SOURCE_DIR}/ThirdParty")
 
-# bgfx: draws with Direct3D 11, Direct3D 12 or Vulkan. Only the renderer and
-# its shader compiler (shaderc, used to build our shaders)
+# bgfx: draws with Direct3D 11, Direct3D 12, Vulkan, OpenGL or Metal. Only
+# the renderer and its shader compiler (shaderc, used to build our shaders)
 set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_TOOLS_BIN2C OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_TOOLS_GEOMETRY OFF CACHE BOOL "" FORCE)
@@ -73,15 +73,22 @@ add_library(zlibstatic STATIC ${ZLIB_SOURCES})
 target_include_directories(zlibstatic PUBLIC "${THIRD_PARTY}/zlib" "${CMAKE_BINARY_DIR}/zlib")
 if(MSVC)
     target_compile_definitions(zlibstatic PRIVATE _CRT_SECURE_NO_DEPRECATE _CRT_NONSTDC_NO_DEPRECATE)
+else()
+    # unistd.h for lseek, read and close (macOS's compiler refuses functions
+    # used without their declaration)
+    target_compile_definitions(zlibstatic PRIVATE Z_HAVE_UNISTD_H)
 endif()
 set_target_properties(zlibstatic PROPERTIES FOLDER "ThirdParty")
 
 # FFmpeg (LGPL, shared): plays the game's Bink videos. Not kept in Git:
-# python tools/getFFmpeg.py puts it in ThirdParty/ffmpeg (Windows), and
-# python3 tools/getFFmpeg.py --linux in ThirdParty/ffmpeg-linux. Without it
-# the program is built without videos
+# python tools/getFFmpeg.py puts it in ThirdParty/ffmpeg (Windows),
+# python3 tools/getFFmpeg.py --linux in ThirdParty/ffmpeg-linux and
+# python3 tools/getFFmpeg.py --macos (built on the Mac) in
+# ThirdParty/ffmpeg-macos. Without it the program is built without videos
 if(WIN32)
     set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg")
+elseif(APPLE)
+    set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg-macos")
 else()
     set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg-linux")
 endif()
@@ -91,12 +98,17 @@ if(EXISTS "${FFMPEG_DIR}/include/libavcodec/avcodec.h")
     foreach(lib avcodec avformat avutil swresample swscale)
         if(WIN32)
             target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/${lib}.lib")
+        elseif(APPLE)
+            target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/lib${lib}.dylib")
         else()
             target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/lib${lib}.so")
         endif()
     endforeach()
     if(WIN32)
         file(GLOB FFMPEG_DLLS "${FFMPEG_DIR}/bin/*.dll")
+    elseif(APPLE)
+        # The names the program asks for (libavcodec.62.dylib...), found next to it
+        file(GLOB FFMPEG_DLLS "${FFMPEG_DIR}/lib/lib*.*.dylib")
     else()
         # The names the program asks for (libavcodec.so.62...), found next to it
         file(GLOB FFMPEG_DLLS "${FFMPEG_DIR}/lib/*.so.*")
