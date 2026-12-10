@@ -848,3 +848,8 @@ Qué pasó y cómo se resolvió en cada arreglo.
 ## B (o Esc) al cerrar el menú F1 abría la pausa (2026-12-10)
 
 - Con el menú de herramientas abierto durante el juego, B lo cerraba, pero esa misma pulsación seguía hasta el juego y abría la pausa (y en un menú, retrocedía una pantalla). `toolsFrame` devolvía "no es mío" al cerrarse. Arreglo: la tecla que lo cierra se gasta ahí.
+
+## Paquetes de Windows y Linux cinco veces más grandes que los de Android y Mac; el apk sin licencias (2026-12-10)
+
+- **Qué pasaba**: Windows y Linux llevaban el FFmpeg completo de BtbN (todos los formatos: unos 110 MB de DLL o .so; el zip pesaba 58 MB), mientras que Mac y Android llevaban el pequeño, hecho por nosotros solo con lo de los vídeos Bink (menos de 1 MB). Además el apk de Android no llevaba los textos de licencia que sí van en los otros paquetes (el proyecto, FFmpeg, SDL, bgfx, Dear ImGui, zlib y la letra Inter).
+- **Arreglo**: `tools/getFFmpeg.py --windows` compila el FFmpeg pequeño para Windows en WSL con MinGW-w64 (las DLL solo dependen de Windows: libgcc dentro, hilos propios de FFmpeg; las bibliotecas de importación para Visual Studio salen de los .def de FFmpeg con dlltool) y `--linux` lo compila para Linux con gcc. El completo sigue disponible con `--full`. `makeRelease.py --android` copia las licencias en `assets/licenses` del apk.

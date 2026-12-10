@@ -71,6 +71,8 @@ android {
         java.srcDirs += ['../../ThirdParty/SDL/android-project/app/src/main/java']
         // FFmpeg's libraries (lib/arm64-v8a/libavcodec.so...), next to libmain.so
         jniLibs.srcDirs += ['../../ThirdParty/ffmpeg-android/lib']
+        // The licences (assets/licenses), put there by tools/makeRelease.py --android
+        assets.srcDirs += ['build/licenseAssets']
     }
     externalNativeBuild {
         cmake {

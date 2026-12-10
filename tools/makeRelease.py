@@ -30,7 +30,7 @@ Usage:
   needs to update the app with a newer one: CLASSIC_REBORN_KEYSTORE (the .jks
   file), CLASSIC_REBORN_KEYSTORE_PASSWORD, CLASSIC_REBORN_KEY_ALIAS and
   CLASSIC_REBORN_KEY_PASSWORD)
-  (FFmpeg first: python tools/getFFmpeg.py, on Linux with --linux, on macOS
+  (FFmpeg first: python3 tools/getFFmpeg.py --windows in WSL, on Linux with --linux, on macOS
   with --macos)
   In WSL, a build folder on Linux's own disk is much faster:
   BUILD_DIR=~/build/aitd4-release python3 tools/makeRelease.py <version>
@@ -120,6 +120,17 @@ def make_android(version):
         print('FFmpeg is missing: python3 tools/getFFmpeg.py --android (in WSL, with the NDK for Linux)')
         return 1
     project = os.path.join(ROOT, 'android')
+    # The licences inside the app (assets/licenses), as in the other packages:
+    # the project's, the libraries' (FFmpeg's of its Android build) and the font's
+    licences = os.path.join(project, 'app', 'build', 'licenseAssets', 'licenses')
+    shutil.rmtree(licences, ignore_errors=True)
+    os.makedirs(licences)
+    shutil.copy2(os.path.join(ROOT, 'LICENSE'), os.path.join(licences, 'LICENSE.txt'))
+    for source, target in LICENSES:
+        source = source.replace('ThirdParty/%s/' % FFMPEG_FOLDER, 'ThirdParty/ffmpeg-android/')
+        shutil.copy2(os.path.join(ROOT, source), os.path.join(licences, target))
+    with open(os.path.join(licences, 'zlib.txt'), 'w', newline='\n') as f:
+        f.write(ZLIB_NOTICE)
     gradle = os.path.join(project, 'gradlew.bat' if os.name == 'nt' else 'gradlew')
     subprocess.run([gradle, 'assembleRelease', '--no-daemon', '-PnewNightmareVersion=' + version],
                    cwd=project, check=True)
@@ -146,7 +157,7 @@ def main():
         VS2026_CMAKE if os.path.exists(VS2026_CMAKE) else 'cmake')
     ffmpeg = os.path.join(ROOT, 'ThirdParty', FFMPEG_FOLDER, 'lib' if UNIX else 'bin')
     if not os.path.isdir(ffmpeg):
-        print('FFmpeg is missing: python tools/getFFmpeg.py' + (' --linux' if LINUX else ' --macos' if MACOS else ''))
+        print('FFmpeg is missing: python3 tools/getFFmpeg.py' + (' --linux' if LINUX else ' --macos' if MACOS else ' --windows (in WSL)'))
         return 1
     build = os.environ.get('BUILD_DIR') or os.path.join(
         ROOT, 'build', 'release-linux' if LINUX else 'release-macos' if MACOS else 'release')

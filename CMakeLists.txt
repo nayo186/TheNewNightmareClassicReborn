@@ -96,7 +96,7 @@ endif()
 set_target_properties(zlibstatic PROPERTIES FOLDER "ThirdParty")
 
 # FFmpeg (LGPL, shared): plays the game's Bink videos. Not kept in Git:
-# python tools/getFFmpeg.py puts it in ThirdParty/ffmpeg (Windows),
+# python3 tools/getFFmpeg.py --windows (built in WSL) puts it in ThirdParty/ffmpeg (Windows),
 # python3 tools/getFFmpeg.py --linux in ThirdParty/ffmpeg-linux and
 # python3 tools/getFFmpeg.py --macos (built on the Mac) in
 # ThirdParty/ffmpeg-macos and python3 tools/getFFmpeg.py --android (built

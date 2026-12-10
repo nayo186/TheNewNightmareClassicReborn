@@ -676,3 +676,9 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Si dos botones están a la misma altura, la etiqueta de arriba va al más lejano: así sus líneas no se cortan.
 - Las líneas deben dibujarse después de la imagen; si la capa pinta primero las formas y después los rectángulos con textura, hace falta un modo "encima".
 - El dibujo propio va dentro del ejecutable con su transparencia: al leerlo, no forzar el alfa a opaco como se hace con los fondos.
+
+## FFmpeg solo con lo necesario, también en Windows (2026-12-10)
+
+- Para reproducir un único formato (aquí Bink), compilar FFmpeg con `--disable-everything` y activar solo su demuxer y decodificadores (más `protocol=file`, swscale y swresample) deja las cinco bibliotecas en unos 4 MB, en vez de unos 110 MB de una compilación completa. Vale para todas las plataformas.
+- En Windows no hace falta MSYS2: se compila en WSL con MinGW-w64 (`--target-os=mingw32 --cross-prefix=x86_64-w64-mingw32-`, con `-static-libgcc`). Las DLL resultantes solo importan KERNEL32, msvcrt y bcrypt, y Visual Studio enlaza con las bibliotecas de importación que `dlltool -d <x>.def` hace a partir de los `.def` que instala FFmpeg.
+- Comprobar las dependencias de las DLL nuevas con `objdump -p | grep "DLL Name"` antes de publicar: una `libgcc_s_seh-1.dll` o `libwinpthread-1.dll` que falte en el equipo del jugador impide abrir los vídeos.

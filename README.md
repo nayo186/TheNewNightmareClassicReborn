@@ -168,10 +168,11 @@ What comes next depends on how the work goes:
 
 You need Visual Studio 2022 or 2026 (Desktop development with C++), CMake 3.21 or newer and Python 3.
 
-1. Download FFmpeg (LGPL, used to play the game's Bink videos) into `ThirdParty/ffmpeg`:
+1. Build a small FFmpeg (LGPL, only what plays the game's Bink videos) into `ThirdParty/ffmpeg`. It is built on Linux with MinGW-w64: on Windows, in WSL (Ubuntu: `sudo apt install gcc-mingw-w64-x86-64 nasm make`), from the project's folder:
    ```
-   python tools/getFFmpeg.py
+   python3 tools/getFFmpeg.py --windows
    ```
+   (`python tools/getFFmpeg.py --full` downloads instead a whole prebuilt FFmpeg, about 110 MB.)
 2. Generate the solution, giving the folder of your copy of the game:
    ```
    cmake -G "Visual Studio 18 2026" -A x64 -S . -B build\vs2026 "-DNEWNIGHTMARE_DATA=C:/Games/Alone in the Dark - The New Nightmare"
@@ -188,7 +189,7 @@ The program is built into `build\vs2026\bin\RelWithDebInfo\`, with the FFmpeg DL
 With CMake, Ninja, GCC and SDL3's usual development packages (on Ubuntu: `build-essential cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev libpulse-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev`):
 
 ```
-python3 tools/getFFmpeg.py --linux
+python3 tools/getFFmpeg.py --linux       (builds the small FFmpeg; with nasm installed)
 cmake -G Ninja -S . -B build/linux -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build/linux --target Launcher NewNightmare
 ```

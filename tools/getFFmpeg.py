@@ -1,20 +1,23 @@
-"""Downloads FFmpeg (LGPL, shared, 64-bit; builds of BtbN on GitHub): only
-what the engine uses to play the game's Bink videos (headers, libraries and
-DLLs or .so files of avcodec, avformat, avutil, swresample and swscale) and
-its licence. The binaries are not kept in Git.
+"""Builds FFmpeg (LGPL, shared, 64-bit) from its source at ffmpeg.org: a small
+FFmpeg with only what the engine uses to play the game's Bink videos (the
+Bink demuxer and decoders; avcodec, avformat, avutil, swresample and
+swscale), its headers and its licence. The binaries are not kept in Git.
 
-  Windows -> ThirdParty/ffmpeg         (python tools/getFFmpeg.py)
+  Windows -> ThirdParty/ffmpeg         (python3 tools/getFFmpeg.py --windows, in WSL)
   Linux   -> ThirdParty/ffmpeg-linux   (python3 tools/getFFmpeg.py --linux)
   macOS   -> ThirdParty/ffmpeg-macos   (python3 tools/getFFmpeg.py --macos)
   Android -> ThirdParty/ffmpeg-android (python3 tools/getFFmpeg.py --android)
 
-There are no such builds for macOS nor Android: on a Mac (with Xcode's
-command line tools) --macos downloads FFmpeg's source from ffmpeg.org and
-builds a small FFmpeg with only the Bink demuxer and decoders, once for
-Apple Silicon and once for Intel, joined into one set of .dylib files for
-both (macOS 11 and newer). --android builds the same small FFmpeg for 64-bit
-ARM phones (Android 7 and newer) with Android's NDK for Linux or macOS
+--windows builds the DLLs on Linux (WSL) with MinGW-w64 (gcc-mingw-w64-x86-64
+and nasm), with import libraries Visual Studio links with. --linux builds it
+with the system's gcc (and nasm). On a Mac (with Xcode's command line tools)
+--macos builds it once for Apple Silicon and once for Intel, joined into one
+set of .dylib files for both (macOS 11 and newer). --android builds it for
+64-bit ARM phones (Android 7 and newer) with Android's NDK for Linux or macOS
 (ANDROID_NDK_HOME; in WSL on Windows). Each takes a few minutes.
+
+The whole FFmpeg of BtbN's builds (about 110 MB, every format) can still be
+downloaded with --full (Windows) or --full --linux.
 
 The folders can live side by side (the same source tree built on Windows and
 in WSL).
@@ -165,6 +168,77 @@ def build_macos(target, source_file=None):
     print(len(LIBRARIES), "libraries for", " and ".join(MACOS_ARCHITECTURES), "in", os.path.normpath(target))
 
 
+def build_linux(target, source_file=None):
+    """Builds the small FFmpeg for 64-bit Linux into target: include/,
+    lib/lib*.so.N (the names the program asks for) and lib/lib*.so (the same,
+    to link with), and its licence"""
+    work, source = unpack_source(source_file, "ffmpeg-linux-")
+    folder = os.path.join(work, "build")
+    prefix = os.path.join(work, "install")
+    os.makedirs(folder)
+    run([os.path.join(source, "configure"), "--prefix=" + prefix] + SMALL_FFMPEG, folder)
+    run(["make", "-j", str(os.cpu_count() or 4)], folder)
+    run(["make", "install"], folder)
+
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    os.makedirs(os.path.join(target, "lib"))
+    built = os.path.join(prefix, "lib")
+    for library in LIBRARIES:
+        # libavcodec.so.62 -> libavcodec.so.62.x.y: the real file under both names
+        versioned = [n for n in os.listdir(built) if n.startswith("lib" + library + ".so.") and n.count(".") == 2]
+        if len(versioned) != 1:
+            sys.exit("lib%s: not built" % library)
+        real = os.path.realpath(os.path.join(built, versioned[0]))
+        for name in (versioned[0], "lib" + library + ".so"):
+            shutil.copy2(real, os.path.join(target, "lib", name))
+            subprocess.run(["strip", "--strip-unneeded", os.path.join(target, "lib", name)], check=True)
+        shutil.copytree(os.path.join(prefix, "include", "lib" + library),
+                        os.path.join(target, "include", "lib" + library))
+    write_licence(source, target, "Linux (x86_64)", SMALL_FFMPEG)
+    shutil.rmtree(work, ignore_errors=True)
+    print(len(LIBRARIES), "libraries for Linux in", os.path.normpath(target))
+
+
+def build_windows(target, source_file=None):
+    """Builds the small FFmpeg for 64-bit Windows with MinGW-w64 into target:
+    include/, bin/*.dll, lib/*.lib (import libraries for Visual Studio, made
+    from FFmpeg's .def files) and its licence. The DLLs need nothing but
+    Windows (libgcc inside them, FFmpeg's own Windows threads)"""
+    cross = "x86_64-w64-mingw32-"
+    if not shutil.which(cross + "gcc"):
+        sys.exit("MinGW-w64 was not found: apt install gcc-mingw-w64-x86-64 nasm")
+    work, source = unpack_source(source_file, "ffmpeg-windows-")
+    folder = os.path.join(work, "build")
+    prefix = os.path.join(work, "install")
+    os.makedirs(folder)
+    options = ["--extra-ldflags=-static-libgcc"]
+    run([os.path.join(source, "configure"), "--prefix=" + prefix, "--enable-cross-compile",
+         "--target-os=mingw32", "--arch=x86_64", "--cross-prefix=" + cross] + options + SMALL_FFMPEG, folder)
+    run(["make", "-j", str(os.cpu_count() or 4)], folder)
+    run(["make", "install"], folder)
+
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    os.makedirs(os.path.join(target, "bin"))
+    os.makedirs(os.path.join(target, "lib"))
+    for library in LIBRARIES:
+        dlls = [n for n in os.listdir(os.path.join(prefix, "bin")) if n.startswith(library + "-") and n.endswith(".dll")]
+        defs = [n for n in os.listdir(os.path.join(prefix, "lib")) if n.startswith(library + "-") and n.endswith(".def")]
+        if len(dlls) != 1 or len(defs) != 1:
+            sys.exit("%s: not built" % library)
+        dll = os.path.join(target, "bin", dlls[0])
+        shutil.copy2(os.path.join(prefix, "bin", dlls[0]), dll)
+        subprocess.run([cross + "strip", "--strip-unneeded", dll], check=True)
+        subprocess.run([cross + "dlltool", "-m", "i386:x86-64", "-d", os.path.join(prefix, "lib", defs[0]),
+                        "-D", dlls[0], "-l", os.path.join(target, "lib", library + ".lib")], check=True)
+        shutil.copytree(os.path.join(prefix, "include", "lib" + library),
+                        os.path.join(target, "include", "lib" + library))
+    write_licence(source, target, "Windows (x86_64, MinGW-w64)", options + SMALL_FFMPEG)
+    shutil.rmtree(work, ignore_errors=True)
+    print(len(LIBRARIES), "libraries for Windows in", os.path.normpath(target))
+
+
 def build_android(target, source_file=None):
     """Builds the small FFmpeg for 64-bit ARM phones into target:
     include/, lib/arm64-v8a/lib*.so (the names the app asks for) and its
@@ -222,8 +296,18 @@ def main():
         rest = [a for a in sys.argv[1:] if a != "--android"]
         build_android(os.path.join(tools, "..", "ThirdParty", "ffmpeg-android"), rest[0] if rest else None)
         return
+    if "--windows" in sys.argv[1:]:
+        rest = [a for a in sys.argv[1:] if a != "--windows"]
+        build_windows(os.path.join(tools, "..", "ThirdParty", "ffmpeg"), rest[0] if rest else None)
+        return
     linux = "--linux" in sys.argv[1:]
-    rest = [a for a in sys.argv[1:] if a != "--linux"]
+    if linux and "--full" not in sys.argv[1:]:
+        rest = [a for a in sys.argv[1:] if a != "--linux"]
+        build_linux(os.path.join(tools, "..", "ThirdParty", "ffmpeg-linux"), rest[0] if rest else None)
+        return
+    if "--full" not in sys.argv[1:]:
+        sys.exit("Windows: python3 tools/getFFmpeg.py --windows (in WSL), or --full for BtbN's whole FFmpeg")
+    rest = [a for a in sys.argv[1:] if a not in ("--linux", "--full")]
     target = os.path.join(tools, "..", "ThirdParty", "ffmpeg-linux" if linux else "ffmpeg")
     url = URL_LINUX if linux else URL
     if rest:
