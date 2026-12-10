@@ -6,15 +6,32 @@ Classic Reborn is a **new engine written from scratch in C++17**: nothing of the
 
 > **The game data is not included.** You need your own copy of *Alone in the Dark: The New Nightmare* for PC (the GOG edition or the CD). Nothing of the original game is in this repository, and the engine never writes into the game's folder.
 
-**[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases)** for Windows, Linux (64-bit), macOS or Android (both experimental): unpack it, run `Launcher` and play with your GOG copy of the game. Nothing else to install.
+**[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases/latest)** for Windows, Linux (64-bit), macOS or Android (both experimental): unpack it, run `Launcher` and play with your GOG copy of the game. Nothing else to install.
 
 > **We need your help.** Every version brings more of the game as the original plays it. **If something does not work, or looks or sounds different from the original, please [open an issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues)** (see [Reporting a problem](#reporting-a-problem)): every report helps to make the game better for everyone.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/forest-gog.jpg" alt="The GOG edition" width="100%"><br><sub>The GOG edition</sub></td>
+    <td align="center"><img src="docs/images/forest-hd.jpg" alt="Classic Reborn: improved backgrounds" width="100%"><br><sub>Classic Reborn: improved backgrounds</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/house-gog.jpg" alt="The GOG edition" width="100%"><br><sub>The GOG edition</sub></td>
+    <td align="center"><img src="docs/images/house-hd.jpg" alt="Classic Reborn: improved backgrounds" width="100%"><br><sub>Classic Reborn: improved backgrounds</sub></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/images/launcher.jpg" alt="The launcher" width="70%"><br><sub>The launcher</sub></p>
 
 ## Download and play
 
 1. Download from [Releases](https://github.com/nayo186/TheNewNightmareClassicReborn/releases) `NewNightmareClassicReborn-<version>-windows-x64.zip` (Windows) or `NewNightmareClassicReborn-<version>-linux-x64.tar.gz` (Linux) or `NewNightmareClassicReborn-<version>-macos.tar.gz` (macOS, see [On macOS](#on-macos-experimental)) and unpack it (for Android, see [On Android](#on-android-experimental)) anywhere (nothing is installed).
 2. Start **`Launcher.exe`** (on Linux and macOS, **`Launcher`**). It finds the game by itself: a copy in the package's `UserData\Game` folder, or the folder where GOG installed it on Windows; otherwise choose the game's folder with **Browse...** (on Linux, the folder of the GOG version for Windows, installed with GOG's installer, Heroic or Wine).
 3. The launcher checks the game's files against GOG's (the first time it reads the whole game, up to a minute; then it remembers them) and **Play** starts the game.
+
+The game's options (display, resolution, antialiasing, shadows, frame rate, vertical sync, graphics API, volumes, keys and controller) are in the game's **Options**, on the title screen and in the pause (Esc). **F1** opens the tools menu (see [What works today](#what-works-today)).
 
 ### On macOS (experimental)
 
@@ -37,8 +54,6 @@ Everything else works as on Windows and Linux: the options, the controllers, the
 
 The launcher turns with the phone; the game is always on its side. The controls on the screen are those of a controller: the stick and the D-pad (tank controls) on the left, A B X Y and Aim on the right, and F1, Map, Pause and Radio at the top; a finger on a free part of the left half moves as the stick, on the right half it looks with the flashlight. A controller connected to the phone hides them. The resolution is 720 by default (Options, Video: from 480 up), and the game draws with Vulkan or OpenGL ES.
 
-The game's options (display, resolution, antialiasing, frame rate, vertical sync, volumes, controls) are in the game's Options, on the title screen and in the pause (Esc).
-
 ## How it was made
 
 The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered backgrounds, with a real-time flashlight that lights the scene. No open source engine for it existed, so this one was built from the beginning:
@@ -46,13 +61,15 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - **The file formats** (levels, backgrounds, models, animations, sounds, music, menus, voices) were studied one by one, and the engine reads them as the game does. The tools in `tools/` read and export them too.
 - **The game's behaviour** was studied in the original PC executable with Ghidra, function by function, and rewritten as new, readable C++: the hero's controls, collisions, cameras, monsters, weapons, particles, lights. The addresses and what each function does are written down in `docs/`.
 - **The game's logic** (doors, items, events, the radio talks) is not in the executable: it lives in the scripts of each level, which the engine runs as the original did.
-- **Everything else** (drawing with Direct3D 11, Direct3D 12 or Vulkan, sound, videos, menus) is new code.
+- **Everything else** (drawing with Direct3D 11, Direct3D 12, Vulkan, OpenGL or Metal, sound, videos, menus, the launcher) is new code.
 
 ## What works today
 
 - The game's videos (logos, intro, the heroes' videos), the title screen and the choice of Carnby or Aline.
-- The title's menus as in the original: Options (effects, music and dialogue volumes, mono or stereo, Configure Controls), Credits, Load Saved Game and Quit.
-- The levels: the prerendered backgrounds with their foreground, the cameras changing as in the game, the walls and floors, the game's scripts.
+- The title's menus as in the original: Options (effects, music and dialogue volumes, mono or stereo, Controller Configuration), Credits, Load Saved Game and Quit; and ours added to them: Video, and a controller page in Controller Configuration.
+- The pause (Esc or Start): Resume Game, Quit Game and Options, with Controller Setup and Video.
+- The game in the language of your copy: English, Spanish or French (texts and voices).
+- The levels: the prerendered backgrounds with their foreground, the cameras changing as in the game, the walls and floors, the game's scripts, and the puzzle screens.
 - Carnby and Aline with the game's controls: walk, run, turn, walk back, half turn, aim and shoot.
 - The flashlight lighting the scene, its flare, the hand light and the characters' shadow.
 - The radio talks with their voices, the monsters, the music and the sounds, the rain and the lightning.
@@ -61,7 +78,8 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - Saving and loading: quick save (F5, F8) and the talisman's save slots, keeping the items taken.
 - The game's map, with the levels visited, the hero, the doors and the keys.
 - Pushing furniture, the mirrors' reflections on their glass, and the game's waiting fades and messages.
-- Moving lips: the heroes and every person who talks in the scenes and the radio calls move their mouths with their voices (an option of our F1 menu).
+- Moving lips: the heroes and every person who talks in the scenes and the radio calls move their mouths with their voices.
+- **The tools menu (F1, or Back on a controller)**, with the game paused: HD backgrounds and HD textures on or off, moving lips, film grain, a finer flashlight (lit at each pixel), anisotropic filtering, and exporting the game's backgrounds, masks and textures.
 - **Improved backgrounds**: a first set of the game's backgrounds redrawn at 2560×1920, downloaded from the launcher (HD backgrounds).
 - HD backgrounds and textures of your own: export every background, mask and texture of the game (F1 menu), improve them, and the engine uses yours at any size, as loose files or in a texture pack (see the [modding guide](MODDING.md)).
 - Video options: fullscreen or window, resolution up to 4K, antialiasing, frame rate, vertical sync, soft or original shadows, and the graphics API (Direct3D 11, Direct3D 12 or Vulkan on Windows; Vulkan or OpenGL on Linux; Metal on macOS; Vulkan or OpenGL ES on Android).
@@ -93,7 +111,7 @@ The engine finds the game by itself: the folder given with `--data`, the one it 
 
 ## Controls
 
-Modern keys by default; they can be changed in Options → Controller Configuration (start with `--original-keys` to use the ones chosen in the original game, its `keys.bin`). The options are kept in `UserData\settings.ini`.
+Modern keys by default; they can be changed in Options → Controller Configuration (Controller Setup in the pause; start with `--original-keys` to use the ones chosen in the original game, its `keys.bin`). The options are kept in `UserData\settings.ini`.
 
 | Action | Keys |
 |---|---|
@@ -106,7 +124,7 @@ Modern keys by default; they can be changed in Options → Controller Configurat
 | Map | M |
 | Radio | R |
 | Move the flashlight while standing still | Q (hold) + W S A D, or the left mouse button |
-| Skip a video, back to the title | Esc |
+| Pause (Options, quit), skip a video | Esc |
 | Quick save, quick load | F5, F8 |
 | Tools menu (HD backgrounds, moving lips, export the backgrounds) | F1 |
 
@@ -132,7 +150,7 @@ Modern controllers work out of the box (Xbox, PlayStation, Switch Pro and most o
 | Pause | Start |
 | Tools menu (F1) | Back |
 
-In the menus, A accepts and B goes back. **Options → Controller Setup** has two pages (left/right): the keyboard's keys and a picture of the controller, where A, B, X, Y, the bumpers and the triggers can each be given another action.
+In the menus, A accepts and B goes back. **Options → Controller Configuration** (Controller Setup in the pause) has two pages (left/right): the keyboard's keys and a picture of the controller, where A, B, X, Y, the bumpers and the triggers can each be given another action.
 
 ## Improved backgrounds
 
@@ -144,7 +162,7 @@ Backgrounds, masks, the textures of the 3D models and the pictures of the menus 
 
 ## Folders
 
-Everything the programs write goes to the `UserData` folder next to them: the options (`settings.ini`), the saved games, the launcher's choices (`launcher.ini`) and what its check read (`fileCheck.cfg`), the texture packs (`.texture`) and your own pictures. The game's folder is only read. `UserData\Game` may hold a copy of the game. Updates are downloaded to an `Update` folder next to the launcher, removed the next time it opens; the launcher only connects to the internet to look for them (GitHub) and to download the improved backgrounds when you ask for them, and the game never connects to the internet.
+Everything the programs write goes to the `UserData` folder next to them: the options (`settings.ini`), the saved games, the log of the last two sessions (`play.log`, `play.prev.log`), what F1 exports (`Exports`), the launcher's choices (`launcher.ini`) and what its check read (`fileCheck.cfg`), the texture packs (`.texture`) and your own pictures. The game's folder is only read. `UserData\Game` may hold a copy of the game. Updates are downloaded to an `Update` folder next to the launcher, removed the next time it opens; the launcher only connects to the internet to look for them (GitHub) and to download the improved backgrounds when you ask for them, and the game never connects to the internet.
 
 ## Reporting a problem
 
@@ -155,7 +173,7 @@ Found a bug? Please open an [issue](https://github.com/nayo186/TheNewNightmareCl
 - where your copy comes from (GOG or the CD) and its language;
 - your system (Windows, Linux or macOS, and its version) and graphics card (or Mac model).
 
-A screenshot or a short video of the problem helps a lot, and so does a save made just before it: the files `save00.sav`...`save15.sav` (the talisman's slots) or `quick.sav` (F5) in the `UserData` folder next to `Launcher.exe`. GitHub does not accept `.sav` files, so put the save in a `.zip` first.
+Please attach `UserData\play.log` (the game's log of that session; if you played again after the problem, `play.prev.log`). A screenshot or a short video of the problem helps a lot, and so does a save made just before it: the files `save00.sav`...`save15.sav` (the talisman's slots) or `quick.sav` (F5) in the `UserData` folder next to `Launcher.exe`. GitHub does not accept `.sav` files, so put the save in a `.zip` first.
 
 ## Planned
 
@@ -234,7 +252,9 @@ src/
   launcher/   Launcher.exe: finds the game, checks its files against GOG's, starts the game
 tools/        Python tools to read and export the game's files; Ghidra scripts
 docs/         what is known of the executable and of the file formats, bugs fixed, lessons learned (in Spanish)
-ThirdParty/   bgfx, SDL3, zlib and Dear ImGui (FFmpeg is downloaded, see Building)
+  assets/     the project's icon and the controller's picture
+android/      the Android app's Gradle project
+ThirdParty/   bgfx, SDL3, zlib and Dear ImGui (FFmpeg is built apart, see Building)
 ```
 
 A layer never uses the ones above it: `util` → `platform` → `core` and `scripts` → `app`.
@@ -242,7 +262,7 @@ A layer never uses the ones above it: `util` → `platform` → `core` and `scri
 ## Credits
 
 - **Alone in the Dark: The New Nightmare** was created by Darkworks and published by Infogrames. This project contains none of its data and is not affiliated with its rights holders.
-- Libraries: [bgfx](https://github.com/bkaradzic/bgfx) and [bgfx.cmake](https://github.com/bkaradzic/bgfx.cmake) (BSD 2-Clause), [SDL3](https://github.com/libsdl-org/SDL) (zlib license), [zlib](https://zlib.net) (zlib license), [Dear ImGui](https://github.com/ocornut/imgui) (MIT) and [FFmpeg](https://ffmpeg.org) (LGPL, as DLLs, builds by [BtbN](https://github.com/BtbN/FFmpeg-Builds)). Each keeps its own license in its folder, and the package has them in `licenses`.
+- Libraries: [bgfx](https://github.com/bkaradzic/bgfx) and [bgfx.cmake](https://github.com/bkaradzic/bgfx.cmake) (BSD 2-Clause), [SDL3](https://github.com/libsdl-org/SDL) (zlib license), [zlib](https://zlib.net) (zlib license), [Dear ImGui](https://github.com/ocornut/imgui) (MIT) and [FFmpeg](https://ffmpeg.org) (LGPL, as shared libraries, built from its source with only what plays the Bink videos), and [stb](https://github.com/nothings/stb) (public domain, within bgfx) for the pictures. Each keeps its own license in its folder, and the package has them in `licenses`.
 - The launcher's font is [Inter](https://rsms.me/inter/) (SIL Open Font License). Its cover and picture are the game's on GOG and belong to their owners.
 
 ## Thanks
