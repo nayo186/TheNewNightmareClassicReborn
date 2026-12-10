@@ -1,31 +1,39 @@
 #pragma once
 
-// Drawing with bgfx: Direct3D 11, Direct3D 12 or Vulkan.
+// Drawing with bgfx: Direct3D 11, Direct3D 12 or Vulkan on Windows; Vulkan
+// or OpenGL on Linux.
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
 enum class RendererChoice {
-    Auto,        // Direct3D 11 on Windows
+    Auto,        // the system's first (defaultRendererChoice)
     Direct3D11,
     Direct3D12,
     Vulkan,
+    OpenGL,
 };
 
-// Renderer named on the command line: d3d11, d3d12, vulkan (anything else: Auto)
+// The system's first choice: Direct3D 11 on Windows, Vulkan on Linux
+RendererChoice defaultRendererChoice();
+
+// Renderer named on the command line or in settings.ini: d3d11, d3d12,
+// vulkan, opengl. One this system does not have (or anything else): Auto
 RendererChoice parseRendererChoice(const char* name);
 
-// The one after this one, for switching while the program runs (F2, Video)
+// The one after this one among this system's, for switching while the
+// program runs (F2, Video)
 RendererChoice nextRendererChoice(RendererChoice choice);
 
 // The one before this one (Video's left)
 RendererChoice previousRendererChoice(RendererChoice choice);
 
-// Its short name, as the command line takes it ("d3d11"...; Auto: "d3d11")
+// Its short name, as the command line takes it ("d3d11"...; Auto: the
+// system's first)
 const char* rendererChoiceKey(RendererChoice choice);
 
-// Its name shown in the menus ("Direct3D 11"...; Auto: Direct3D 11)
+// Its name shown in the menus ("Direct3D 11"...; Auto: the system's first)
 const char* rendererChoiceName(RendererChoice choice);
 
 // Starts bgfx on the window with that renderer. False if it cannot
@@ -43,6 +51,11 @@ void setPictures(int width, int height, const uint32_t* dark, const uint32_t* li
 
 // How much the lit version shows over the dark one everywhere (0 none, 1 all)
 void setLight(float everywhere);
+
+// A flash over the whole picture (0 none, 1 all): the lit version added to
+// the dark one everywhere, as the flashlight adds it where it lights (ours:
+// the lightning, which the game puts on the scene's mesh only)
+void setFlash(float strength);
 
 // The flashlight's beam, in camera space (x right, y depth, z up): where it
 // is, where it points (a unit vector), how far it reaches (cm), how wide its

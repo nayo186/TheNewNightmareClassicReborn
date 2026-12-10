@@ -2,7 +2,8 @@
 
 // Updates from GitHub's releases (nayo186/TheNewNightmareClassicReborn), as
 // the other Classic Reborn launchers do. The launcher is the only part of the
-// project that connects to the internet, and only for this; the game never
+// project that connects to the internet, only for this and for the improved
+// backgrounds when the player asks (texturePackDownload.h); the game never
 // does. The work runs on a thread of its own:
 // - check: asks GitHub for its newest release (alphas and betas included) and
 //   compares its tag with this build's version (NEWNIGHTMARE_VERSION, set by
@@ -16,6 +17,7 @@
 // curl and tar of Windows (System32; its tar also opens .zip) do the
 // downloading and unpacking.
 
+#include <filesystem>
 #include <string>
 
 enum class UpdateState {
@@ -47,3 +49,7 @@ UpdateState updaterState();
 std::string updaterLatestVersion();
 // Waits while files are being replaced (never leaves the programs half done)
 void updaterShutdown();
+
+// Downloads a file with curl (the same way as the updates; the texture
+// pack). Waits until it ends or seconds pass; false if it failed
+bool launcherDownload(const std::string& url, const std::filesystem::path& file, int seconds);

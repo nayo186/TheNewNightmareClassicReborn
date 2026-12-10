@@ -6,14 +6,14 @@ Classic Reborn is a **new engine written from scratch in C++17**: nothing of the
 
 > **The game data is not included.** You need your own copy of *Alone in the Dark: The New Nightmare* for PC (the GOG edition or the CD). Nothing of the original game is in this repository, and the engine never writes into the game's folder.
 
-**[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases)** for Windows (64-bit): unpack it, run `Launcher.exe` and play with your GOG copy of the game. Nothing else to install.
+**[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases)** for Windows or Linux (64-bit): unpack it, run `Launcher` and play with your GOG copy of the game. Nothing else to install.
 
 > **We need your help.** Every version brings more of the game as the original plays it. **If something does not work, or looks or sounds different from the original, please [open an issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues)** (see [Reporting a problem](#reporting-a-problem)): every report helps to make the game better for everyone.
 
 ## Download and play
 
-1. Download `NewNightmareClassicReborn-<version>-windows-x64.zip` from [Releases](https://github.com/nayo186/TheNewNightmareClassicReborn/releases) and unzip it anywhere (nothing is installed).
-2. Start **`Launcher.exe`**. It finds the game by itself: a copy in the package's `UserData\Game` folder, or the folder where GOG installed it; otherwise choose the game's folder with **Browse...**.
+1. Download from [Releases](https://github.com/nayo186/TheNewNightmareClassicReborn/releases) `NewNightmareClassicReborn-<version>-windows-x64.zip` (Windows) or `NewNightmareClassicReborn-<version>-linux-x64.tar.gz` (Linux) and unpack it anywhere (nothing is installed).
+2. Start **`Launcher.exe`** (on Linux, **`Launcher`**). It finds the game by itself: a copy in the package's `UserData\Game` folder, or the folder where GOG installed it on Windows; otherwise choose the game's folder with **Browse...** (on Linux, the folder of the GOG version for Windows, installed with GOG's installer, Heroic or Wine).
 3. The launcher checks the game's files against GOG's (the first time it reads the whole game, up to a minute; then it remembers them) and **Play** starts the game.
 
 The game's options (display, resolution, antialiasing, frame rate, vertical sync, volumes, controls) are in the game's Options, on the title screen and in the pause (Esc).
@@ -41,8 +41,10 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - The game's map, with the levels visited, the hero, the doors and the keys.
 - Pushing furniture, the mirrors' reflections on their glass, and the game's waiting fades and messages.
 - Moving lips: the heroes and every person who talks in the scenes and the radio calls move their mouths with their voices (an option of our F1 menu).
-- HD backgrounds: export every background and mask of the game (F1 menu), improve them, and the engine uses yours at any size, with smooth edges.
-- Video options: fullscreen or window, resolution up to 4K, antialiasing, frame rate, vertical sync, and soft or original shadows.
+- **Improved backgrounds**: a first set of the game's backgrounds redrawn at 2560×1920, downloaded from the launcher (HD backgrounds).
+- HD backgrounds and textures of your own: export every background, mask and texture of the game (F1 menu), improve them, and the engine uses yours at any size, as loose files or in a texture pack (see the [modding guide](MODDING.md)).
+- Video options: fullscreen or window, resolution up to 4K, antialiasing, frame rate, vertical sync, soft or original shadows, and the graphics API (Direct3D 11, Direct3D 12 or Vulkan on Windows; Vulkan or OpenGL on Linux).
+- **Windows and Linux** (64-bit).
 - A launcher that finds the game and checks its files, in English, Spanish and French, and updates itself from GitHub (it asks first; your settings, saves and copy of the game are kept).
 - Modern controllers (Xbox, PlayStation, Switch and others), with the original tank controls or a modern free movement.
 
@@ -51,12 +53,14 @@ If something behaves differently from the original, please [report it](#reportin
 ## Requirements
 
 - **Windows** 10 or 11, 64-bit, with a graphics card that supports Direct3D 11 (or Direct3D 12 or Vulkan).
+- Or **Linux**, 64-bit, from 2023 or newer (glibc 2.38: Ubuntu 24.04, Fedora 39, SteamOS 3.6 and later), with Vulkan or OpenGL 3.3.
 - Your own copy of *Alone in the Dark: The New Nightmare* for PC.
 
 ## Running without the launcher
 
 ```
 NewNightmare.exe --data "<folder of the game>" [--renderer d3d11|d3d12|vulkan] [--level N --camera N]
+./NewNightmare --data "<folder of the game>" [--renderer vulkan|opengl]   (Linux)
 ```
 
 Development builds (the default, see Building) also have viewer keys to test the game: Page Up/Down cameras, Home/End levels, F2 renderer, F3 light, F4 foreground, C character, G/H hands, N/B/K animations, J actors, P sounds, the middle mouse button places the hero; and `--level N` starts directly in that level, without the videos and the title.
@@ -105,9 +109,17 @@ Modern controllers work out of the box (Xbox, PlayStation, Switch Pro and most o
 
 In the menus, A accepts and B goes back.
 
+## Improved backgrounds
+
+The game's backgrounds redrawn at 2560×1920 are a texture pack the launcher can download: **HD backgrounds** → **Download** (it goes to `UserData`; **Remove** deletes it). It is a work in progress: the cameras not done yet look as in the original. In the game, **F1** → **HD backgrounds** turns them on and off.
+
+## Modding
+
+Backgrounds, masks, the textures of the 3D models and the pictures of the menus can be replaced with your own, at any size, as loose files in `UserData` or in one texture pack (`.texture`). F1 exports the game's own pictures to start from. See the **[modding guide](MODDING.md)**.
+
 ## Folders
 
-Everything the programs write goes to the `UserData` folder next to them: the options (`settings.ini`), the saved games, the launcher's choices (`launcher.ini`) and what its check read (`fileCheck.cfg`). The game's folder is only read. `UserData\Game` may hold a copy of the game. Updates are downloaded to an `Update` folder next to the launcher, removed the next time it opens; the launcher only connects to GitHub to look for them, and the game never connects to the internet.
+Everything the programs write goes to the `UserData` folder next to them: the options (`settings.ini`), the saved games, the launcher's choices (`launcher.ini`) and what its check read (`fileCheck.cfg`), the texture packs (`.texture`) and your own pictures. The game's folder is only read. `UserData\Game` may hold a copy of the game. Updates are downloaded to an `Update` folder next to the launcher, removed the next time it opens; the launcher only connects to the internet to look for them (GitHub) and to download the improved backgrounds when you ask for them, and the game never connects to the internet.
 
 ## Reporting a problem
 
@@ -116,7 +128,7 @@ Found a bug? Please open an [issue](https://github.com/nayo186/TheNewNightmareCl
 - what happened and what you were doing (in which place of the game, if you can);
 - with which hero: Carnby or Aline;
 - where your copy comes from (GOG or the CD) and its language;
-- your Windows version and graphics card.
+- your system (Windows or Linux, and its version) and graphics card.
 
 A screenshot or a short video of the problem helps a lot, and so does a save made just before it: the files `save00.sav`...`save15.sav` (the talisman's slots) or `quick.sav` (F5) in the `UserData` folder next to `Launcher.exe`. GitHub does not accept `.sav` files, so put the save in a `.zip` first.
 
@@ -146,6 +158,18 @@ You need Visual Studio 2022 or 2026 (Desktop development with C++), CMake 3.21 o
 For a build to share with players, without the viewer keys and options, add `-DNEWNIGHTMARE_DEV_TOOLS=OFF`. `python tools/makeRelease.py <version>` makes the players' package (in `release/`).
 
 The program is built into `build\vs2026\bin\RelWithDebInfo\`, with the FFmpeg DLLs next to it. The C++ runtime is inside the executable: it needs nothing else installed.
+
+### Linux
+
+With CMake, Ninja, GCC and SDL3's usual development packages (on Ubuntu: `build-essential cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev libpulse-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev`):
+
+```
+python3 tools/getFFmpeg.py --linux
+cmake -G Ninja -S . -B build/linux -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build/linux --target Launcher NewNightmare
+```
+
+The programs are built into `build/linux/bin/RelWithDebInfo/`, with FFmpeg's `.so` files next to them. On Linux the game draws with Vulkan or OpenGL (Video, in the game's Options). `python3 tools/makeRelease.py <version>` makes the Linux package.
 
 The Python tools find the game in the folder given with `--data`, in the `NEWNIGHTMARE_DATA` environment variable, or in a folder `aitd4-data` next to the repository. The Ghidra scripts (`tools/ghidra/run.ps1`) use `GHIDRA_INSTALL_DIR`.
 

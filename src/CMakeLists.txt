@@ -13,8 +13,8 @@ foreach(layer ${LAYERS})
 endforeach()
 
 # Shaders: each .sc of platform/shaders is compiled by bgfx's shaderc into a
-# header in the build folder (Direct3D and Vulkan versions), read by
-# platform/embeddedShaders.cpp
+# header in the build folder (Direct3D, or OpenGL 3.2+ outside Windows, and
+# Vulkan versions), read by platform/embeddedShaders.cpp
 set(SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/platform/shaders")
 set(SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 set(SHADER_HEADERS "")
@@ -26,6 +26,27 @@ macro(add_shader_program vs ps varying)
         VARYING_DEF "${SHADER_DIR}/${varying}.sc" INCLUDE_DIRS "${BGFX_DIR}/src" "${SHADER_DIR}"
         OUTPUT_DIR "${SHADER_OUT}" OUT_FILES_VAR ps_out)
     list(APPEND SHADER_HEADERS ${vs_out} ${ps_out})
+    if(NOT WIN32)
+        # bgfx's own rule makes OpenGL 2.1 (profile 120): ours, GLSL 1.50 (OpenGL 3.2 and later)
+        foreach(part vs ps)
+            if(part STREQUAL "vs")
+                set(shader_name ${vs})
+                set(shader_type vertex)
+            else()
+                set(shader_name ${ps})
+                set(shader_type fragment)
+            endif()
+            set(shader_header "${SHADER_OUT}/glsl150/${shader_name}.sc.bin.h")
+            add_custom_command(OUTPUT "${shader_header}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${SHADER_OUT}/glsl150"
+                COMMAND bgfx::shaderc -f "${SHADER_DIR}/${shader_name}.sc" -i "${BGFX_DIR}/src" -i "${SHADER_DIR}"
+                    -o "${shader_header}" --bin2c ${shader_name}_glsl --platform linux --type ${shader_type}
+                    --varyingdef "${SHADER_DIR}/${varying}.sc" --profile 150 -O 3 --Werror
+                MAIN_DEPENDENCY "${SHADER_DIR}/${shader_name}.sc"
+                DEPENDS "${SHADER_DIR}/${varying}.sc")
+            list(APPEND SHADER_HEADERS "${shader_header}")
+        endforeach()
+    endif()
     list(APPEND SOURCES "${SHADER_DIR}/${vs}.sc" "${SHADER_DIR}/${ps}.sc" "${SHADER_DIR}/${varying}.sc")
 endmacro()
 
@@ -36,9 +57,13 @@ add_shader_program(overlay_vs overlay_ps overlay.varying.def)
 add_shader_program(beam_vs beam_ps scene.varying.def)
 add_shader_program(shadow_vs shadow_ps overlay.varying.def)
 add_shader_program(grain_vs grain_ps overlay.varying.def)
-# Pieces shared by several shaders
+# Pieces shared by several shaders: changing one compiles the shaders again
+# (shaderc's rule only knows the .sc and its varying file)
 file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS "${SHADER_DIR}/*.sh")
 list(APPEND SOURCES ${SHADER_INCLUDES})
+foreach(header ${SHADER_HEADERS})
+    add_custom_command(OUTPUT "${header}" APPEND DEPENDS ${SHADER_INCLUDES})
+endforeach()
 
 source_group("platform/shaders" FILES ${SHADER_HEADERS})
 
@@ -69,6 +94,10 @@ if(NEWNIGHTMARE_VIDEO)
     # Its DLLs next to the program
     add_custom_command(TARGET NewNightmare POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLLS} "$<TARGET_FILE_DIR:NewNightmare>")
+    if(NOT WIN32)
+        # Linux looks for them next to the program, as Windows does
+        set_target_properties(NewNightmare PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
+    endif()
 endif()
 # Tools for development (viewer keys: cameras, levels, light, characters,
 # hands, animations, actors, sounds, renderer; --level and --camera; the
@@ -115,11 +144,11 @@ add_custom_command(
 file(GLOB LAUNCHER_SOURCES CONFIGURE_DEPENDS "${LAUNCHER_DIR}/*.cpp" "${LAUNCHER_DIR}/*.h")
 set(IMGUI_DIR "${THIRD_PARTY}/imgui")
 add_executable(Launcher ${LAUNCHER_SOURCES} "${LAUNCHER_DIR}/knownFiles.inc" "${LAUNCHER_ASSET_CODE}"
-    platform/gameFolder.cpp platform/userData.cpp
+    platform/gameFolder.cpp platform/userData.cpp util/gamePath.cpp
     "${IMGUI_DIR}/imgui.cpp" "${IMGUI_DIR}/imgui_draw.cpp" "${IMGUI_DIR}/imgui_tables.cpp"
     "${IMGUI_DIR}/imgui_widgets.cpp" "${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp"
     "${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
-target_include_directories(Launcher PRIVATE launcher platform "${IMGUI_DIR}" "${IMGUI_DIR}/backends"
+target_include_directories(Launcher PRIVATE launcher platform util "${IMGUI_DIR}" "${IMGUI_DIR}/backends"
     "${THIRD_PARTY}/bgfx.cmake/bimg/3rdparty/stb")
 target_link_libraries(Launcher PRIVATE SDL3-static zlibstatic)
 # The version of this build, shown by the launcher (tools/makeRelease.py sets it)

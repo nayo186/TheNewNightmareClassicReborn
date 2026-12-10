@@ -1,24 +1,34 @@
-"""Builds the portable package for players (Windows x64) into release/:
-NewNightmareClassicReborn-<version>-windows-x64.zip, made to unzip and play.
+"""Builds the portable package for players into release/, made to unpack and
+play:
+  Windows x64: NewNightmareClassicReborn-<version>-windows-x64.zip
+  Linux x64:   NewNightmareClassicReborn-<version>-linux-x64.tar.gz (run on
+               Linux, or in WSL; a .tar.gz keeps the programs' "executable"
+               mark, which a .zip loses)
 
-It configures its own build folder (build/release) without the development
-tools (NEWNIGHTMARE_DEV_TOOLS=OFF) and with the version, builds Release and
-puts together:
-  Launcher.exe, NewNightmare.exe and FFmpeg's DLLs
-  README.md, LICENSE and the licences of the libraries and the font (licenses/)
+It configures its own build folder (build/release, build/release-linux or
+$BUILD_DIR) without the development tools (NEWNIGHTMARE_DEV_TOOLS=OFF) and
+with the version, builds Release and puts together:
+  Launcher and NewNightmare (.exe on Windows) and FFmpeg's DLLs or .so files
+  README.md, MODDING.md, LICENSE and the licences of the libraries and the font (licenses/)
   UserData/Game/, where the game's files may be copied (optional: the
-  launcher also finds GOG's installation or any folder chosen)
+  launcher also finds GOG's installation on Windows, or any folder chosen)
+On Linux the C++ runtime goes inside the programs (-static-libstdc++), as on
+Windows (/MT): nothing else to install.
 
 Usage:
   python tools/makeRelease.py <version> [--cmake <cmake.exe>]
-  (FFmpeg first: python tools/getFFmpeg.py)
+  (FFmpeg first: python tools/getFFmpeg.py, on Linux with --linux)
+  In WSL, a build folder on Linux's own disk is much faster:
+  BUILD_DIR=~/build/aitd4-release python3 tools/makeRelease.py <version>
 """
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import zipfile
 
+LINUX = sys.platform.startswith('linux')
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 VS2026_CMAKE = r'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
 
@@ -28,7 +38,7 @@ LICENSES = [
     ('ThirdParty/bgfx.cmake/bx/LICENSE', 'bx.txt'),
     ('ThirdParty/bgfx.cmake/bimg/LICENSE', 'bimg.txt'),
     ('ThirdParty/imgui/LICENSE.txt', 'Dear-ImGui.txt'),
-    ('ThirdParty/ffmpeg/LICENSE.txt', 'FFmpeg.txt'),
+    ('ThirdParty/ffmpeg-linux/LICENSE.txt' if LINUX else 'ThirdParty/ffmpeg/LICENSE.txt', 'FFmpeg.txt'),
     ('src/launcher/assets/fonts/Inter-OFL.txt', 'Inter-OFL.txt'),
 ]
 
@@ -61,6 +71,14 @@ Without it, Launcher.exe finds GOG's installation by itself, or lets you
 choose the game's folder with Browse...
 '''
 
+GAME_FOLDER_NOTE_LINUX = '''Optional: copy here the files of your Alone in the Dark: The New Nightmare
+(the whole folder of the game, with its "levels" folder; the GOG version for
+Windows, installed with GOG's installer, Heroic or Wine), and the package
+plays from this folder wherever it is carried.
+
+Without it, choose the game's folder in Launcher with Browse...
+'''
+
 
 def run(*args):
     print('>', ' '.join(args))
@@ -74,43 +92,68 @@ def main():
     version = sys.argv[1]
     cmake = sys.argv[sys.argv.index('--cmake') + 1] if '--cmake' in sys.argv else (
         VS2026_CMAKE if os.path.exists(VS2026_CMAKE) else 'cmake')
-    if not os.path.isdir(os.path.join(ROOT, 'ThirdParty', 'ffmpeg', 'bin')):
-        print('FFmpeg is missing: python tools/getFFmpeg.py')
+    ffmpeg = os.path.join(ROOT, 'ThirdParty', 'ffmpeg-linux', 'lib') if LINUX else os.path.join(ROOT, 'ThirdParty', 'ffmpeg', 'bin')
+    if not os.path.isdir(ffmpeg):
+        print('FFmpeg is missing: python tools/getFFmpeg.py' + (' --linux' if LINUX else ''))
         return 1
-    build = os.path.join(ROOT, 'build', 'release')
-    run(cmake, '-G', 'Visual Studio 18 2026', '-A', 'x64', '-S', ROOT, '-B', build,
-        '-DNEWNIGHTMARE_DEV_TOOLS=OFF', '-DNEWNIGHTMARE_VERSION=' + version, '-DNEWNIGHTMARE_DATA=')
-    run(cmake, '--build', build, '--config', 'Release', '--target', 'Launcher')
+    build = os.environ.get('BUILD_DIR') or os.path.join(ROOT, 'build', 'release-linux' if LINUX else 'release')
+    build = os.path.expanduser(build)
+    if LINUX:
+        run(cmake, '-G', 'Ninja', '-S', ROOT, '-B', build, '-DCMAKE_BUILD_TYPE=Release',
+            '-DNEWNIGHTMARE_DEV_TOOLS=OFF', '-DNEWNIGHTMARE_VERSION=' + version, '-DNEWNIGHTMARE_DATA=',
+            '-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc')
+        run(cmake, '--build', build, '--target', 'Launcher', 'NewNightmare')
+    else:
+        run(cmake, '-G', 'Visual Studio 18 2026', '-A', 'x64', '-S', ROOT, '-B', build,
+            '-DNEWNIGHTMARE_DEV_TOOLS=OFF', '-DNEWNIGHTMARE_VERSION=' + version, '-DNEWNIGHTMARE_DATA=')
+        run(cmake, '--build', build, '--config', 'Release', '--target', 'Launcher')
 
-    name = 'NewNightmareClassicReborn-%s-windows-x64' % version
+    name = 'NewNightmareClassicReborn-%s-%s-x64' % (version, 'linux' if LINUX else 'windows')
     staging = os.path.join(build, 'package', name)
     shutil.rmtree(staging, ignore_errors=True)
     os.makedirs(os.path.join(staging, 'licenses'))
     os.makedirs(os.path.join(staging, 'UserData', 'Game'))
     binaries = os.path.join(build, 'bin', 'Release')
     for file in os.listdir(binaries):
-        if file.endswith(('.exe', '.dll')):
+        wanted = file in ('Launcher', 'NewNightmare') or '.so.' in file if LINUX else file.endswith(('.exe', '.dll'))
+        if wanted:
             shutil.copy2(os.path.join(binaries, file), staging)
+    newline = '\n' if LINUX else '\r\n'
     shutil.copy2(os.path.join(ROOT, 'README.md'), staging)
+    shutil.copy2(os.path.join(ROOT, 'MODDING.md'), staging)
     shutil.copy2(os.path.join(ROOT, 'LICENSE'), staging)
     for source, target in LICENSES:
         shutil.copy2(os.path.join(ROOT, source), os.path.join(staging, 'licenses', target))
-    with open(os.path.join(staging, 'licenses', 'zlib.txt'), 'w', newline='\r\n') as f:
+    with open(os.path.join(staging, 'licenses', 'zlib.txt'), 'w', newline=newline) as f:
         f.write(ZLIB_NOTICE)
-    with open(os.path.join(staging, 'UserData', 'Game', 'Put the game here (optional).txt'), 'w', newline='\r\n') as f:
-        f.write(GAME_FOLDER_NOTE)
+    with open(os.path.join(staging, 'UserData', 'Game', 'Put the game here (optional).txt'), 'w', newline=newline) as f:
+        f.write(GAME_FOLDER_NOTE_LINUX if LINUX else GAME_FOLDER_NOTE)
 
     out = os.path.join(ROOT, 'release')
     os.makedirs(out, exist_ok=True)
-    package = os.path.join(out, name + '.zip')
-    with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for folder, _, files in os.walk(staging):
-            for file in files:
-                path = os.path.join(folder, file)
-                z.write(path, os.path.relpath(path, staging))
+    if LINUX:
+        package = os.path.join(out, name + '.tar.gz')
+
+        def owned_by_root(info):
+            info.uid = info.gid = 0
+            info.uname = info.gname = ''
+            if os.path.basename(info.name) in ('Launcher', 'NewNightmare') or '.so.' in info.name:
+                info.mode = 0o755
+            elif info.isfile():
+                info.mode = 0o644
+            return info
+
+        with tarfile.open(package, 'w:gz', compresslevel=9) as t:
+            t.add(staging, arcname=name, filter=owned_by_root)
+    else:
+        package = os.path.join(out, name + '.zip')
+        with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for folder, _, files in os.walk(staging):
+                for file in files:
+                    path = os.path.join(folder, file)
+                    z.write(path, os.path.relpath(path, staging))
     print(package, os.path.getsize(package) // 1024, 'KB')
     return 0
-
 
 if __name__ == '__main__':
     sys.exit(main())

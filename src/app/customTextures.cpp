@@ -11,6 +11,7 @@
 #include <zlib.h>
 
 #include "pictureFile.h"
+#include "texturePack.h"
 #include "userData.h"
 
 namespace {
@@ -27,30 +28,15 @@ std::string folderIn(const char* name)
     return base + name + "/";
 }
 
-// The player's file of a name: the first of these extensions found
-std::string customFile(const std::string& name)
-{
-    const std::string folder = texturesCustomFolder();
-    if (folder.empty())
-        return {};
-    for (const char* extension : { ".png", ".jpg", ".jpeg", ".bmp", ".tga" }) {
-        const std::string path = folder + name + extension;
-        std::error_code error;
-        if (fs::is_regular_file(fs::u8path(path), error))
-            return path;
-    }
-    return {};
-}
-
 // The player's picture of a texture at a square size, with the game's
 // texture's alpha (see-through where it is) made as large; empty if there is
 // none or it cannot be read
 ModelImage readCustomImage(const ModelTexture& texture, const std::string& name)
 {
-    const std::string path = customFile(name);
+    // A loose file of UserData\Textures, else a texture pack's
     int width = 0, height = 0;
     std::vector<uint32_t> rgba;
-    if (path.empty() || !readPicture(path, width, height, rgba) || width <= 0 || height <= 0)
+    if (!readUserPicture("Textures", name, width, height, rgba) || width <= 0 || height <= 0)
         return {};
     const int size = std::min(std::max(width, height), 4096);
     if (width != size || height != size)

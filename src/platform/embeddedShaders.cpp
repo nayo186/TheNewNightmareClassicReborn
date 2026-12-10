@@ -2,33 +2,52 @@
 
 #include <cstring>
 
-// Headers made by bgfx's shaderc while building (build folder, shaders/)
+// Headers made by bgfx's shaderc while building (build folder, shaders/):
+// Direct3D on Windows, OpenGL 3.2+ elsewhere, Vulkan (SPIR-V) everywhere
+
+#if defined(_WIN32)
 #include "dx11/picture_vs.sc.bin.h"
 #include "dx11/picture_ps.sc.bin.h"
-#include "spirv/picture_vs.sc.bin.h"
-#include "spirv/picture_ps.sc.bin.h"
 #include "dx11/foreground_vs.sc.bin.h"
 #include "dx11/foreground_ps.sc.bin.h"
-#include "spirv/foreground_vs.sc.bin.h"
-#include "spirv/foreground_ps.sc.bin.h"
 #include "dx11/model_vs.sc.bin.h"
 #include "dx11/model_ps.sc.bin.h"
-#include "spirv/model_vs.sc.bin.h"
-#include "spirv/model_ps.sc.bin.h"
 #include "dx11/overlay_vs.sc.bin.h"
 #include "dx11/overlay_ps.sc.bin.h"
-#include "spirv/overlay_vs.sc.bin.h"
-#include "spirv/overlay_ps.sc.bin.h"
 #include "dx11/beam_vs.sc.bin.h"
 #include "dx11/beam_ps.sc.bin.h"
-#include "spirv/beam_vs.sc.bin.h"
-#include "spirv/beam_ps.sc.bin.h"
 #include "dx11/shadow_vs.sc.bin.h"
 #include "dx11/shadow_ps.sc.bin.h"
-#include "spirv/shadow_vs.sc.bin.h"
-#include "spirv/shadow_ps.sc.bin.h"
 #include "dx11/grain_vs.sc.bin.h"
 #include "dx11/grain_ps.sc.bin.h"
+#else
+#include "glsl150/picture_vs.sc.bin.h"
+#include "glsl150/picture_ps.sc.bin.h"
+#include "glsl150/foreground_vs.sc.bin.h"
+#include "glsl150/foreground_ps.sc.bin.h"
+#include "glsl150/model_vs.sc.bin.h"
+#include "glsl150/model_ps.sc.bin.h"
+#include "glsl150/overlay_vs.sc.bin.h"
+#include "glsl150/overlay_ps.sc.bin.h"
+#include "glsl150/beam_vs.sc.bin.h"
+#include "glsl150/beam_ps.sc.bin.h"
+#include "glsl150/shadow_vs.sc.bin.h"
+#include "glsl150/shadow_ps.sc.bin.h"
+#include "glsl150/grain_vs.sc.bin.h"
+#include "glsl150/grain_ps.sc.bin.h"
+#endif
+#include "spirv/picture_vs.sc.bin.h"
+#include "spirv/picture_ps.sc.bin.h"
+#include "spirv/foreground_vs.sc.bin.h"
+#include "spirv/foreground_ps.sc.bin.h"
+#include "spirv/model_vs.sc.bin.h"
+#include "spirv/model_ps.sc.bin.h"
+#include "spirv/overlay_vs.sc.bin.h"
+#include "spirv/overlay_ps.sc.bin.h"
+#include "spirv/beam_vs.sc.bin.h"
+#include "spirv/beam_ps.sc.bin.h"
+#include "spirv/shadow_vs.sc.bin.h"
+#include "spirv/shadow_ps.sc.bin.h"
 #include "spirv/grain_vs.sc.bin.h"
 #include "spirv/grain_ps.sc.bin.h"
 
@@ -41,14 +60,23 @@ struct ShaderCode {
 
 struct ShaderProgram {
     const char* name;
-    ShaderCode vertexDirect3D, fragmentDirect3D;
+    // Direct3D (Windows) or OpenGL (elsewhere), and Vulkan
+    ShaderCode vertexOwn, fragmentOwn;
     ShaderCode vertexVulkan, fragmentVulkan;
 };
 
-#define SHADER_PROGRAM(name)                                                       \
-    { #name,                                                                       \
-      { name##_vs_dx11, sizeof(name##_vs_dx11) }, { name##_ps_dx11, sizeof(name##_ps_dx11) }, \
+#if defined(_WIN32)
+#define OWN_KIND dx11
+#else
+#define OWN_KIND glsl
+#endif
+#define JOIN3(a, b, c) a##b##c
+#define OWN_CODE(name, part, kind) { JOIN3(name, part, kind), sizeof(JOIN3(name, part, kind)) }
+#define SHADER_PROGRAM_OF(name, kind)                                              \
+    { #name, OWN_CODE(name, _vs_, kind), OWN_CODE(name, _ps_, kind),               \
       { name##_vs_spv, sizeof(name##_vs_spv) }, { name##_ps_spv, sizeof(name##_ps_spv) } }
+#define SHADER_PROGRAM_KIND(name, kind) SHADER_PROGRAM_OF(name, kind)
+#define SHADER_PROGRAM(name) SHADER_PROGRAM_KIND(name, OWN_KIND)
 
 const ShaderProgram kPrograms[] = {
     SHADER_PROGRAM(picture),
@@ -73,8 +101,8 @@ bgfx::ProgramHandle loadShaderProgram(const char* name)
     for (const ShaderProgram& program : kPrograms) {
         if (std::strcmp(program.name, name) != 0)
             continue;
-        return bgfx::createProgram(createShader(vulkan ? program.vertexVulkan : program.vertexDirect3D),
-                                   createShader(vulkan ? program.fragmentVulkan : program.fragmentDirect3D), true);
+        return bgfx::createProgram(createShader(vulkan ? program.vertexVulkan : program.vertexOwn),
+                                   createShader(vulkan ? program.fragmentVulkan : program.fragmentOwn), true);
     }
     return BGFX_INVALID_HANDLE;
 }

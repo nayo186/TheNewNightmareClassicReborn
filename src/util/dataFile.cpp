@@ -1,5 +1,7 @@
 #include "dataFile.h"
 
+#include "gamePath.h"
+
 #include <cstdio>
 
 #include <zlib.h>
@@ -8,7 +10,7 @@ namespace {
 
 bool readRaw(const std::string& path, std::vector<uint8_t>& out)
 {
-    FILE* file = std::fopen(path.c_str(), "rb");
+    FILE* file = std::fopen(gamePath(path).c_str(), "rb");
     if (!file)
         return false;
     std::fseek(file, 0, SEEK_END);

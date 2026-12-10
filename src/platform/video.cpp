@@ -1,6 +1,7 @@
 #include "video.h"
 
 #include "audio.h"
+#include "gamePath.h"
 
 #if NEWNIGHTMARE_VIDEO
 
@@ -139,7 +140,7 @@ AVCodecContext* openDecoder(int stream)
 bool openVideo(const std::string& path)
 {
     closeVideo();
-    if (avformat_open_input(&s_format, path.c_str(), nullptr, nullptr) < 0)
+    if (avformat_open_input(&s_format, gamePath(path).c_str(), nullptr, nullptr) < 0)
         return false;
     if (avformat_find_stream_info(s_format, nullptr) < 0) {
         closeVideo();

@@ -1,6 +1,7 @@
 #include "musicPlayer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string>
 
@@ -23,16 +24,78 @@ float noteFrequency(int note)
     return 8.1757989f * std::pow(2.0f, float(std::clamp(note, 0, 127)) / 12.0f);
 }
 
+uint64_t nowNanoseconds()
+{
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch())
+                        .count());
+}
+
+// How often the clock looks (the game's sequencer: 200 times a second)
+constexpr auto kClockWait = std::chrono::milliseconds(2);
+
 } // namespace
+
+MusicPlayer::~MusicPlayer()
+{
+    shutdown();
+}
 
 void MusicPlayer::setup(const SoundBanks* banks, std::function<int(const std::string&)> sampleNamed)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     banks_ = banks;
     sampleNamed_ = std::move(sampleNamed);
+    if (!thread_.joinable()) {
+        quit_ = false;
+        thread_ = std::thread([this] { clockLoop(); });
+    }
+}
+
+void MusicPlayer::shutdown()
+{
+    quit_ = true;
+    if (thread_.joinable())
+        thread_.join();
+}
+
+void MusicPlayer::clockLoop()
+{
+    while (!quit_) {
+        std::this_thread::sleep_for(kClockWait);
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        if (!running_)
+            continue;
+        const uint64_t now = nowNanoseconds();
+        // Not a jump if the clock was kept waiting long (a stop of the
+        // whole program): at most a tenth of a second at once
+        const float milliseconds = std::min(float(now - lastStep_) / 1e6f, 100.0f);
+        lastStep_ = now;
+        step(milliseconds);
+    }
+}
+
+void MusicPlayer::run()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    ranThisFrame_ = true;
+    if (!running_) {
+        running_ = true;
+        lastStep_ = nowNanoseconds();
+    }
+}
+
+void MusicPlayer::frameStart()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!ranThisFrame_)
+        running_ = false;
+    ranThisFrame_ = false;
 }
 
 bool MusicPlayer::loadFile(const std::string& dataFolder, const std::string& name)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     MusicFile file;
     if (!loadMusicFile(dataFolder, name, file))
         return false;
@@ -51,6 +114,7 @@ bool MusicPlayer::loadFile(const std::string& dataFolder, const std::string& nam
 
 bool MusicPlayer::play(int slot, const std::string& sequence, int left, int right, int section, int repeats)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (slot < 0 || slot >= kSlots)
         return false;
     for (size_t f = 0; f < files_.size(); f++)
@@ -71,6 +135,7 @@ bool MusicPlayer::play(int slot, const std::string& sequence, int left, int righ
 
 void MusicPlayer::stop(int slot)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (slot < 0 || slot >= kSlots)
         return;
     slots_[slot].player.playing = false;
@@ -81,6 +146,7 @@ void MusicPlayer::stop(int slot)
 
 void MusicPlayer::setVolume(int slot, int left, int right)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (slot < 0 || slot >= kSlots || !slots_[slot].player.playing)
         return;
     SequencePlayer& p = slots_[slot].player;
@@ -95,6 +161,7 @@ void MusicPlayer::setVolume(int slot, int left, int right)
 
 void MusicPlayer::setSection(int slot, int section, int repeats)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (slot < 0 || slot >= kSlots || !slots_[slot].player.playing || !slots_[slot].player.sequence)
         return;
     if (section >= 0 && size_t(section) < slots_[slot].player.sequence->marks.size() / 2)
@@ -103,12 +170,14 @@ void MusicPlayer::setSection(int slot, int section, int repeats)
 
 void MusicPlayer::fade(int slot, int left, int right, int seconds)
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (slot >= 0 && slot < 5 && slots_[slot].player.playing)
         fadeSequence(slots_[slot].player, left, right, seconds);
 }
 
 void MusicPlayer::stopAll()
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     for (int s = 0; s < kSlots; s++)
         stop(s);
 }
@@ -198,12 +267,13 @@ void MusicPlayer::apply(int slot, const MusicEvent& e)
 
 std::vector<std::pair<int, int>> MusicPlayer::takeSignals()
 {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<std::pair<int, int>> out;
     out.swap(signals_);
     return out;
 }
 
-void MusicPlayer::update(float milliseconds)
+void MusicPlayer::step(float milliseconds)
 {
     clock_ += milliseconds;
     std::vector<MusicEvent> events;

@@ -10,6 +10,7 @@
 
 #include "dataFile.h"
 #include "gameExecutable.h"
+#include "gamePath.h"
 
 namespace {
 
@@ -89,7 +90,7 @@ std::string XaVoices::dialogFile(int voice) const
     if (file < 0 || size_t(file) >= dialogNames_.size() || entry < 0 || size_t(entry) >= dialogNames_[size_t(file)].size()
         || dialogNames_[size_t(file)][size_t(entry)].empty())
         return {};
-    const std::filesystem::path path = std::filesystem::path(dialogFolder_) / (dialogNames_[size_t(file)][size_t(entry)] + ".wav");
+    const std::filesystem::path path = gamePath(dialogFolder_ + "/" + dialogNames_[size_t(file)][size_t(entry)] + ".wav");
     std::error_code error;
     return std::filesystem::exists(path, error) ? path.string() : std::string();
 }
@@ -100,7 +101,7 @@ bool XaVoices::read(int voice, std::vector<int16_t>& samples, int& rate) const
         return false;
     char name[16];
     std::snprintf(name, sizeof(name), "Xa%02d.xa", places_[size_t(voice)].first);
-    std::ifstream file(std::filesystem::path(folder_) / name, std::ios::binary);
+    std::ifstream file(gamePath(folder_ + "/" + name), std::ios::binary);
     if (!file)
         return false;
     uint8_t header[8];

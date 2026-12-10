@@ -31,6 +31,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,7 @@
 #include "customTextures.h"
 #include "toolsMenu.h"
 #include "pictureFile.h"
+#include "texturePack.h"
 #include "xaVoices.h"
 #include "lipSync.h"
 #include "handLight.h"
@@ -2226,6 +2228,9 @@ void placeCharacterAtStart(Viewer& v, bool keepCamera)
 // A sample of SOUND2 by its name (loaded the first time), -1 if none
 int sampleNamed(Viewer& v, const std::string& name)
 {
+    // The music's clock asks too, on its own thread
+    static std::mutex lock;
+    std::lock_guard<std::mutex> hold(lock);
     if (name.empty())
         return -1;
     const auto known = v.loadedSounds.find(name);
@@ -4610,19 +4615,18 @@ void showLight(Viewer& v)
     // The lights of type 2 that reach the camera's scene: those of the list
     // +0x3C8 (their field +0x40 at 0; FUN_0041c6d0, FUN_00419e50)
     std::vector<SceneLight> sceneLights;
-    // The lightning (FUN_00423059) is one of them too: a light of type 2 at
-    // the world's origin reaching 100000 cm (its +0x40 at 0: it lights the
-    // scene), its strength going down to nothing along its time (FUN_004227df).
-    // Lit in the same image as the flashlight's beam, they meet without an edge
-    if (v.sceneShown && v.light == LightMode::Flashlight && v.flashLeft > 0) {
-        SceneLight light;
-        const float origin[3] = { 0, 0, 0 };
-        worldToCamera(v.scene, origin, light.place);
-        light.reach = 100000.0f;
-        for (float& c : light.colour)
-            c = v.flashStrength * float(v.flashLeft) / float(kFlashMilliseconds);
-        sceneLights.push_back(light);
-    }
+    // The lightning (FUN_00423059) is one of them in the game: a light of
+    // type 2 at the world's origin reaching 100000 cm (its +0x40 at 0: it
+    // lights the scene), its strength going down to nothing along its time
+    // (FUN_004227df). Ours: the same light over the whole picture. The game
+    // lights only its mesh, the same everywhere, so its pieces show where they
+    // do not match the picture (the coarse cone of the tower of level 132
+    // around its spire: the lit picture's brighter sky in its shape); a flash
+    // lights the sky too. Its strength as on the mesh: 2 x its colour, up to 1
+    float flash = 0;
+    if (v.sceneShown && v.light == LightMode::Flashlight && v.flashLeft > 0)
+        flash = 2.0f * v.flashStrength * float(v.flashLeft) / float(kFlashMilliseconds);
+    setFlash(flash);
     if (v.sceneShown && v.light == LightMode::Flashlight)
         for (size_t k = 0; k < v.otherLights.size() && k < v.logic.others.size(); k++) {
             const LightLook& look = v.otherLights[k].look;
@@ -7279,16 +7283,18 @@ void showVideoSettings(Viewer& v)
 }
 
 // Stops bgfx and starts it again with that graphics API (Video, F2); the
-// background is given again. If it cannot start, back to Direct3D 11. Kept
+// background is given again. If it cannot start, back to the system's first
+// (Direct3D 11, Vulkan on Linux). Kept
 void switchRenderer(Viewer& v, RendererChoice choice)
 {
     shutdownRenderer();
     int width, height;
     windowPixelSize(width, height);
     if (!initRenderer(choice, width, height)) {
-        showErrorMessage(kTitle, std::string(rendererChoiceName(choice)) + " could not be started; back to Direct3D 11.");
+        showErrorMessage(kTitle, std::string(rendererChoiceName(choice)) + " could not be started; back to "
+                                     + rendererChoiceName(defaultRendererChoice()) + ".");
         shutdownRenderer();
-        choice = RendererChoice::Direct3D11;
+        choice = defaultRendererChoice();
         initRenderer(choice, width, height);
     }
     playLogLine(std::string("renderer ") + rendererName());
@@ -8308,6 +8314,8 @@ int main(int argc, char* argv[])
 
     playLogStart();
     playLogLine(std::string("version ") + NEWNIGHTMARE_VERSION);
+    // The player's texture packs (UserData\*.texture)
+    openTexturePacks();
     // A test plays its own keys: the player's are left out, nothing is heard
     // and the window takes no focus
     if (testSteps.running())
@@ -8349,19 +8357,19 @@ int main(int argc, char* argv[])
     }
 
     // The graphics API: the one given (--renderer, for this time) or the
-    // one chosen in Video; if it cannot start, Direct3D 11
+    // one chosen in Video; if it cannot start, the system's first
     if (renderer == RendererChoice::Auto)
         renderer = viewer.settings.renderer;
     int width, height;
     windowPixelSize(width, height);
     if (!initRenderer(renderer, width, height)) {
         shutdownRenderer();
-        if (renderer == RendererChoice::Direct3D11 || !initRenderer(RendererChoice::Direct3D11, width, height)) {
+        if (renderer == defaultRendererChoice() || !initRenderer(defaultRendererChoice(), width, height)) {
             showErrorMessage(kTitle, "The renderer could not be started.");
             closeWindow();
             return 1;
         }
-        viewer.settings.renderer = RendererChoice::Direct3D11;
+        viewer.settings.renderer = defaultRendererChoice();
         saveSettings(viewer.settings);
     }
     playLogLine(std::string("renderer ") + rendererName());
@@ -8393,7 +8401,7 @@ int main(int argc, char* argv[])
     viewer.menuLoaded = loadTitleMenu(viewer.data, viewer.menu);
     // The player's own pictures of the menus (ours), with the HD backgrounds
     if (viewer.menuLoaded) {
-        const int own = loadOwnMenuPictures(viewer.menu, userDataFolder() + "\\Menus");
+        const int own = loadOwnMenuPictures(viewer.menu);
         if (own > 0)
             playLog(viewer, "own menu pictures: " + std::to_string(own));
         showOwnMenuPictures(viewer.menu, viewer.settings.hdBackgrounds);
@@ -8460,6 +8468,8 @@ int main(int argc, char* argv[])
     viewer.scripts.setWorld(&world);
     int framesDrawn = 0;  // the window shows once the first is drawn
     while (pollWindowEvents(keys, codes)) {
+        // The music goes on its own clock while the game lets it (run)
+        viewer.music.frameStart();
         if (!testSteps.step(milliseconds(), viewer.logicLoaded || viewer.menu.screen != MenuScreen::Playing))
             break;
         if (framesDrawn < 2 && ++framesDrawn == 2)
@@ -8598,7 +8608,7 @@ int main(int argc, char* argv[])
             windowPixelSize(width, height);
             // The game's music waits in its pause (FUN_00499828)
             if (viewer.menu.screen != MenuScreen::Pause)
-                viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+                viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
             drawFrame(width, height);
@@ -8609,7 +8619,7 @@ int main(int argc, char* argv[])
             codes.clear();
             keys.clear();
             windowPixelSize(width, height);
-            viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
             drawFrame(width, height);
@@ -8620,7 +8630,7 @@ int main(int argc, char* argv[])
             codes.clear();
             keys.clear();
             windowPixelSize(width, height);
-            viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
             drawFrame(width, height);
@@ -8631,7 +8641,7 @@ int main(int argc, char* argv[])
             codes.clear();
             keys.clear();
             windowPixelSize(width, height);
-            viewer.music.update(float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));
+            viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
             drawFrame(width, height);
@@ -8653,7 +8663,7 @@ int main(int argc, char* argv[])
                 viewer.fadeWaiting = viewer.fadeOn = false;
                 viewer.fadeWaitEnded = true;
             }
-            viewer.music.update(frameMilliseconds);
+            viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             drawFrame(width, height);
             continue;
@@ -8912,7 +8922,7 @@ int main(int argc, char* argv[])
         showLight(viewer);
         showModelLight(viewer);
         playScriptSounds(viewer);
-        viewer.music.update(frameMilliseconds);
+        viewer.music.run();
         // The signals of the music start the level's numbered scripts
         // 32000 + number with the value (FUN_0044b6dc: the thunder lights
         // the scene)
@@ -8923,6 +8933,7 @@ int main(int argc, char* argv[])
         drawFrame(width, height);
     }
 
+    viewer.music.shutdown();  // its clock plays no more notes
     stopAudio();
     shutdownRenderer();
     closeWindow();

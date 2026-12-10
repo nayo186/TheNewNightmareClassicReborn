@@ -7,6 +7,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 
 namespace {
 
@@ -34,6 +35,9 @@ void playLogStart()
 
 void playLogLine(const std::string& line)
 {
+    // The music's clock writes from its own thread: one line at a time
+    static std::mutex lock;
+    std::lock_guard<std::mutex> hold(lock);
     if (!s_started)
         return;
     const std::string folder = userDataFolder();

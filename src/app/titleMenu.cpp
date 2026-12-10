@@ -2,6 +2,7 @@
 
 #include "ownTexts.h"
 #include "pictureFile.h"
+#include "texturePack.h"
 
 #include <algorithm>
 #include <cctype>
@@ -343,7 +344,7 @@ int exportMenuPictures(const TitleMenu& menu, const std::string& folder)
     return written;
 }
 
-int loadOwnMenuPictures(TitleMenu& menu, const std::string& folder)
+int loadOwnMenuPictures(TitleMenu& menu)
 {
     if (menu.atlas.empty())
         return 0;
@@ -357,11 +358,7 @@ int loadOwnMenuPictures(TitleMenu& menu, const std::string& folder)
             continue;
         int width = 0, height = 0;
         std::vector<uint32_t> rgba;
-        bool read = false;
-        for (const char* type : { ".png", ".jpg", ".bmp", ".tga" })
-            if ((read = readPicture(folder + "\\" + picture->name + type, width, height, rgba)))
-                break;
-        if (!read || width <= 0 || height <= 0)
+        if (!readUserPicture("Menus", picture->name, width, height, rgba) || width <= 0 || height <= 0)
             continue;
         const int room = kAtlasWidth - kOwnLeft;
         if (width > room || height > kAtlasHeight) {

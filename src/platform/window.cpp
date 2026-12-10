@@ -95,6 +95,12 @@ void cursorFollowsInput(const SDL_Event& event)
 
 bool openWindow(const std::string& title, int width, int height)
 {
+#if defined(__linux__)
+    // Wayland first, X11 if there is none: on Wayland desktops some libX11
+    // fail inside SDL's X11 path (as in Alone in the Dark: Classic Reborn).
+    // SDL_VIDEO_DRIVER, if the player sets it, still wins
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
         return false;
     // Hidden until its first frame is drawn (showWindow): not a blank
@@ -287,13 +293,24 @@ void setWindowTitle(const std::string& title)
     SDL_SetWindowTitle(s_window, title.c_str());
 }
 
-void* nativeWindowHandle()
+NativeWindow nativeWindow()
 {
+    NativeWindow native;
+    const SDL_PropertiesID properties = SDL_GetWindowProperties(s_window);
 #if defined(_WIN32)
-    return SDL_GetPointerProperty(SDL_GetWindowProperties(s_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
-#else
-    return nullptr; // other systems: later
+    native.window = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#elif defined(__linux__)
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (driver && SDL_strcmp(driver, "wayland") == 0) {
+        native.display = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
+        native.window = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
+        native.wayland = true;
+    } else {
+        native.display = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+        native.window = (void*)(uintptr_t)SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    }
 #endif
+    return native;
 }
 
 std::string lastWindowError()

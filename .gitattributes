@@ -1,0 +1,4 @@
+# The shaders are read by bgfx's shaderc also on Linux, whose preprocessor
+# does not take Windows line ends in an #include: always LF
+*.sc text eol=lf
+*.sh text eol=lf

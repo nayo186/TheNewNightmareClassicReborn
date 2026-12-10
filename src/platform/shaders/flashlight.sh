@@ -45,9 +45,11 @@ vec3 flashlightColourAt(vec3 at)
 // (FUN_00489990, FUN_00489c50): the lit picture times the light, added to
 // the dark one (the lit picture is the light's share: in some scenes, like
 // level 144, the dark one has moonlight that it lacks). The light
-// everywhere (menus, pictures, the viewer's F3) shows the lit one as it is
+// everywhere (menus, pictures, the viewer's F3) shows the lit one as it is.
+// The flash (u_light.x, the lightning) adds the lit one everywhere
 vec4 litColour(vec4 dark, vec4 lit, float everywhere, vec3 light)
 {
-    vec4 colour = vec4(min(dark.rgb + lit.rgb * light, vec3_splat(1.0)), dark.a);
+    vec3 added = min(light + vec3_splat(u_light.x), vec3_splat(1.0));
+    vec4 colour = vec4(min(dark.rgb + lit.rgb * added, vec3_splat(1.0)), dark.a);
     return mix(colour, lit, everywhere);
 }

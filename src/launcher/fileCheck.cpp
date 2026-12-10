@@ -1,5 +1,6 @@
 #include "fileCheck.h"
 
+#include "gamePath.h"
 #include "knownFiles.h"
 #include "userData.h"
 
@@ -108,7 +109,7 @@ void check(const std::string& folderName)
     std::error_code error;
     if (result.language == GameLanguage::Unknown) {
         // Not GOG (or a language it does not say): by its alone4.exe
-        const uintmax_t size = fs::file_size(folder / "alone4.exe", error);
+        const uintmax_t size = fs::file_size(fs::u8path(gamePath(folderName + "/alone4.exe")), error);
         result.language = error ? GameLanguage::Unknown
                           : size == 1007616 ? GameLanguage::English
                           : size == 1036288 ? GameLanguage::Spanish
@@ -137,7 +138,7 @@ void check(const std::string& folderName)
             saveCache(folderName, cache);  // what was read is kept for the next time
             return;
         }
-        const fs::path path = folder / fs::u8path(file->name);
+        const fs::path path = fs::u8path(gamePath(folderName + "/" + file->name));
         const uintmax_t size = fs::file_size(path, error);
         if (error)
             result.missing.push_back(file->name);
@@ -162,7 +163,7 @@ void check(const std::string& folderName)
     for (const std::string& name : onlyThere) {
         if (s_stop)
             return;
-        if (!fs::exists(folder / fs::u8path(name), error))
+        if (!fs::exists(fs::u8path(gamePath(folderName + "/" + name)), error))
             result.missing.push_back(name);
         s_done++;
     }

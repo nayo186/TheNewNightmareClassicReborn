@@ -220,6 +220,7 @@ std::vector<float> s_shadowVolumes;
 
 // Light everywhere, and the flashlight (shaders/flashlight.sh)
 float s_lightEverywhere = 1.0f;
+float s_flash = 0.0f;
 float s_spotPlace[4] = {}, s_spotAim[4] = { 0, 1, 0, 625 }, s_spotColour[4] = { 1, 1, 1, 10000 };
 bool s_mirrorOn = false;
 float s_mirrorRect[4] = {};
@@ -422,9 +423,10 @@ bgfx::RendererType::Enum toBgfx(RendererChoice choice)
     switch (choice) {
     case RendererChoice::Direct3D12: return bgfx::RendererType::Direct3D12;
     case RendererChoice::Vulkan: return bgfx::RendererType::Vulkan;
-    case RendererChoice::Direct3D11:
+    case RendererChoice::OpenGL: return bgfx::RendererType::OpenGL;
+    case RendererChoice::Direct3D11: return bgfx::RendererType::Direct3D11;
     case RendererChoice::Auto:
-    default: return bgfx::RendererType::Direct3D11;
+    default: return toBgfx(defaultRendererChoice());
     }
 }
 
@@ -663,54 +665,72 @@ void uploadGlowImage()
 
 } // namespace
 
+namespace {
+
+struct RendererName {
+    RendererChoice choice;
+    const char* key;
+    const char* name;
+};
+
+// This system's, the first the default
+#if defined(_WIN32)
+const RendererName kRenderers[] = {
+    { RendererChoice::Direct3D11, "d3d11", "Direct3D 11" },
+    { RendererChoice::Direct3D12, "d3d12", "Direct3D 12" },
+    { RendererChoice::Vulkan, "vulkan", "Vulkan" },
+};
+#else
+const RendererName kRenderers[] = {
+    { RendererChoice::Vulkan, "vulkan", "Vulkan" },
+    { RendererChoice::OpenGL, "opengl", "OpenGL" },
+};
+#endif
+constexpr int kRendererCount = int(sizeof(kRenderers) / sizeof(kRenderers[0]));
+
+// Its place in the list; Auto and one not of this system: the first
+int rendererIndex(RendererChoice choice)
+{
+    for (int k = 0; k < kRendererCount; k++)
+        if (kRenderers[k].choice == choice)
+            return k;
+    return 0;
+}
+
+} // namespace
+
+RendererChoice defaultRendererChoice()
+{
+    return kRenderers[0].choice;
+}
+
 RendererChoice parseRendererChoice(const char* name)
 {
-    if (!name)
-        return RendererChoice::Auto;
-    if (std::strcmp(name, "d3d11") == 0)
-        return RendererChoice::Direct3D11;
-    if (std::strcmp(name, "d3d12") == 0)
-        return RendererChoice::Direct3D12;
-    if (std::strcmp(name, "vulkan") == 0)
-        return RendererChoice::Vulkan;
+    if (name)
+        for (const RendererName& renderer : kRenderers)
+            if (std::strcmp(name, renderer.key) == 0)
+                return renderer.choice;
     return RendererChoice::Auto;
 }
 
 RendererChoice nextRendererChoice(RendererChoice choice)
 {
-    switch (choice) {
-    case RendererChoice::Auto:
-    case RendererChoice::Direct3D11: return RendererChoice::Direct3D12;
-    case RendererChoice::Direct3D12: return RendererChoice::Vulkan;
-    default: return RendererChoice::Direct3D11;
-    }
+    return kRenderers[(rendererIndex(choice) + 1) % kRendererCount].choice;
 }
 
 RendererChoice previousRendererChoice(RendererChoice choice)
 {
-    switch (choice) {
-    case RendererChoice::Vulkan: return RendererChoice::Direct3D12;
-    case RendererChoice::Direct3D12: return RendererChoice::Direct3D11;
-    default: return RendererChoice::Vulkan;
-    }
+    return kRenderers[(rendererIndex(choice) + kRendererCount - 1) % kRendererCount].choice;
 }
 
 const char* rendererChoiceKey(RendererChoice choice)
 {
-    switch (choice) {
-    case RendererChoice::Direct3D12: return "d3d12";
-    case RendererChoice::Vulkan: return "vulkan";
-    default: return "d3d11";
-    }
+    return kRenderers[rendererIndex(choice)].key;
 }
 
 const char* rendererChoiceName(RendererChoice choice)
 {
-    switch (choice) {
-    case RendererChoice::Direct3D12: return "Direct3D 12";
-    case RendererChoice::Vulkan: return "Vulkan";
-    default: return "Direct3D 11";
-    }
+    return kRenderers[rendererIndex(choice)].name;
 }
 
 namespace {
@@ -772,7 +792,11 @@ bool initRenderer(RendererChoice choice, int width, int height)
     // a shutdown (its check fails in Debug)
     bgfx::Init init;
     init.type = toBgfx(choice);
-    init.platformData.nwh = nativeWindowHandle();
+    const NativeWindow native = nativeWindow();
+    init.platformData.ndt = native.display;
+    init.platformData.nwh = native.window;
+    if (native.wayland)
+        init.platformData.type = bgfx::NativeWindowHandleType::Wayland;
     init.resolution.width = uint32_t(width);
     init.resolution.height = uint32_t(height);
     init.resolution.reset = resetFlags();
@@ -952,6 +976,11 @@ void setPictures(int width, int height, const uint32_t* dark, const uint32_t* li
 void setLight(float everywhere)
 {
     s_lightEverywhere = everywhere;
+}
+
+void setFlash(float strength)
+{
+    s_flash = std::clamp(strength, 0.0f, 1.0f);
 }
 
 void setFlashlight(bool on, const float place[3], const float aim[3], float reach, float coneSquared,
@@ -1215,8 +1244,8 @@ void drawFrame(int windowWidth, int windowHeight)
     const uint16_t clipHeight = uint16_t(std::lround(top + pictureHeight) - clipY);
     bgfx::setViewScissor(kPictureView, clipX, clipY, clipWidth, clipHeight);
     bgfx::setViewScissor(kModelView, clipX, clipY, clipWidth, clipHeight);
-    // For the shaders: the light everywhere (w)
-    const float light[4] = { 0, 0, 0, s_lightEverywhere };
+    // For the shaders: the flash over the whole picture (x), the light everywhere (w)
+    const float light[4] = { s_flash, 0, 0, s_lightEverywhere };
     // Where the picture is in the window, in pixels
     const float frame[4] = { left, top, pictureWidth, pictureHeight };
     // Camera space to the window: x and z over the depth y, as the game projects
@@ -1230,8 +1259,14 @@ void drawFrame(int windowWidth, int windowHeight)
     // foreground's look-up of the picture
     const float shakeX = 2.0f * sx * s_shake[0] / 640.0f, shakeY = -2.0f * sy * s_shake[1] / 480.0f;
     const float shake[4] = { shakeX, shakeY, 0, 0 }, noShake[4] = {};
-    const float shakenFrame[4] = { left + pictureWidth * s_shake[0] / 640.0f, top + pictureHeight * s_shake[1] / 480.0f,
-                                   pictureWidth, pictureHeight };
+    // OpenGL's gl_FragCoord counts from the bottom of the window: there the
+    // shaders get the top counted from the bottom and the height negative,
+    // and their sums come out the same
+    const bool fromBottom = bgfx::getCaps()->originBottomLeft;
+    const float shakenTop = top + pictureHeight * s_shake[1] / 480.0f;
+    const float shakenFrame[4] = { left + pictureWidth * s_shake[0] / 640.0f,
+                                   fromBottom ? float(windowHeight) - shakenTop : shakenTop, pictureWidth,
+                                   fromBottom ? -pictureHeight : pictureHeight };
 
     // The image of the light: the scene's mesh lit at each of its points and
     // spread across its triangles, as the game's vertex colours (the nearest
@@ -1474,7 +1509,9 @@ void drawFrame(int windowWidth, int windowHeight)
                 // And only on its glass (ours): the shader reads the glass's
                 // mask where the pixel falls in the rectangle
                 const bool glass = bgfx::isValid(s_glassTexture) && x1 > x0 && y1 > y0;
-                const float place[4] = { x0, y0, glass ? 1.0f / (x1 - x0) : 0.0f, glass ? 1.0f / (y1 - y0) : 0.0f };
+                // (counted from the bottom with OpenGL, as the foreground's frame)
+                const float place[4] = { x0, fromBottom ? float(windowHeight) - y0 : y0, glass ? 1.0f / (x1 - x0) : 0.0f,
+                                         glass ? (fromBottom ? -1.0f : 1.0f) / (y1 - y0) : 0.0f };
                 bgfx::setUniform(s_glassUniform, place);
                 bgfx::setTexture(1, s_glassSampler, glass ? s_glassTexture : s_whiteTexture);
             } else {

@@ -12,6 +12,7 @@ enum class LauncherText {
     WarningTitle, WarningText, PlayAnyway, Cancel, AboutText, Close, NotStarted,
     Update, UpdateTitle, UpdateChecking, UpdateLatest, UpdateCheckFailed, UpdateAvailable, UpdateInstall,
     UpdateLater, UpdateInstalling, UpdateDone, UpdateFailed,
+    HdBackgrounds, PackTitle, PackText, PackMissing, PackInstalled, PackDownloading, PackFailed, Download, Remove,
 };
 
 // The text in that language (UTF-8); some have a %d to fill

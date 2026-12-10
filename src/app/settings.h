@@ -30,7 +30,7 @@ struct GameSettings {
     // Ours (Video): the shadows with soft edges, or hard as the game's
     bool softShadows = true;
     // Ours (Video): Direct3D 11, Direct3D 12 or Vulkan
-    RendererChoice renderer = RendererChoice::Direct3D11;
+    RendererChoice renderer = defaultRendererChoice();
     // Ours (F1): the player's HD backgrounds and masks (UserData\Backgrounds
     // and \Masks) shown, with their smooth edges; off, the game's own
     bool hdBackgrounds = true;

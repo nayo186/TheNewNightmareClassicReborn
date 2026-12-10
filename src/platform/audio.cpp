@@ -211,9 +211,14 @@ int loadSoundSamples(const int16_t* samples, int count, int rate)
 
 int playSound(int sound, float volume, float pan, float pitch, bool loop, SoundGroup group)
 {
-    if (!s_stream || sound < 0 || size_t(sound) >= s_sounds.size())
+    if (!s_stream || sound < 0)
         return -1;
     SDL_LockAudioStream(s_stream);
+    // (the list of sounds may grow on another thread: read it locked)
+    if (size_t(sound) >= s_sounds.size()) {
+        SDL_UnlockAudioStream(s_stream);
+        return -1;
+    }
     int slot = -1;
     for (int k = 0; k < kVoices && slot < 0; k++)
         if (s_voices[k].sound < 0)

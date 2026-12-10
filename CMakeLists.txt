@@ -47,6 +47,10 @@ set(BGFX_INSTALL OFF CACHE BOOL "" FORCE)
 # On the program's thread, without a render thread of its own: so it can be
 # stopped and started again with another graphics API (Video)
 set(BGFX_CONFIG_MULTITHREADED OFF CACHE BOOL "" FORCE)
+# OpenGL (Linux): bgfx asks for 2.1 by default, whose picture came out with
+# black boxes and wrong colours in Alone in the Dark: Classic Reborn; 3.3
+# core, as every computer of the last ten years has, and shaders made for it
+set(BGFX_OPENGL_VERSION 33 CACHE STRING "" FORCE)
 add_subdirectory(${THIRD_PARTY}/bgfx.cmake)
 # bgfx forces its example-common project while its tools are on; never built
 if(TARGET example-common)
@@ -73,19 +77,33 @@ endif()
 set_target_properties(zlibstatic PROPERTIES FOLDER "ThirdParty")
 
 # FFmpeg (LGPL, shared): plays the game's Bink videos. Not kept in Git:
-# python tools/getFFmpeg.py puts it in ThirdParty/ffmpeg. Without it the
-# program is built without videos
-set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg")
+# python tools/getFFmpeg.py puts it in ThirdParty/ffmpeg (Windows), and
+# python3 tools/getFFmpeg.py --linux in ThirdParty/ffmpeg-linux. Without it
+# the program is built without videos
+if(WIN32)
+    set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg")
+else()
+    set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg-linux")
+endif()
 if(EXISTS "${FFMPEG_DIR}/include/libavcodec/avcodec.h")
     add_library(ffmpeg INTERFACE)
     target_include_directories(ffmpeg INTERFACE "${FFMPEG_DIR}/include")
     foreach(lib avcodec avformat avutil swresample swscale)
-        target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/${lib}.lib")
+        if(WIN32)
+            target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/${lib}.lib")
+        else()
+            target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/lib${lib}.so")
+        endif()
     endforeach()
-    file(GLOB FFMPEG_DLLS "${FFMPEG_DIR}/bin/*.dll")
+    if(WIN32)
+        file(GLOB FFMPEG_DLLS "${FFMPEG_DIR}/bin/*.dll")
+    else()
+        # The names the program asks for (libavcodec.so.62...), found next to it
+        file(GLOB FFMPEG_DLLS "${FFMPEG_DIR}/lib/*.so.*")
+    endif()
     set(NEWNIGHTMARE_VIDEO ON)
 else()
-    message(STATUS "FFmpeg not found in ThirdParty/ffmpeg: no videos (python tools/getFFmpeg.py)")
+    message(STATUS "FFmpeg not found in ${FFMPEG_DIR}: no videos (tools/getFFmpeg.py)")
     set(NEWNIGHTMARE_VIDEO OFF)
 endif()
 

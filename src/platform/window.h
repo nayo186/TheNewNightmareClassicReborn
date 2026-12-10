@@ -92,8 +92,15 @@ void mousePixelPosition(float& x, float& y);
 // Changes the title of the window
 void setWindowTitle(const std::string& title);
 
-// Native handle of the window (HWND on Windows), for the renderer
-void* nativeWindowHandle();
+// The window as the renderer needs it: on Windows its HWND (no display); on
+// Linux the X11 display and window number, or the Wayland display and
+// surface (wayland true)
+struct NativeWindow {
+    void* display = nullptr;
+    void* window = nullptr;
+    bool wayland = false;
+};
+NativeWindow nativeWindow();
 
 // Last error of SDL
 std::string lastWindowError();

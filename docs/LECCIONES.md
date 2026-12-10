@@ -138,7 +138,7 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - **Una línea del juego no es un rectángulo de un píxel del 640 × 480**: dibujada con `GL_LINES` mide un píxel de la pantalla, y a alta resolución deja huecos que forman parte del aspecto.
 - **Contar antes de arreglar**: un recuento de qué piezas (funciones, órdenes) usa el juego entero y cuáles faltan dice cuánto queda y evita ir descubriendo los fallos sitio por sitio con cada prueba del jugador.
 - **Fiarse de la tabla del ejecutable, no del número que "parece"**: una orden asignada por su efecto en una escena era en realidad la de al lado; leer la tabla de funciones por su índice lo aclara.
-- **Un archivo incluido por los shaders no se vigila solo**: con bgfx y CMake, cambiar un `.sh` incluido no recompila los `.sc` que lo usan; hay que tocarlos (o declarar la dependencia).
+- **Un archivo incluido por los shaders no se vigila solo**: con bgfx y CMake, cambiar un `.sh` incluido no recompila los `.sc` que lo usan. Arreglado declarando la dependencia: `add_custom_command(OUTPUT <cabecera del shader> APPEND DEPENDS <los .sh>)` para cada salida de `bgfx_compile_shaders`. Sin eso, un cambio en el `.sh` parece no hacer nada y se pierde tiempo buscando el fallo donde no está.
 - **Lo que parece una función suelta puede ser otro motor**: las pantallas de puzle son bloques `DRAM` con sus propios scripts; conviene verlo antes de prometerlas como "una función más".
 - **Guardar una partida es guardar también lo que suena**: si la música (y lo que ella dispara) la ponen scripts de entrada o temporizadores, al cargar no vuelve sola; hay que guardar qué secuencia suena en cada canal y ponerla otra vez.
 - **Antes de subir el brillo "a ojo", mirar cómo mezcla el original textura y luz** (aquí OpenGL con `GL_MODULATE`, sin multiplicar por dos): una luz de `0x80` es media luz de verdad.
@@ -615,3 +615,31 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Un icono tiene que leerse a 16 píxeles (barra de tareas, explorador): una silueta sencilla con mucho contraste (oscuro sobre una luz) funciona; un paisaje con detalles no. Probar las muestras a 256, 48, 32 y 16 sobre fondo claro y oscuro antes de elegir.
 - Dibujarlo con un script (a 2048, reducido con Lanczos y un poco más nítido en los tamaños pequeños) deja el icono reproducible y sin depender de un programa de dibujo; un `.ico` con varios tamaños (16, 20, 24, 32, 40, 48, 64, 128, 256) evita que Windows lo escale mal.
 - En Windows, SDL3 usa como icono de la ventana el primer icono de los recursos del `.exe` (`EnumResourceNames` con `RT_GROUP_ICON`): basta un `.rc` con el icono en el proyecto de CMake, sin código. El mismo `.rc` puede llevar `VERSIONINFO` con la versión de la compilación (las definiciones de CMake llegan también al compilador de recursos).
+
+## Luces que lo alumbran todo sobre una malla tosca (2026-12-09)
+
+- Si el fondo se ilumina por una malla 3D aproximada (luz en sus puntos, imagen iluminada sumada encima), una luz que llega igual a toda la malla (un relámpago) dibuja la forma de la malla donde no coincide con el dibujo: el cielo dentro del cono tosco de una torre. Una luz que se apaga dentro de la malla (una linterna) casi no lo muestra. Para un destello general, mejor iluminar toda la imagen a la vez que la malla.
+- Buscar "el cielo" por continuidad de color desde el borde de arriba funciona en exteriores, pero en salas con paredes lisas se extiende por paredes enteras: medirlo en todas las cámaras antes de fiarse de una regla así.
+- Para cazar un suceso que llega al azar (un relámpago) en una prueba automática, muchas capturas seguidas y quedarse con las más claras; si no aparece ninguno, apuntar en el registro cuándo ocurre antes de pensar que el cambio no funciona.
+
+## La música en su propio reloj (2026-12-09)
+
+- Un secuenciador de música (notas que se lanzan en su momento) no debe avanzar por fotogramas: cualquier fotograma lento (cargar una imagen) la deja muda y luego la retrasa. Como hacían los juegos de la época con un temporizador, mejor un hilo que la avance por el tiempo real.
+- Para que el juego siga mandando (pausa, vídeos), basta con que cada fotograma diga "puede sonar"; el hilo sigue mientras el fotograma anterior lo dijo. Así un fotograma lento no la para y la pausa sí, sin enumerar todos los estados del juego.
+- Al pasar algo a otro hilo, revisar todo lo que toca: aquí, la caché de sonidos cargados, el mezclador y el registro de juego necesitaban su cerrojo.
+
+## Llevar un motor con bgfx y SDL3 a Linux (2026-12-09)
+
+- **Compilar en WSL** (Ubuntu dentro de Windows) con el código en `/mnt/d` y la carpeta de compilación en el disco de Linux: así se prueba sin otro ordenador. El Vulkan de WSL por software es lento; con Dozen (Vulkan sobre Direct3D 12) va con la tarjeta.
+- **Finales de línea**: los shaders que lee `shaderc` deben tener LF (un `.gitattributes` con `eol=lf`); con CRLF, en Linux falla el `#include`.
+- **Rutas del juego**: un juego de Windows nombra sus archivos con `\` y mayúsculas cualquiera. Una sola función que traduzca la ruta (barras y búsqueda sin mayúsculas, con lo leído de cada carpeta guardado) en los pocos sitios donde se abren archivos es mejor que cambiar todos los nombres.
+- **bgfx en Linux** necesita la pantalla y la ventana nativas (X11: `ndt` + número de ventana; Wayland: `ndt` + superficie y `NativeWindowHandleType::Wayland`). Sin ellas `bgfx::init` falla sin decir nada.
+- **OpenGL en bgfx**: pedir 3.3 (`BGFX_OPENGL_VERSION 33`) y compilar los shaders con el perfil 150 (el 330 no lo acepta el optimizador de `shaderc`); el 2.1 por defecto sale mal. Todo lo que lee una imagen dibujada por el propio motor, o usa `gl_FragCoord`, debe tener en cuenta que OpenGL cuenta desde abajo (`originBottomLeft`): darle la vuelta en el shader solo con `BGFX_SHADER_LANGUAGE_GLSL`, y pasar desde la CPU los rectángulos contados desde abajo con la altura negativa (así el shader no cambia).
+- **Paquete portable de Linux**: `.tar.gz` (guarda la marca de ejecutable), el runtime de C++ dentro (`-static-libstdc++ -static-libgcc`), las `.so` junto al programa con `RPATH $ORIGIN`. Comprobar con `ldd` que solo pide bibliotecas del sistema básicas, y con `objdump -T` qué glibc necesita (aquí 2.38: Linux de 2023 en adelante).
+
+## Paquetes de texturas (.texture) y su descarga (2026-12-09)
+
+- Lo mismo que en Alone y Time Gate: un ZIP **sin comprimir** (las imágenes JPG/PNG ya lo están) con las mismas carpetas que `UserData`; el juego lee cada imagen directamente del archivo con su índice, sin extraer nada. Una sola función "imagen del jugador" (suelta primero, luego los paquetes por orden de nombre) en vez de tocar cada sitio que lee imágenes.
+- Leer el índice al arrancar y abrir el archivo en cada lectura permite leer desde varios hilos sin cerrojos.
+- La descarga desde Google Drive: `drive.usercontent.google.com/download?id=<id>&export=download&confirm=t` con curl. Se baja a un `.part` y solo se guarda si mide exactamente lo esperado y empieza por `PK` (si no, Drive devolvió una página).
+- C++: `std::vector<uint8_t> end(size_t(tail));` es una declaración de función ("most vexing parse"); usar `static_cast` o llaves.

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "pictureFile.h"
+#include "texturePack.h"
 #include "userData.h"
 #include "viewScene.h"
 
@@ -26,21 +27,6 @@ std::string folderIn(const char* name)
 const char* layerLetter(ViewLayer layer)
 {
     return layer == ViewLayer::Dark ? "D" : layer == ViewLayer::LightsOn ? "B" : "S";
-}
-
-// The player's file of a name: the first of these extensions found
-std::string customFile(const std::string& name, bool mask)
-{
-    const std::string folder = backgroundsCustomFolder(mask);
-    if (folder.empty())
-        return {};
-    for (const char* extension : { ".png", ".jpg", ".jpeg", ".bmp", ".tga" }) {
-        const std::string path = folder + name + extension;
-        std::error_code error;
-        if (fs::is_regular_file(fs::u8path(path), error))
-            return path;
-    }
-    return {};
 }
 
 } // namespace
@@ -65,14 +51,13 @@ std::string backgroundName(int level, int camera, ViewLayer layer)
 bool loadCustomBackground(int level, int camera, ViewLayer layer, int& width, int& height,
                           std::vector<uint32_t>& rgba)
 {
-    const std::string path = customFile(backgroundName(level, camera, layer), false);
-    return !path.empty() && readPicture(path, width, height, rgba);
+    // A loose file of UserData\Backgrounds, else a texture pack's
+    return readUserPicture("Backgrounds", backgroundName(level, camera, layer), width, height, rgba);
 }
 
 bool loadCustomMask(int level, int camera, ViewLayer layer, int& width, int& height, std::vector<uint8_t>& mask)
 {
-    const std::string path = customFile(backgroundName(level, camera, layer) + "_mask", true);
-    return !path.empty() && readGreyPicture(path, width, height, mask);
+    return readUserGreyPicture("Masks", backgroundName(level, camera, layer) + "_mask", width, height, mask);
 }
 
 CustomCamera loadCustomCamera(int level, int camera, ViewLayer darkLayer)

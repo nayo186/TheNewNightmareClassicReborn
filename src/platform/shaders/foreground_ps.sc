@@ -2,6 +2,7 @@ $input v_texcoord0, v_position
 
 #include "bgfx_shader.sh"
 #include "flashlight.sh"
+#include "drawnImage.sh"
 
 // The foreground drawn again over the models: the picture at the same place
 // of the window, only where an object of the foreground (mask 1) is nearer
@@ -16,6 +17,8 @@ SAMPLER2D(s_mask, 2);
 SAMPLER2D(s_beam, 3);
 
 // Where the picture is in the window: left, top, width, height in pixels
+// (with OpenGL, whose gl_FragCoord counts from the bottom: the top as counted
+// from the bottom and the height negative; see renderer.cpp)
 uniform vec4 u_frame;
 // x: 1 to tint the foreground in red; y: 1 for a smooth mask
 uniform vec4 u_highlight;
@@ -41,7 +44,7 @@ void main()
     vec2 picture = (gl_FragCoord.xy - u_frame.xy) / u_frame.zw;
     vec4 dark = texture2D(s_dark, picture);
     vec4 lit = texture2D(s_lit, picture);
-    vec3 beam = texture2D(s_beam, picture).rgb;
+    vec3 beam = texture2D(s_beam, drawnImagePlace(picture)).rgb;
     vec4 colour = litColour(dark, lit, u_light.w, beam);
     colour.rgb = mix(colour.rgb, vec3(1.0, 0.1, 0.1), 0.5 * u_highlight.x);
     gl_FragColor = vec4(colour.rgb, cover);

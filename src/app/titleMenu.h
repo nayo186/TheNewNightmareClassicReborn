@@ -200,9 +200,10 @@ bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out);
 int exportMenuPictures(const TitleMenu& menu, const std::string& folder);
 
 // Ours: reads the player's own pictures of the menus (<NAME>.png, .jpg, .bmp
-// or .tga in that folder, at any size) into the image, to be shown in place
-// of the game's with showOwnMenuPictures. How many were found
-int loadOwnMenuPictures(TitleMenu& menu, const std::string& folder);
+// or .tga in UserData\Menus, or in a texture pack's Menus, at any size) into
+// the image, to be shown in place of the game's with showOwnMenuPictures. How
+// many were found
+int loadOwnMenuPictures(TitleMenu& menu);
 
 // Ours: the player's own pictures of the menus shown (or the game's)
 void showOwnMenuPictures(TitleMenu& menu, bool on);

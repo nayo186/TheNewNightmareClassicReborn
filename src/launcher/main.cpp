@@ -11,6 +11,7 @@
 #include "gameFolder.h"
 #include "launcherAssets.h"
 #include "launcherText.h"
+#include "texturePackDownload.h"
 #include "updater.h"
 #include "userData.h"
 
@@ -71,7 +72,7 @@ struct Fonts {
 };
 
 // What a panel over the screen shows
-enum class Panel { None, Warning, About, Update };
+enum class Panel { None, Warning, About, Update, Pack };
 
 struct Launcher {
     LauncherLanguage language = LauncherLanguage::English;
@@ -292,7 +293,11 @@ bool checkShown(const Launcher& l, const FileCheckState& state)
 // Starts the game with the folder and closes the launcher
 void play(Launcher& l)
 {
+#ifdef _WIN32
     const std::string program = programFolder() + "NewNightmare.exe";
+#else
+    const std::string program = programFolder() + "NewNightmare";
+#endif
     const char* args[] = { program.c_str(), "--data", l.folder.c_str(), nullptr };
     // Without a console (the launcher has none): SDL's default, the
     // launcher's own, cannot be given and the game would not start
@@ -358,6 +363,46 @@ void drawUpdatePanel(Launcher& l, const Fonts& f)
     }
 }
 
+// The improved backgrounds: what they are, and download or remove them
+void drawPackPanel(Launcher& l, const Fonts& f)
+{
+    const PackState state = texturePackState();
+    char line[256] = "";
+    ImU32 colour = kDim;
+    switch (state) {
+    case PackState::Missing:
+        std::snprintf(line, sizeof(line), text(l, LauncherText::PackMissing), texturePackMegabytes());
+        break;
+    case PackState::Downloading:
+        std::snprintf(line, sizeof(line), text(l, LauncherText::PackDownloading), texturePackProgress());
+        break;
+    case PackState::Installed:
+        std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::PackInstalled));
+        colour = kGreen;
+        break;
+    case PackState::Failed:
+        std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::PackFailed));
+        colour = kRed;
+        break;
+    }
+    panelBox(260, 190, 840, 500);
+    textAt(f.bold, 290, 215, kText, text(l, LauncherText::PackTitle));
+    wrappedText(f.normal, 290, 250, 520, kDim, text(l, LauncherText::PackText));
+    textAt(f.normal, 290, 395, colour, line);
+    if (state == PackState::Downloading) {
+        ImDrawList* d = ImGui::GetWindowDrawList();
+        d->AddRectFilled(U(290, 425), U(810, 437), IM_COL32(50, 54, 66, 255), 6 * s_scale);
+        d->AddRectFilled(U(290, 425), U(290 + 520 * texturePackProgress() / 100.0f, 437), kAmber, 6 * s_scale);
+    } else if (state == PackState::Installed) {
+        if (button("packRemove", 470, 450, 640, 486, f.normal, text(l, LauncherText::Remove), false))
+            texturePackRemove();
+    } else if (button("packDownload", 470, 450, 640, 486, f.normal, text(l, LauncherText::Download), false))
+        texturePackStartDownload();
+    // Closing does not stop a download: it goes on while the launcher is open
+    if (button("packClose", 650, 450, 810, 486, f.normal, text(l, LauncherText::Close), false))
+        l.panel = Panel::None;
+}
+
 void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture& banner, SDL_Window* window)
 {
     ImDrawList* d = ImGui::GetWindowDrawList();
@@ -419,7 +464,7 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     // Bottom: the game's folder and its files, Browse..., About, Exit
     d->AddRectFilled(U(40, 620), U(kWidth - 40, 680), kPanel, 10 * s_scale);
     d->AddRect(U(40, 620), U(kWidth - 40, 680), kPanelBorder, 10 * s_scale, 0, s_scale);
-    bool exitPressed = false, aboutPressed = false, browsePressed = false, updatePressed = false;
+    bool exitPressed = false, aboutPressed = false, browsePressed = false, updatePressed = false, packPressed = false;
     float left = barButton("exit", kWidth - 60, f.normal, text(l, LauncherText::Exit), exitPressed);
     left = barButton("about", left - 10, f.normal, text(l, LauncherText::About), aboutPressed);
     // Update (only in the players' versions), with a dot when there is one
@@ -428,12 +473,18 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         if (updaterState() == UpdateState::Available)
             d->AddCircleFilled(U(left + 8, 638), 4 * s_scale, kAmber);
     }
+    // The improved backgrounds, with a dot while they are downloading
+    left = barButton("pack", left - 10, f.normal, text(l, LauncherText::HdBackgrounds), packPressed);
+    if (texturePackState() == PackState::Downloading)
+        d->AddCircleFilled(U(left + 8, 638), 4 * s_scale, kAmber);
     left = barButton("browse", left - 10, f.normal, text(l, LauncherText::Browse), browsePressed);
     if (!busy) {
         if (exitPressed)
             l.quit = true;
         if (aboutPressed)
             l.panel = Panel::About;
+        if (packPressed)
+            l.panel = Panel::Pack;
         if (updatePressed) {
             // Looks again unless a newer version is already known
             if (updaterState() != UpdateState::Available)
@@ -537,6 +588,8 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     }
     if (l.panel == Panel::Update)
         drawUpdatePanel(l, f);
+    if (l.panel == Panel::Pack)
+        drawPackPanel(l, f);
 }
 
 }  // namespace
@@ -677,6 +730,7 @@ int main(int argc, char* argv[])
     }
     stopFileCheck();
     updaterShutdown();
+    texturePackShutdown();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();

@@ -38,7 +38,7 @@ GameSettings loadSettings()
         if (name == "renderer") {
             s.renderer = parseRendererChoice(value.c_str());
             if (s.renderer == RendererChoice::Auto)
-                s.renderer = RendererChoice::Direct3D11;
+                s.renderer = defaultRendererChoice();
             continue;
         }
         int a = 0, b = kNoKey;

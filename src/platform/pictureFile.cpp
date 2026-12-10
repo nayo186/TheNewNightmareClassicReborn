@@ -85,7 +85,18 @@ bool writeGreyPng(const std::string& path, int width, int height, const uint8_t*
 bool readPicture(const std::string& path, int& width, int& height, std::vector<uint32_t>& rgba)
 {
     std::vector<uint8_t> bytes;
-    if (!readBytes(path, bytes))
+    return readBytes(path, bytes) && decodePicture(bytes, width, height, rgba);
+}
+
+bool readGreyPicture(const std::string& path, int& width, int& height, std::vector<uint8_t>& grey)
+{
+    std::vector<uint8_t> bytes;
+    return readBytes(path, bytes) && decodeGreyPicture(bytes, width, height, grey);
+}
+
+bool decodePicture(const std::vector<uint8_t>& bytes, int& width, int& height, std::vector<uint32_t>& rgba)
+{
+    if (bytes.empty())
         return false;
     int channels = 0;
     stbi_uc* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &width, &height, &channels, 4);
@@ -101,10 +112,9 @@ bool readPicture(const std::string& path, int& width, int& height, std::vector<u
     return true;
 }
 
-bool readGreyPicture(const std::string& path, int& width, int& height, std::vector<uint8_t>& grey)
+bool decodeGreyPicture(const std::vector<uint8_t>& bytes, int& width, int& height, std::vector<uint8_t>& grey)
 {
-    std::vector<uint8_t> bytes;
-    if (!readBytes(path, bytes))
+    if (bytes.empty())
         return false;
     // Decoded straight to one byte a pixel (a mask of 4096 x 4096 would be
     // 64 MB of colours)

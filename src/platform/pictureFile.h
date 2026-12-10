@@ -21,6 +21,10 @@ bool readPicture(const std::string& path, int& width, int& height, std::vector<u
 // Reads a picture as bytes of grey (the brightness of a colour picture)
 bool readGreyPicture(const std::string& path, int& width, int& height, std::vector<uint8_t>& grey);
 
+// The same from the bytes of a picture file already read (from a texture pack)
+bool decodePicture(const std::vector<uint8_t>& bytes, int& width, int& height, std::vector<uint32_t>& rgba);
+bool decodeGreyPicture(const std::vector<uint8_t>& bytes, int& width, int& height, std::vector<uint8_t>& grey);
+
 // The colours of a picture at another size (smoothed)
 std::vector<uint32_t> resizePicture(const std::vector<uint32_t>& rgba, int width, int height, int newWidth,
                                     int newHeight);

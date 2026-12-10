@@ -80,6 +80,25 @@ const char* const kTexts[][3] = {
     { "The update could not be installed; nothing was changed.",
       "No se pudo instalar la actualización; no se cambió nada.",
       "La mise à jour n'a pas pu être installée ; rien n'a été modifié." },
+    { "HD backgrounds", "Fondos HD", "Décors HD" },
+    { "Improved backgrounds", "Fondos mejorados", "Décors améliorés" },
+    { "The game's backgrounds redrawn at 2560 x 1920, in one file (a texture pack) kept in UserData. A work in "
+      "progress: not every camera is done yet, the others look as in the original. In the game, F1 \xE2\x86\x92 "
+      "HD backgrounds turns them on and off.",
+      "Los fondos del juego redibujados a 2560 x 1920, en un solo archivo (un paquete de texturas) que se guarda en "
+      "UserData. Todavía en progreso: aún no están todas las cámaras; las demás se ven como en el original. En el "
+      "juego, F1 \xE2\x86\x92 Fondos HD los enciende y apaga.",
+      "Les décors du jeu redessinés en 2560 x 1920, dans un seul fichier (un pack de textures) gardé dans "
+      "UserData. En cours : toutes les caméras ne sont pas encore faites, les autres sont comme dans l'original. "
+      "Dans le jeu, F1 \xE2\x86\x92 Décors HD les active ou les désactive." },
+    { "Not installed (%d MB).", "No instalado (%d MB).", "Non installé (%d Mo)." },
+    { "Installed: the game uses them.", "Instalado: el juego los usa.", "Installé : le jeu les utilise." },
+    { "Downloading... %d%%", "Descargando... %d%%", "Téléchargement... %d%%" },
+    { "The download failed (no connection?); nothing was kept.",
+      "La descarga falló (¿sin conexión?); no se guardó nada.",
+      "Le téléchargement a échoué (pas de connexion ?) ; rien n'a été gardé." },
+    { "Download", "Descargar", "Télécharger" },
+    { "Remove", "Quitar", "Supprimer" },
 };
 
 }  // namespace

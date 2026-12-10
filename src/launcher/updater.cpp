@@ -37,9 +37,16 @@ namespace {
 const char* const kReleasesUrl = "https://api.github.com/repos/" REPOSITORY "/releases?per_page=1";
 const char* const kDownloadUrl = "https://github.com/" REPOSITORY "/releases/download/";
 const char* const kPackageStart = "NewNightmareClassicReborn-";
+#ifdef _WIN32
 const char* const kPackageEnd = "-windows-x64.zip";
 const char* const kLauncherFile = "Launcher.exe";
 const char* const kGameFile = "NewNightmare.exe";
+#else
+// A .tar.gz keeps the programs' "executable" mark (a .zip loses it)
+const char* const kPackageEnd = "-linux-x64.tar.gz";
+const char* const kLauncherFile = "Launcher";
+const char* const kGameFile = "NewNightmare";
+#endif
 const char* const kUpdateFolder = "Update";
 const char* const kUserDataName = "UserData";
 
@@ -342,4 +349,9 @@ void updaterShutdown()
 {
     while (s_replacing)
         SDL_Delay(10);
+}
+
+bool launcherDownload(const std::string& url, const fs::path& file, int seconds)
+{
+    return download(url, file, seconds);
 }
