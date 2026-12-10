@@ -853,3 +853,9 @@ Qué pasó y cómo se resolvió en cada arreglo.
 
 - **Qué pasaba**: Windows y Linux llevaban el FFmpeg completo de BtbN (todos los formatos: unos 110 MB de DLL o .so; el zip pesaba 58 MB), mientras que Mac y Android llevaban el pequeño, hecho por nosotros solo con lo de los vídeos Bink (menos de 1 MB). Además el apk de Android no llevaba los textos de licencia que sí van en los otros paquetes (el proyecto, FFmpeg, SDL, bgfx, Dear ImGui, zlib y la letra Inter).
 - **Arreglo**: `tools/getFFmpeg.py --windows` compila el FFmpeg pequeño para Windows en WSL con MinGW-w64 (las DLL solo dependen de Windows: libgcc dentro, hilos propios de FFmpeg; las bibliotecas de importación para Visual Studio salen de los .def de FFmpeg con dlltool) y `--linux` lo compila para Linux con gcc. El completo sigue disponible con `--full`. `makeRelease.py --android` copia las licencias en `assets/licenses` del apk.
+
+## Restos de otras texturas en las franjas negras con Vulkan y Direct3D 12 (2026-12-10)
+
+- **Qué pasaba**: en pantalla ancha, con antialiasing o con una resolución menor que la pantalla, en las franjas negras de los lados se veían trozos de otras imágenes (chispas, fuego, el cristal de las partículas), como una "minipantalla". También salía como ruido gris sin antialiasing. Con Direct3D 11 no.
+- **Por qué**: la vista del fondo tiene un recorte (scissor) al rectángulo 4:3 del juego, para que nada se salga a las franjas. Vulkan y Direct3D 12 hacen el borrado de la vista solo dentro de ese recorte (Direct3D 11 borra la imagen entera), así que las franjas nunca se borraban y mostraban lo que hubiera antes en esa memoria.
+- **Arreglo**: una vista nueva (`kClearView`), sin recorte, que solo borra la imagen entera (color, profundidad y plantilla) justo antes de la del fondo.

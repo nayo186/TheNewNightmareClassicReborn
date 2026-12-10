@@ -682,3 +682,8 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Para reproducir un único formato (aquí Bink), compilar FFmpeg con `--disable-everything` y activar solo su demuxer y decodificadores (más `protocol=file`, swscale y swresample) deja las cinco bibliotecas en unos 4 MB, en vez de unos 110 MB de una compilación completa. Vale para todas las plataformas.
 - En Windows no hace falta MSYS2: se compila en WSL con MinGW-w64 (`--target-os=mingw32 --cross-prefix=x86_64-w64-mingw32-`, con `-static-libgcc`). Las DLL resultantes solo importan KERNEL32, msvcrt y bcrypt, y Visual Studio enlaza con las bibliotecas de importación que `dlltool -d <x>.def` hace a partir de los `.def` que instala FFmpeg.
 - Comprobar las dependencias de las DLL nuevas con `objdump -p | grep "DLL Name"` antes de publicar: una `libgcc_s_seh-1.dll` o `libwinpthread-1.dll` que falte en el equipo del jugador impide abrir los vídeos.
+
+## bgfx: el borrado de una vista con recorte (2026-12-10)
+
+- En bgfx, el borrado de una vista (`setViewClear`) respeta su `setViewScissor` en Vulkan y Direct3D 12, pero no en Direct3D 11. Si una vista con recorte es la única que borra una imagen, lo que queda fuera del recorte guarda basura de la memoria de la tarjeta (en un juego, trozos de otras texturas). Solución: una vista anterior sin recorte, que no dibuja nada y solo borra (`touch`).
+- Probar los cambios del dibujo en todas las API: este fallo solo se veía en dos de las tres.

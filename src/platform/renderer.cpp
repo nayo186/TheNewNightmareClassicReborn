@@ -240,8 +240,11 @@ bool s_pointLightsOn = false;
 // with its own depth); the soft shadows' image, blurred across and down; the
 // picture lit by the light; then the models, the foreground and the layer
 // over everything
-constexpr bgfx::ViewId kBeamView = 0, kShadowView = 1, kShadowAcrossView = 2, kShadowDownView = 3, kPictureView = 4,
-                       kModelView = 5, kScreenView = 6, kGrainView = 7, kUiView = 8;
+// kClearView only clears the whole target before the picture's view, whose
+// clear Vulkan and Direct3D 12 keep inside its scissor (the bands beside the
+// picture would keep whatever that memory held)
+constexpr bgfx::ViewId kBeamView = 0, kShadowView = 1, kShadowAcrossView = 2, kShadowDownView = 3, kClearView = 4,
+                       kPictureView = 5, kModelView = 6, kScreenView = 7, kGrainView = 8, kUiView = 9;
 
 // Our menus' layer (setUiLayer) and its texture
 std::vector<UiPoint> s_uiPoints;
@@ -824,6 +827,7 @@ bool initRenderer(RendererChoice choice, int width, int height)
     s_started = true;
     s_width = width;
     s_height = height;
+    bgfx::setViewClear(kClearView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL, 0x000000FF, 1.0f, 0);
     bgfx::setViewClear(kPictureView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL, 0x000000FF, 1.0f, 0);
     // The stencil is kept: the shadow volumes counted in it in the picture's view
     bgfx::setViewClear(kModelView, BGFX_CLEAR_DEPTH, 0x000000FF, 1.0f, 0);
@@ -1252,11 +1256,14 @@ void drawFrame(int windowWidth, int windowHeight)
         windowHeight = height;
     }
     const bgfx::FrameBufferHandle target = scaled ? s_scaled : bgfx::FrameBufferHandle(BGFX_INVALID_HANDLE);
+    bgfx::setViewFrameBuffer(kClearView, target);
     bgfx::setViewFrameBuffer(kPictureView, target);
     bgfx::setViewFrameBuffer(kModelView, target);
     s_drawWidth = windowWidth;
     s_drawHeight = windowHeight;
 
+    bgfx::setViewRect(kClearView, 0, 0, uint16_t(windowWidth), uint16_t(windowHeight));
+    bgfx::touch(kClearView);
     bgfx::setViewRect(kPictureView, 0, 0, uint16_t(windowWidth), uint16_t(windowHeight));
     bgfx::setViewRect(kModelView, 0, 0, uint16_t(windowWidth), uint16_t(windowHeight));
     bgfx::touch(kPictureView);
