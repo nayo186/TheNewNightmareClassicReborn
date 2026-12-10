@@ -62,5 +62,11 @@ bool loadMenuFile(const std::string& dataFolder, const std::string& relativePath
 // loadMenuFile; false if there is no such file
 bool applyProviderTexts(const std::string& dataFolder, MenuFile& menu);
 
+// The console's buttons of the menu's texts as the PC's keys, for an edition
+// without those Provider texts (GOG's French one): "Bouton '<accept> pour
+// accepter" -> "ENTREE pour accepter", "Bouton <back>" -> "ECHAP". Done by
+// loadMenuFile when applyProviderTexts finds nothing
+void namePcKeys(MenuFile& menu);
+
 // A picture of the menu by its name (nullptr: none)
 const MenuPicture* menuPicture(const MenuFile& menu, const std::string& name);

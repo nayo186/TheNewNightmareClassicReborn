@@ -113,10 +113,12 @@ void check(const std::string& folderName)
         result.language = error ? EditionLanguage::Unknown
                           : size == 1007616 ? EditionLanguage::English
                           : size == 1036288 ? EditionLanguage::Spanish
+                          : size == 1011712 ? EditionLanguage::French
                                             : EditionLanguage::Unknown;
     }
     const int edition = result.language == EditionLanguage::English   ? kEnglish
                         : result.language == EditionLanguage::Spanish ? kSpanish
+                        : result.language == EditionLanguage::French  ? kFrench
                                                                    : 0;
     // What to read: the edition's files; for one not known, the files that
     // are the same in every edition, and only that the others are there
@@ -126,7 +128,7 @@ void check(const std::string& folderName)
     std::set<std::string> onlyThere;
     for (size_t k = 0; k < count; k++) {
         const KnownFile& file = files[k];
-        if (edition != 0 ? (file.editions & edition) != 0 : file.editions == (kEnglish | kSpanish))
+        if (edition != 0 ? (file.editions & edition) != 0 : file.editions == (kEnglish | kSpanish | kFrench))
             toRead.push_back(&file);
         else if (edition == 0)
             onlyThere.insert(file.name);

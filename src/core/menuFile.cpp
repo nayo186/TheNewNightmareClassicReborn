@@ -173,7 +173,8 @@ bool loadMenuFile(const std::string& dataFolder, const std::string& relativePath
     out.block.assign(d.begin() + 12, d.begin() + std::ptrdiff_t(12 + size));
     // The edition's own texts (translated ones), then the PC version's
     localizeTexts(dataFolder, relativePath, out.texts);
-    applyProviderTexts(dataFolder, out);
+    if (!applyProviderTexts(dataFolder, out))
+        namePcKeys(out);
     // The pictures: the DR2D chunk after the DRAM one (a G3DB may come between)
     const char tag[] = "DR2D";
     const auto found = std::search(d.begin() + std::min(d.size(), 12 + size + 4 * pointers), d.end(), tag, tag + 4);
@@ -188,6 +189,31 @@ const MenuPicture* menuPicture(const MenuFile& menu, const std::string& name)
         if (p.name == name)
             return &p;
     return nullptr;
+}
+
+namespace {
+
+// Each text's console buttons as the PC's keys, where the edition has no
+// Provider texts for its menus (GOG's French one: its executable looks for
+// them, but they are not installed): the button codes 0xB2 (accept) and 0xB9
+// (back) with the words around them, as the French executable names the keys
+// in its own texts ("Appuyez sur ENTREE", "Echap")
+void replaceAll(std::string& text, const std::string& from, const std::string& to)
+{
+    for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size()))
+        text.replace(at, from.size(), to);
+}
+
+}  // namespace
+
+void namePcKeys(MenuFile& menu)
+{
+    for (std::string& text : menu.texts) {
+        replaceAll(text, "Bouton '\xB2", "ENTREE");
+        replaceAll(text, "Bouton \xB2", "ENTREE");
+        replaceAll(text, "Bouton \xB9", "ECHAP");
+        replaceAll(text, "touche \xB2", "touche ENTREE");
+    }
 }
 
 bool applyProviderTexts(const std::string& dataFolder, MenuFile& menu)

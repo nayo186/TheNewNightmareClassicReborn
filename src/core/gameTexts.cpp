@@ -68,7 +68,9 @@ GameLanguage readLanguage(const std::filesystem::path& folder, size_t exeSize)
         if (text.find("\"en-US\"") != std::string::npos)
             return GameLanguage::English;
     }
-    return exeSize == 1036288 ? GameLanguage::Spanish : GameLanguage::English;
+    return exeSize == 1036288   ? GameLanguage::Spanish
+           : exeSize == 1011712 ? GameLanguage::French
+                                : GameLanguage::English;
 }
 
 // Provider\locale (FUN_004aa0f8): 1, 2000, the number of texts, a u32 per

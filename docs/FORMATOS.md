@@ -412,7 +412,13 @@ Se estudió primero con la **versión española de GOG**; desde el 2026-11-23 el
 6. Las **voces** (`Dialog\`, nombres como `AL_ING_01.wav`) y los vídeos pueden ser distintos por idioma; sin comprobar.
 7. Para cada idioma hay que ver si su ejecutable usa `locale` (como el español) o los textos del nivel (como el inglés): el motor tendrá que saber qué versión tiene delante (por el tamaño y CRC de `alone4.exe`, o por el idioma del `goggame-*.info`).
 8. Las **direcciones** de `docs/ALONE4_EXE.md` son del ejecutable español; las de otros idiomas no coinciden.
-9. Ya están comparadas inglés y español; para los demás idiomas hace falta instalar cada versión en GOG y comparar igual (`alone4.exe`, `Dialog\`, `movies\`, `Sound2\`, `Provider\`).
+9. Ya están comparadas inglés, español y francés (ver abajo); para los demás idiomas hace falta instalar cada versión en GOG y comparar igual (`alone4.exe`, `Dialog\`, `movies\`, `Sound2\`, `Provider\`).
+
+**La edición francesa de GOG** (comparada el 2026-12-10 con la inglesa; sus archivos distintos guardados aparte, fuera del repositorio):
+
+- `alone4.exe` de **1.011.712 bytes** (inglés 1.007.616, español 1.036.288); 1.899 archivos distintos: `Dialog\` (1.445 voces), `levels\` (184), `item\` (158), `int\` (48), `book\` (47), 8 vídeos, `menu\` (3), un sonido.
+- **Es una traducción "nativa", como la inglesa**: sus textos van dentro de cada archivo (niveles, objetos, menús, libros) y **no trae la carpeta `Provider`** (ni `locale` ni los textos de PC de los menús, `1e292.txt` y `e274f.txt`), aunque su ejecutable nombra `\Provider`.
+- Sin esos textos de PC, los menús dejan los de la versión de consola: "Bouton '`\xB2` pour accepter - Bouton `\xB9` pour annuler" (`\xB2` y `\xB9`, los botones de aceptar y volver) en `menu\ingame2`, y muchos de la Dreamcast que el motor no muestra (VM, compartimento del CD). El motor los cambia por las teclas del PC con los nombres del propio ejecutable francés ("ENTREE", "Echap"): `namePcKeys` en `core/menuFile`.
 
 ## Pendientes
 

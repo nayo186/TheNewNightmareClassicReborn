@@ -112,7 +112,7 @@ The launcher turns with the phone; the game is always on its side. The controls 
 
 ### Checking the game files
 
-When you choose the game's folder (and when the launcher opens), the launcher compares every file of the game with those of the GOG editions, by size and checksum (the English and Spanish ones; of the French one, the files that are the same in every language). The first time it reads the whole game (up to a minute); then it remembers what it read (`UserData\fileCheck.cfg`) and only reads again the files that changed. At the bottom it says which edition and language it found, and whether all the files are right.
+When you choose the game's folder (and when the launcher opens), the launcher compares every file of the game with those of the GOG editions, by size and checksum (the English, Spanish and French ones). The first time it reads the whole game (up to a minute); then it remembers what it read (`UserData\fileCheck.cfg`) and only reads again the files that changed. At the bottom it says which edition and language it found, and whether all the files are right.
 
 If some are **missing or differ**, the launcher warns before playing: the game may not work, get stuck or close. Installing the game again from GOG fixes it; **Play anyway** plays it as it is (a copy of the CD, or files you changed on purpose).
 

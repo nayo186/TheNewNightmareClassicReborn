@@ -7,9 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 
-// The editions (bits): GOG's English and Spanish ones. The French one is not
-// known yet: its files that are the same in every language are checked
-enum KnownEdition : uint8_t { kEnglish = 1, kSpanish = 2 };
+// The editions (bits): GOG's English, Spanish and French ones
+enum KnownEdition : uint8_t { kEnglish = 1, kSpanish = 2, kFrench = 4 };
 
 struct KnownFile {
     const char* name;  // from the game's folder, with '/'

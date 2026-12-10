@@ -6016,6 +6016,12 @@ void showItemModel(Viewer& v, Viewer::ShownItem& shown, int item)
         return;
     shown = Viewer::ShownItem();
     shown.item = item;
+    // The new model takes the old one's place in memory: the textures the
+    // renderer was given for that place are not its own
+    if (v.inventoryTextures == &shown.model)
+        v.inventoryTextures = nullptr;
+    if (&shown == &v.pickupShown)
+        v.texturedModels.clear();
     std::vector<SkeletonModel> models;
     if (item >= 0 && loadBankModels(v.data, "item/IT3D_" + std::to_string(item), models) && !models.empty()) {
         shown.model = std::move(models[0]);

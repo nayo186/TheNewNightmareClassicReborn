@@ -859,3 +859,15 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba**: en pantalla ancha, con antialiasing o con una resolución menor que la pantalla, en las franjas negras de los lados se veían trozos de otras imágenes (chispas, fuego, el cristal de las partículas), como una "minipantalla". También salía como ruido gris sin antialiasing. Con Direct3D 11 no.
 - **Por qué**: la vista del fondo tiene un recorte (scissor) al rectángulo 4:3 del juego, para que nada se salga a las franjas. Vulkan y Direct3D 12 hacen el borrado de la vista solo dentro de ese recorte (Direct3D 11 borra la imagen entera), así que las franjas nunca se borraban y mostraban lo que hubiera antes en esa memoria.
 - **Arreglo**: una vista nueva (`kClearView`), sin recorte, que solo borra la imagen entera (color, profundidad y plantilla) justo antes de la del fondo.
+
+## Edición francesa de GOG: la ayuda de la pausa sin teclas y el launcher sin conocerla (2026-12-10)
+
+- **Qué pasaba**: con la edición francesa, la línea de ayuda de la pausa y de las opciones decía "Bouton ' pour accepter - Bouton   pour annuler", sin la tecla. El launcher no reconocía la edición (la daba por desconocida y solo revisaba los archivos comunes), y sin GOG el juego la tomaba por inglesa.
+- **Por qué**: la edición inglesa trae en `Provider\` los textos de PC de los menús ("ENTER to accept"), que el motor pone en lugar de los de consola; la francesa no trae esa carpeta, y sus textos llevan los códigos de los botones de la consola (`\xB2`, `\xB9`), que la fuente no dibuja. La tabla de archivos del launcher solo tenía las ediciones inglesa y española.
+- **Arreglo**: `namePcKeys` (core/menuFile) cambia esas frases por "ENTREE pour accepter - ECHAP pour annuler" cuando no hay textos de `Provider`. `tools/makeKnownFiles.py` lee también la instalación francesa entera: la tabla tiene `kFrench` (1.896 archivos propios; los de `Provider`, solo inglés y español), y el launcher y el juego reconocen su `alone4.exe` (1.011.712 bytes).
+
+## Al examinar varios objetos seguidos, el segundo salía con las texturas del primero (2026-12-10)
+
+- **Qué pasaba**: en el inventario, al examinar un objeto y luego otro (por ejemplo, documentos seguidos), el segundo se dibujaba con las texturas del primero (el plano de Shadow Island con trozos de otra imagen). Pasaba sobre todo sin arma en la mano; venía de siempre.
+- **Por qué**: la pantalla del inventario solo volvía a dar las texturas al dibujo si cambiaba la **dirección en memoria** del modelo. El modelo examinado se guarda siempre en el mismo sitio (`examinedShown`), así que un objeto nuevo tenía la misma dirección y se quedaban las texturas viejas. Con un arma en la mano se arreglaba solo, porque su modelo (en otro sitio) se dibujaba entre medias.
+- **Arreglo**: `showItemModel` olvida las texturas dadas a ese sitio cuando carga otro modelo en él (y lo mismo con el objeto que se recoge).

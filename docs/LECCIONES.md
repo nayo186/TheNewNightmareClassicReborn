@@ -687,3 +687,13 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 
 - En bgfx, el borrado de una vista (`setViewClear`) respeta su `setViewScissor` en Vulkan y Direct3D 12, pero no en Direct3D 11. Si una vista con recorte es la única que borra una imagen, lo que queda fuera del recorte guarda basura de la memoria de la tarjeta (en un juego, trozos de otras texturas). Solución: una vista anterior sin recorte, que no dibuja nada y solo borra (`touch`).
 - Probar los cambios del dibujo en todas las API: este fallo solo se veía en dos de las tres.
+
+## Ediciones de otros idiomas: compararlas enteras (2026-12-10)
+
+- Una traducción no tiene por qué parecerse a otra: la española de *The New Nightmare* cambia solo voces, vídeos y el ejecutable (y trae sus textos en un archivo aparte), mientras que la francesa cambia también niveles, objetos, libros y menús, y no trae esa carpeta. Comparar cada edición entera con la base, archivo por archivo (tamaño y CRC), y guardar aparte solo lo que cambia.
+- En la tabla de archivos conocidos de un launcher, no dar por hecho que lo que falta en la lista de cambios de una edición es igual al de la base: también puede faltar en esa edición. Leer la instalación entera.
+- Los juegos de PC que vienen de consola guardan a veces los textos de la consola con códigos de botón; si la edición no trae los de PC, cambiarlos por los nombres de las teclas que usa el propio ejecutable de ese idioma.
+
+## Saber si cambió lo que se dibuja: no por la dirección en memoria (2026-12-10)
+
+- Guardar "de qué objeto son las texturas que tiene la tarjeta" con un puntero falla si el objeto se sustituye en el mismo sitio (una variable que se reutiliza): la dirección no cambia y las texturas viejas se quedan. Al cambiar el contenido, olvidar también lo guardado para esa dirección (o guardar un número que cambie con cada carga).
