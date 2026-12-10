@@ -1,5 +1,7 @@
 #include "audio.h"
 
+#include "dataFile.h"
+
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -196,7 +198,9 @@ int loadSound(const std::string& path)
     SDL_AudioSpec spec;
     Uint8* data = nullptr;
     Uint32 length = 0;
-    if (!SDL_LoadWAV(path.c_str(), &spec, &data, &length))
+    // Through readDataFile: the language pack in use may have it
+    std::vector<uint8_t> file;
+    if (!readDataFile(path, file) || !SDL_LoadWAV_IO(SDL_IOFromConstMem(file.data(), file.size()), true, &spec, &data, &length))
         return -1;
     const int number = keepSound(spec, data, int(length));
     SDL_free(data);

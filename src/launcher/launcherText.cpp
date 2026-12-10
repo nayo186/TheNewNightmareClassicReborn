@@ -115,6 +115,8 @@ const char* const kTexts[][3] = {
     { "Android's installer will ask you to confirm the update to %s.",
       "El instalador de Android te pedirá confirmar la actualización a la %s.",
       "L'installateur d'Android vous demandera de confirmer la mise à jour vers la %s." },
+    { "Game language", "Idioma del juego", "Langue du jeu" },
+    { "%s (the game's)", "%s (el del juego)", "%s (celle du jeu)" },
 };
 
 }  // namespace

@@ -87,7 +87,8 @@ It finds the game by itself: the folder it used before, the package's `UserData\
 
 - `--data "<folder of the game>"`: another copy of the game;
 - `--renderer d3d11|d3d12|vulkan` (Windows) or `vulkan|opengl` (Linux): another graphics API for that session;
-- `--original-keys`: the keys chosen in the original game (its `keys.bin`) instead of ours.
+- `--original-keys`: the keys chosen in the original game (its `keys.bin`) instead of ours;
+- `--language French`: the language pack `UserData\Languages\French.language` (see [Languages](#languages)).
 
 ### On macOS (experimental)
 
@@ -119,6 +120,7 @@ If some are **missing or differ**, the launcher warns before playing: the game m
 ### Languages
 
 - **The game** speaks and reads in the language of your copy: English, Spanish or French (texts, voices and the videos of that edition). To play in another language, install that one from GOG (in GOG Galaxy, the game's settings, *Language*).
+- **Several languages with one copy:** with another edition installed for a moment, `python tools/makeLanguagePack.py "<its GOG folder>" French.language` keeps its own files (about 450 MB for the French one) in one **language pack**. Put it in `UserData\Languages`, and the launcher shows **Game language** to choose it (or start the game with `--language French`). See the [modding guide](MODDING.md#language-packs-language).
 - **The menus we added** (Video, Controller Setup, the tools menu) follow the language of the game.
 - **The launcher**: **Interface**, at its top right (English, Spanish or French).
 
@@ -195,12 +197,13 @@ Nothing is ever written to the game's folder. Everything the programs write goes
 ```
 UserData/
 ├── settings.ini                  the game's options
-├── launcher.ini                  the launcher's language and the game's folder
+├── launcher.ini                  the launcher's language, the game's folder and language
 ├── fileCheck.cfg                 what the launcher's check read (to be quick the next time)
 ├── play.log                      the log of the last session (play.prev.log: the one before)
 ├── quick.sav                     the quick save (F5)
 ├── save00.sav ... save15.sav     the talisman's slots
 ├── nayo_NewNightmareV1.texture   the improved backgrounds, if downloaded
+├── Languages/                    language packs (French.language...)
 ├── Backgrounds/ Masks/
 │   Textures/ Menus/              your own pictures (see the modding guide)
 ├── Exports/                      what F1 exports

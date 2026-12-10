@@ -99,6 +99,35 @@ bool ZipArchive::open(const std::filesystem::path& path)
     return true;
 }
 
+namespace {
+
+// Where a file's bytes start: after its local header, whose name and extra
+// field may differ in length from the index's
+bool dataStart(std::ifstream& file, const ZipArchive::Entry& entry, uint64_t& start)
+{
+    uint8_t header[30];
+    file.seekg(std::streamoff(entry.headerOffset));
+    file.read(reinterpret_cast<char*>(header), sizeof(header));
+    if (!file || get32(header) != 0x04034b50)
+        return false;
+    start = entry.headerOffset + 30 + get16(header + 26) + get16(header + 28);
+    return true;
+}
+
+} // namespace
+
+bool ZipArchive::storedPlace(const std::string& name, uint64_t& start, uint64_t& size) const
+{
+    const auto found = entries_.find(key(name));
+    if (found == entries_.end() || found->second.method != 0)
+        return false;
+    std::ifstream file(path_, std::ios::binary);
+    if (!dataStart(file, found->second, start))
+        return false;
+    size = found->second.size;
+    return true;
+}
+
 bool ZipArchive::read(const std::string& name, std::vector<uint8_t>& data) const
 {
     const auto found = entries_.find(key(name));
@@ -108,12 +137,10 @@ bool ZipArchive::read(const std::string& name, std::vector<uint8_t>& data) const
     if (entry.method != 0 && entry.method != 8)
         return false;
     std::ifstream file(path_, std::ios::binary);
-    uint8_t header[30];
-    file.seekg(std::streamoff(entry.headerOffset));
-    file.read(reinterpret_cast<char*>(header), sizeof(header));
-    if (!file || get32(header) != 0x04034b50)
+    uint64_t start = 0;
+    if (!dataStart(file, entry, start))
         return false;
-    file.seekg(std::streamoff(entry.headerOffset + 30 + get16(header + 26) + get16(header + 28)));
+    file.seekg(std::streamoff(start));
     std::vector<uint8_t> packed(entry.packedSize);
     file.read(reinterpret_cast<char*>(packed.data()), entry.packedSize);
     if (!file)

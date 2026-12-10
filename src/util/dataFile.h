@@ -7,7 +7,12 @@
 #include <string>
 #include <vector>
 
-// Contents of a file, unpacked if it is gzip. False if it cannot be read or
+// Whether a file of the game is there (in the language pack in use, or on
+// disk)
+bool dataFileExists(const std::string& path);
+
+// Contents of a file (from the language pack in use if it has it:
+// languagePack.h), unpacked if it is gzip. False if it cannot be read or
 // its gzip is damaged
 bool readDataFile(const std::string& path, std::vector<uint8_t>& out);
 

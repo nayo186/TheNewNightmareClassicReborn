@@ -90,9 +90,8 @@ std::string XaVoices::dialogFile(int voice) const
     if (file < 0 || size_t(file) >= dialogNames_.size() || entry < 0 || size_t(entry) >= dialogNames_[size_t(file)].size()
         || dialogNames_[size_t(file)][size_t(entry)].empty())
         return {};
-    const std::filesystem::path path = gamePath(dialogFolder_ + "/" + dialogNames_[size_t(file)][size_t(entry)] + ".wav");
-    std::error_code error;
-    return std::filesystem::exists(path, error) ? path.string() : std::string();
+    const std::string path = dialogFolder_ + "/" + dialogNames_[size_t(file)][size_t(entry)] + ".wav";
+    return dataFileExists(path) ? path : std::string();
 }
 
 bool XaVoices::read(int voice, std::vector<int16_t>& samples, int& rate) const

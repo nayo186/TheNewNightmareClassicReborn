@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "gamePath.h"
+#include "languagePack.h"
 
 #if NEWNIGHTMARE_VIDEO
 
@@ -24,6 +25,8 @@ extern "C" {
 
 #include <algorithm>
 #include <deque>
+#include <fstream>
+#include <memory>
 
 namespace {
 
@@ -45,6 +48,80 @@ std::deque<Picture> s_pictures;  // decoded, waiting for their time
 bool s_ended = false;            // no more packets
 
 constexpr int kRate = 44100;
+
+// A video read straight from the language pack: its bytes, from start to
+// start + size of the pack's file, given to FFmpeg as if they were a file
+struct PackedVideo {
+    std::ifstream file;
+    int64_t start = 0, size = 0, at = 0;
+};
+std::unique_ptr<PackedVideo> s_packed;
+AVIOContext* s_io = nullptr;
+
+int readPacked(void* opaque, uint8_t* buffer, int wanted)
+{
+    PackedVideo& v = *static_cast<PackedVideo*>(opaque);
+    const int64_t left = v.size - v.at;
+    if (left <= 0)
+        return AVERROR_EOF;
+    const int count = int(std::min<int64_t>(wanted, left));
+    v.file.clear();
+    v.file.seekg(std::streamoff(v.start + v.at));
+    v.file.read(reinterpret_cast<char*>(buffer), count);
+    const int read = int(v.file.gcount());
+    v.at += read;
+    return read > 0 ? read : AVERROR_EOF;
+}
+
+int64_t seekPacked(void* opaque, int64_t offset, int whence)
+{
+    PackedVideo& v = *static_cast<PackedVideo*>(opaque);
+    if (whence & AVSEEK_SIZE)
+        return v.size;
+    switch (whence & ~AVSEEK_FORCE) {
+    case SEEK_SET: break;
+    case SEEK_CUR: offset += v.at; break;
+    case SEEK_END: offset += v.size; break;
+    default: return -1;
+    }
+    if (offset < 0 || offset > v.size)
+        return -1;
+    v.at = offset;
+    return offset;
+}
+
+// Opens the video of the pack's file for FFmpeg; false if the pack does not
+// have it (it is read from the game's folder then)
+bool openPackedVideo(const std::string& path)
+{
+    std::filesystem::path pack;
+    uint64_t start = 0, size = 0;
+    if (!languagePackPlace(path, pack, start, size))
+        return false;
+    s_packed = std::make_unique<PackedVideo>();
+    s_packed->file.open(pack, std::ios::binary);
+    s_packed->start = int64_t(start);
+    s_packed->size = int64_t(size);
+    constexpr int kBuffer = 65536;
+    uint8_t* buffer = static_cast<uint8_t*>(av_malloc(kBuffer));
+    s_io = buffer ? avio_alloc_context(buffer, kBuffer, 0, s_packed.get(), readPacked, nullptr, seekPacked) : nullptr;
+    s_format = s_io ? avformat_alloc_context() : nullptr;
+    if (!s_packed->file || !s_format) {
+        if (!s_io)
+            av_free(buffer);
+        return false;
+    }
+    s_format->pb = s_io;
+    return avformat_open_input(&s_format, nullptr, nullptr, nullptr) >= 0;  // frees s_format if it fails
+}
+
+void closePackedVideo()
+{
+    if (s_io)
+        av_freep(&s_io->buffer);
+    avio_context_free(&s_io);
+    s_packed.reset();
+}
 
 // The pictures of a decoded frame, as RGBA
 void keepPicture(const AVFrame* f)
@@ -140,7 +217,12 @@ AVCodecContext* openDecoder(int stream)
 bool openVideo(const std::string& path)
 {
     closeVideo();
-    if (avformat_open_input(&s_format, gamePath(path).c_str(), nullptr, nullptr) < 0)
+    if (languagePackHas(path)) {
+        if (!openPackedVideo(path)) {
+            closeVideo();
+            return false;
+        }
+    } else if (avformat_open_input(&s_format, gamePath(path).c_str(), nullptr, nullptr) < 0)
         return false;
     if (avformat_find_stream_info(s_format, nullptr) < 0) {
         closeVideo();
@@ -201,6 +283,7 @@ void closeVideo()
     av_frame_free(&s_frame);
     if (s_format)
         avformat_close_input(&s_format);
+    closePackedVideo();  // after the format, which reads through it
     s_videoStream = s_audioStream = -1;
     s_ended = false;
 }

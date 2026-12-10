@@ -34,6 +34,11 @@ public:
     // it is not there or cannot be read
     bool read(const std::string& name, std::vector<uint8_t>& data) const;
 
+    // Where the bytes of a stored (not compressed) file start in the ZIP and
+    // how many they are, to read them straight from it; false if it is not
+    // there or is compressed
+    bool storedPlace(const std::string& name, uint64_t& start, uint64_t& size) const;
+
     // The name as the index keeps it: lower case, '/'
     static std::string key(std::string name);
 

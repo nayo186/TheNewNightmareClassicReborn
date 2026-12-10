@@ -69,6 +69,7 @@
 #include "puzzleView.h"
 #include "bookReader.h"
 #include "itemFile.h"
+#include "languagePack.h"
 #include "saveGame.h"
 #include "settings.h"
 #include "gameFolder.h"
@@ -8455,12 +8456,13 @@ int main(int argc, char* argv[])
     std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test
     bool originalKeys = false;
     bool rendererCheck = false;
+    std::string language;  // --language: a pack of UserData\Languages (French.language)
 #if defined(__ANDROID__)
     // The launcher's screen first; with arguments given to the app (adb:
     // am start ... --es args "...") the game starts at once
     if (argc <= 1) {
         std::string folder;
-        if (!launcherMain(folder))
+        if (!launcherMain(folder, language))
             std::_Exit(0);
         viewer.data = folder;
     }
@@ -8472,6 +8474,8 @@ int main(int argc, char* argv[])
             renderer = parseRendererChoice(argv[++i]);
         else if (std::strcmp(argv[i], "--original-keys") == 0)
             originalKeys = true;
+        else if (std::strcmp(argv[i], "--language") == 0 && i + 1 < argc)
+            language = argv[++i];
         else if (std::strcmp(argv[i], "--check-renderer") == 0)
             rendererCheck = true;
 #if NEWNIGHTMARE_DEV_TOOLS
@@ -8537,6 +8541,16 @@ int main(int argc, char* argv[])
             viewer.settings.gameFolder = viewer.data;
             saveSettings(viewer.settings);
         }
+    }
+    // Another edition's language (UserData\Languages\<language>.language):
+    // its files are read instead of the game's
+    if (!language.empty()) {
+        const std::filesystem::path pack = std::filesystem::u8path(userDataFolder() + "Languages/" + language + ".language");
+        if (openLanguagePack(viewer.data, pack))
+            playLogLine("language pack: Languages/" + language + ".language ("
+                        + std::to_string(languagePackFileCount()) + " files)");
+        else
+            playLogLine("language pack not found or not a pack: Languages/" + language + ".language");
     }
     if (!hasGame(viewer.data) || (viewer.levels = levelNumbers(viewer.data)).empty()) {
         showErrorMessage(kTitle, "The game was not found in:\n" + viewer.data

@@ -2,6 +2,7 @@
 
 #include "dataFile.h"
 #include "gameExecutable.h"
+#include "languagePack.h"
 
 #include <algorithm>
 #include <cctype>
@@ -58,7 +59,11 @@ std::string tablePath(const std::string& relativePath)
 
 GameLanguage readLanguage(const std::filesystem::path& folder, size_t exeSize)
 {
-    std::ifstream in(folder / "goggame-1207658874.info", std::ios::binary);
+    // With a language pack, its alone4.exe says it (GOG's file is the
+    // installation's)
+    std::ifstream in;
+    if (languagePackPath().empty())
+        in.open(folder / "goggame-1207658874.info", std::ios::binary);
     if (in) {
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (text.find("\"es-ES\"") != std::string::npos)

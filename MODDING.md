@@ -11,8 +11,9 @@ This guide is for anyone who wants to change how *Alone in the Dark: The New Nig
 | Textures of the 3D models (characters, monsters, weapons, objects) | `UserData\Textures` | [Model textures](#model-textures) |
 | Pictures of the menus (the title's logo, the book, the portraits) | `UserData\Menus` | [Menu pictures](#menu-pictures) |
 | All of them in one file (texture pack) | `UserData\<name>.texture` | [Texture packs](#texture-packs-texture) |
+| Another edition's language (language pack) | `UserData\Languages\<language>.language` | [Language packs](#language-packs-language) |
 
-**Not yet:** the sounds, the music, the videos and the texts.
+**Not yet:** the sounds, the music, the videos and the texts (but a whole language of another edition can be added: [language packs](#language-packs-language)).
 
 ## Where your files go
 
@@ -23,6 +24,7 @@ UserData/
 ├── Masks/                        masks (PNG)
 ├── Textures/                     textures of the 3D models
 ├── Menus/                        pictures of the menus
+├── Languages/                    language packs (French.language...)
 └── Exports/                      what F1 exports: the originals, to use as a base
     ├── Backgrounds/  Masks/  Textures/  Menus/
 ```
@@ -105,6 +107,17 @@ It is an ordinary ZIP file with another extension, its files kept **without comp
 - `play.log` says which packs were found when the game opens: `texture pack mypack.texture: 710 pictures`. A pack added while the game runs is read the next time it opens.
 - **The improved backgrounds** are a texture pack the launcher can download: **HD backgrounds** → **Download**. It goes to `UserData` like any other pack, and **Remove** deletes it.
 - **To remove a pack**, delete its file. To stop using it for a while, rename its extension (e.g. `.texture.off`).
+
+## Language packs (.language)
+
+A language pack is one GOG edition's own files (its voices, texts, levels, objects, books, menus, videos and `alone4.exe`) in a single file. With it, any other edition plays in that language: the game reads every file the pack has from it instead of the game's folder.
+
+- **Making one:** install that language from GOG for a moment (GOG Galaxy, the game's settings, *Language*), then `python tools/makeLanguagePack.py "<the game's GOG folder>" French.language`. It takes only the files that are not the same in every edition, as the launcher knows them (the French one: 1,896 files, about 450 MB). Then the game can go back to your usual language.
+- **Where:** `UserData\Languages\<language>.language`, e.g. `UserData\Languages\French.language`.
+- **Choosing it:** the launcher shows **Game language** under **Play** when there is a pack: the game's own language, or each pack. Without the launcher: `NewNightmare.exe --language French`.
+- It is a ZIP without compression, like a texture pack; the videos are played straight from it.
+- `play.log` says it is used: `language pack: Languages/French.language (1896 files)`.
+- These are the game's own files: share a pack only with whoever owns that edition, never publicly.
 
 ## Sharing a mod
 

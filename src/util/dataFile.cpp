@@ -1,8 +1,10 @@
 #include "dataFile.h"
 
 #include "gamePath.h"
+#include "languagePack.h"
 
 #include <cstdio>
+#include <filesystem>
 
 #include <zlib.h>
 
@@ -10,6 +12,8 @@ namespace {
 
 bool readRaw(const std::string& path, std::vector<uint8_t>& out)
 {
+    if (readLanguagePackFile(path, out))
+        return true;
     FILE* file = std::fopen(gamePath(path).c_str(), "rb");
     if (!file)
         return false;
@@ -48,6 +52,12 @@ bool gunzip(const std::vector<uint8_t>& packed, std::vector<uint8_t>& out)
 }
 
 } // namespace
+
+bool dataFileExists(const std::string& path)
+{
+    std::error_code error;
+    return languagePackHas(path) || std::filesystem::exists(gamePath(path), error);
+}
 
 bool readDataFile(const std::string& path, std::vector<uint8_t>& out)
 {

@@ -39,6 +39,7 @@
 #include "stb_image.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cstdio>
 #include <cstring>
@@ -46,6 +47,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -89,6 +91,7 @@ enum class Panel { None, Warning, About, Update, Pack, Import };
 struct Launcher {
     LauncherLanguage language = LauncherLanguage::English;
     std::string folder;  // the game's (UTF-8); "" if not found
+    std::string gameLanguage;  // a pack of UserData\Languages ("French"); "" for the edition's own
     bool playAsked = false;  // Play pressed while the files were checked
     Panel panel = Panel::None;
     uint64_t checkStarted = 0;
@@ -120,12 +123,40 @@ void loadSettings(Launcher& l)
             l.language = LauncherLanguage(std::clamp(std::atoi(line.c_str() + 9), 0, 2));
         else if (line.rfind("game=", 0) == 0)
             l.folder = line.substr(5);
+        else if (line.rfind("gameLanguage=", 0) == 0)
+            l.gameLanguage = line.substr(13);
     }
 }
 
 void saveSettings(const Launcher& l)
 {
-    writeUserText(kSettingsFile, "language=" + std::to_string(int(l.language)) + "\ngame=" + l.folder + "\n");
+    writeUserText(kSettingsFile, "language=" + std::to_string(int(l.language)) + "\ngame=" + l.folder
+                                     + "\ngameLanguage=" + l.gameLanguage + "\n");
+}
+
+// The language packs of UserData\Languages (their names: "French" for
+// French.language), in order
+std::vector<std::string> languagePacks()
+{
+    std::vector<std::string> names;
+    std::error_code error;
+    for (std::filesystem::directory_iterator it(std::filesystem::u8path(userDataFolder() + "Languages"), error), end; !error && it != end;
+         it.increment(error)) {
+        std::string extension = it->path().extension().u8string();
+        for (char& c : extension)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (extension == ".language" && it->is_regular_file(error))
+            names.push_back(it->path().stem().u8string());
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// The chosen pack if it is still there ("" for the edition's own)
+std::string chosenPack(const Launcher& l)
+{
+    const std::vector<std::string> packs = languagePacks();
+    return std::find(packs.begin(), packs.end(), l.gameLanguage) != packs.end() ? l.gameLanguage : std::string();
 }
 
 const char* text(const Launcher& l, LauncherText t)
@@ -322,7 +353,9 @@ void play(Launcher& l)
 #else
     const std::string program = programFolder() + "NewNightmare";
 #endif
-    const char* args[] = { program.c_str(), "--data", l.folder.c_str(), nullptr };
+    const std::string pack = chosenPack(l);
+    const char* args[] = { program.c_str(), "--data", l.folder.c_str(), pack.empty() ? nullptr : "--language",
+                           pack.c_str(), nullptr };
     // Without a console (the launcher has none): SDL's default, the
     // launcher's own, cannot be given and the game would not start
     SDL_PropertiesID props = SDL_CreateProperties();
@@ -554,6 +587,48 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     else
         wrappedText(f.small, 720, 480, 320, kDim, text(l, LauncherText::OptionsInGame));
 
+    // The game's language: the edition's own or a language pack
+    // (UserData\Languages\<language>.language), shown only when there is one
+    const std::vector<std::string> packs = languagePacks();
+    if (!packs.empty()) {
+        auto packName = [&](const std::string& pack) -> std::string {
+            std::string lower = pack;
+            for (char& c : lower)
+                c = char(std::tolower(static_cast<unsigned char>(c)));
+            if (lower == "english")
+                return text(l, LauncherText::LanguageEnglish);
+            if (lower == "spanish")
+                return text(l, LauncherText::LanguageSpanish);
+            if (lower == "french")
+                return text(l, LauncherText::LanguageFrench);
+            return pack;
+        };
+        char own[128];
+        std::snprintf(own, sizeof(own), text(l, LauncherText::EditionLanguage),
+                      state.finished ? languageOfGame(l, state.language) : "...");
+        const std::string chosen = chosenPack(l);
+        const std::string shown = chosen.empty() ? std::string(own) : packName(chosen) + " (.language)";
+        const char* label = text(l, LauncherText::GameLanguage);
+        const float ly = column ? py1 + 56 : py1 + 22;
+        textAt(f.small, gx, ly + 4, kDim, label);
+        ImGui::SetCursorScreenPos(U(gx + textWidth(f.small, label) + 14, ly));
+        ImGui::SetNextItemWidth(220 * s_scale);
+        ImGui::BeginDisabled(busy);
+        if (ImGui::BeginCombo("##gameLanguage", shown.c_str())) {
+            if (ImGui::Selectable(own, chosen.empty())) {
+                l.gameLanguage.clear();
+                saveSettings(l);
+            }
+            for (const std::string& pack : packs)
+                if (ImGui::Selectable((packName(pack) + " (.language)##" + pack).c_str(), pack == chosen)) {
+                    l.gameLanguage = pack;
+                    saveSettings(l);
+                }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+    }
+
     // Bottom: the game's folder and its files, Browse..., About, Exit (upright:
     // the folder on one line, the buttons under it)
     const float barTop = column ? s_columnHeight - 130 : 620, barBottom = column ? s_columnHeight - 30 : 680;
@@ -717,7 +792,7 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
 }  // namespace
 
 #if defined(__ANDROID__)
-bool launcherMain(std::string& gameFolder)
+bool launcherMain(std::string& gameFolder, std::string& language)
 {
     if (!SDL_Init(SDL_INIT_VIDEO))
         return false;
@@ -906,6 +981,7 @@ int main(int argc, char* argv[])
     SDL_DestroyWindow(window);
 #if defined(__ANDROID__)
     gameFolder = l.folder;
+    language = chosenPack(l);
     return l.played;
 #else
     SDL_Quit();

@@ -697,3 +697,10 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 ## Saber si cambió lo que se dibuja: no por la dirección en memoria (2026-12-10)
 
 - Guardar "de qué objeto son las texturas que tiene la tarjeta" con un puntero falla si el objeto se sustituye en el mismo sitio (una variable que se reutiliza): la dirección no cambia y las texturas viejas se quedan. Al cambiar el contenido, olvidar también lo guardado para esa dirección (o guardar un número que cambie con cada carga).
+
+## Paquetes de idioma: otra edición encima de la del jugador (2026-12-10)
+
+- Si una traducción cambia archivos del juego con **los mismos nombres** (voces, niveles, vídeos y el ejecutable), basta una capa encima: un ZIP sin comprimir con los archivos de esa edición que se lee antes que la carpeta del juego. Para que sirva encima de cualquier edición, meter todo archivo que **no sea igual en todas** (no solo lo que cambia frente a una), sacándolo de la tabla de archivos conocidos del launcher.
+- Todo tiene que pasar por una sola función de lectura: los sitios que abrían archivos por su cuenta (WAV con `SDL_LoadWAV(ruta)`, vídeos con FFmpeg) se saltaban la capa. Los WAV se leen a memoria y se abren con `SDL_LoadWAV_IO(SDL_IOFromConstMem(...))`.
+- FFmpeg lee un vídeo de dentro de un ZIP sin extraerlo con un `AVIOContext` propio (`avio_alloc_context` con funciones de leer y buscar sobre el trozo del ZIP, que responden a `AVSEEK_SIZE`): sirve cualquier archivo guardado sin compresión. Al cerrar, liberar el búfer y el contexto aparte (`avformat_close_input` no los libera).
+- El idioma de la edición no se puede sacar de un archivo de la instalación (el `goggame-*.info` de GOG) cuando hay un paquete encima: sale del ejecutable que se usa.
