@@ -43,6 +43,16 @@ enum class OwnText {
     BackgroundsSection,
     BackgroundsHelp,
     ToolsKeys,
+    TouchAim,    // the buttons of the pad on a touch screen
+    TouchRadio,
+    TouchMap,
+    TouchPause,
+    TurnAround,  // Controller Setup: the turn round, not a key of its own
+    Keyboard,    // Controller Setup's two pages
+    Controller,
+    PadMove,     // what the pad's fixed parts do
+    PadWalkTurn,
+    PadTools,
     Count
 };
 

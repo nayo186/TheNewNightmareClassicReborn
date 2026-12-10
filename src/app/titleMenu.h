@@ -7,6 +7,7 @@
 // studied yet. Its title has a model of seven rays of light (the G3DB of
 // menu2) that it moves behind the logo; here they are drawn flat, swaying.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -114,6 +115,12 @@ struct TitleMenu {
     int volumeItem = kEffectsVolume;
     int volume = 127;
     std::vector<std::string> controlKeys;
+    // Ours: Controller Setup's page of the pad (else the keyboard's), its
+    // chosen row (padRowButton; kPadPageRows: Restore Defaults) and the
+    // action of each button (settings' PadActions)
+    bool padPage = false;
+    int padRow = 0;
+    std::array<int, 8> padActions{};
     int controlRow = 0;
     bool waitingKey = false;
     // The light of the chosen label, beating (FUN_004a6d39: 0x40..0xFF, 8 a
@@ -140,6 +147,16 @@ struct TitleMenu {
 void openPause(TitleMenu& menu);
 // How many rows the pause's screen has
 int pauseRows(const TitleMenu& menu);
+
+// Ours, Controller Setup's page of the pad: its rows (the buttons the player
+// can change) and the button of each (PadActions' order)
+constexpr int kPadPageRows = 8;
+int padRowButton(int row);
+// The lines from the labels to the pad's picture, over the layer (empty if
+// that page is not shown)
+std::vector<OverlayShape> controlsPadLines(const TitleMenu& menu);
+// titleMenuItemAt on the keyboard's or the pad's tab of Configure Controls
+constexpr int kKeyboardTab = 100, kControllerTab = 101;
 // A frame of 30 a second of the pause (FUN_0045baac): the panel opens (128
 // pixels) or closes to change screen, a letter more of the title, the beat
 void stepPause(TitleMenu& menu, float milliseconds);

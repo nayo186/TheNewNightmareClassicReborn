@@ -1,6 +1,7 @@
 // New Nightmare: Classic Reborn: the game, from its videos and title to the
 // levels, with Direct3D 11, Direct3D 12 or Vulkan (Windows), Vulkan or OpenGL
-// (Linux), Metal (macOS).
+// (Linux), Metal (macOS), Vulkan or OpenGL ES (Android; the launcher's
+// screen comes first, in this same program: launcherMain.h).
 //
 //   NewNightmare.exe --data "<game folder>" [--renderer d3d11|d3d12|vulkan|opengl|metal]
 //                    [--level N] [--camera N]
@@ -38,7 +39,10 @@
 #include <string>
 #include <vector>
 
-#include <SDL3/SDL_main.h> // Windows: SDL provides WinMain and calls main
+#include <SDL3/SDL_main.h> // Windows: SDL provides WinMain and calls main (Android: SDL's Java side)
+#if defined(__ANDROID__)
+#include "launcherMain.h"
+#endif
 
 #include "characterBrain.h"
 #include "gameControls.h"
@@ -86,6 +90,7 @@
 #include "propertyAnimations.h"
 #include "window.h"
 #include "gamepad.h"
+#include "touchControls.h"
 
 namespace {
 
@@ -93,26 +98,24 @@ const char* kTitle = "New Nightmare: Classic Reborn";
 
 // The pad's buttons for the actions of the game (ours, a modern layout): the
 // directional pad as the arrows (the game's tank controls; the left stick
-// moves freely, freeStick), A use, the right trigger use too (shoot), B
-// run, X flashlight, Y inventory, the left trigger aim, the left shoulder the
-// radio, Back the map
-bool padAction(GameAction action, PadButton& first, PadButton& second)
+// moves freely, freeStick), and the player's choice for A, B, X, Y, the
+// shoulders and the triggers (settings' padActions, Controller Setup)
+PadActions s_padActions = defaultPadActions();
+
+// The action of a pad's button (kGameActions: none)
+GameAction padButtonAction(PadButton b)
 {
-    second = PadButton::Count;
-    switch (action) {
-    case kActionUp: first = PadButton::Up; return true;
-    case kActionDown: first = PadButton::Down; return true;
-    case kActionLeft: first = PadButton::Left; return true;
-    case kActionRight: first = PadButton::Right; return true;
-    case kActionUse: first = PadButton::South; second = PadButton::RightTrigger; return true;
-    case kActionFlashlight: first = PadButton::West; return true;
-    case kActionRun: first = PadButton::East; return true;
-    case kActionInventory: first = PadButton::North; return true;
-    case kActionMap: first = PadButton::Back; return true;
-    case kActionRadio: first = PadButton::LeftShoulder; return true;
-    case kActionAim: first = PadButton::LeftTrigger; return true;
-    default: return false;
+    switch (b) {
+    case PadButton::Up: return kActionUp;
+    case PadButton::Down: return kActionDown;
+    case PadButton::Left: return kActionLeft;
+    case PadButton::Right: return kActionRight;
+    default: break;
     }
+    const int k = int(b);
+    if (k >= 0 && k < kPadMappedButtons && s_padActions[size_t(k)] >= 0 && s_padActions[size_t(k)] < kGameActions)
+        return GameAction(s_padActions[size_t(k)]);
+    return kGameActions;
 }
 
 // Whether one of the action's keys (or its pad's buttons) is held now
@@ -121,16 +124,16 @@ bool controlHeld(const GameControls& controls, GameAction action)
     for (int code : controls[action])
         if (code != kNoKey && keyHeld(code))
             return true;
-    PadButton first, second;
-    if (padAction(action, first, second))
-        return padHeld(first) || (second != PadButton::Count && padHeld(second));
+    for (int k = 0; k <= int(PadButton::Right); k++)
+        if (padButtonAction(PadButton(k)) == action && padHeld(PadButton(k)))
+            return true;
     return false;
 }
 
 // The pad's buttons pressed this frame as the keys of their actions (the
 // first key of each): the menus and the game read them as keys. Start is Esc
-// (the pause), and in the menus A is Enter, B Esc and the left stick the
-// arrows
+// (the pause), Back our tools menu (F1, as in Alone in the Dark: Classic Reborn),
+// and in the menus A is Enter, B Esc and the left stick the arrows
 void padPresses(const GameControls& controls, bool inMenu, std::vector<int>& codes, std::vector<KeyPress>& keys)
 {
     auto keyOf = [&](GameAction action) {
@@ -142,6 +145,10 @@ void padPresses(const GameControls& controls, bool inMenu, std::vector<int>& cod
     for (PadButton b : takePadPresses()) {
         if (b == PadButton::Start) {
             keys.push_back(KeyPress::Quit);
+            continue;
+        }
+        if (b == PadButton::Back) {
+            keys.push_back(KeyPress::Tools);
             continue;
         }
         if (inMenu) {
@@ -164,11 +171,9 @@ void padPresses(const GameControls& controls, bool inMenu, std::vector<int>& cod
                 continue;
             }
         }
-        for (int a = 0; a < kGameActions; a++) {
-            PadButton first, second;
-            if (padAction(GameAction(a), first, second) && (b == first || b == second) && keyOf(GameAction(a)) != kNoKey)
-                codes.push_back(keyOf(GameAction(a)));
-        }
+        const GameAction action = padButtonAction(b);
+        if (action != kGameActions && keyOf(action) != kNoKey)
+            codes.push_back(keyOf(action));
     }
 }
 
@@ -402,8 +407,10 @@ struct Viewer {
     RadioScene radio;
     // Our tools menu (F1): open, its chosen row, the export of the backgrounds
     bool toolsOpen = false;
+    bool touchDrawn = false;  // the pad of a touch screen is on our menus' layer
     int toolsRow = 0;
     bool toolsMouseHeld = true;  // the left button, to see it let go
+    float toolsMouseX = 0, toolsMouseY = 0;  // where the mouse was: it chooses only when it moves
     BackgroundExport backgroundExport;
     TextureExport textureExport;
     XaVoices voices;
@@ -6953,6 +6960,7 @@ void showMenuScreen(Viewer& v, MenuScreen screen)
         else if (!v.font.rgba.empty())
             setOverlayImage(v.font.width, v.font.height, v.font.rgba.data());
         setOverlay({});
+        setOverlayShapes({});  // the pad's lines of Controller Setup
     } else if (screen == MenuScreen::Inventory && v.inventory.loaded)
         setOverlayImage(v.inventory.atlasWidth, v.inventory.atlasHeight, v.inventory.atlas.data(), true);
     else
@@ -6973,6 +6981,9 @@ void openMenu(Viewer& v, MenuScreen screen, int chosenItem)
 // game's "%s,%s")
 void showControlKeys(Viewer& v)
 {
+    // The pad's buttons, and the program uses them from now on
+    s_padActions = v.settings.padActions;
+    v.menu.padActions = v.settings.padActions;
     v.menu.controlKeys.clear();
     for (const auto& keys : v.settings.controls) {
         std::string text = keyName(keys[0]);
@@ -7018,7 +7029,19 @@ bool menuMouse(Viewer& v)
     if (item < 0)
         return true;
     if (v.menu.screen == MenuScreen::Controls) {
-        if (!v.menu.waitingKey)
+        if (item == kKeyboardTab || item == kControllerTab) {
+            // Ours: a page's tab clicked shows it
+            if (pressed && v.menu.padPage != (item == kControllerTab)) {
+                v.menu.padPage = item == kControllerTab;
+                v.menu.padRow = 0;
+                v.menu.controlRow = 0;
+                playMenuSound(v, "menu\\menu2.", 2);
+            }
+            return true;
+        }
+        if (v.menu.padPage)
+            v.menu.padRow = item;
+        else if (!v.menu.waitingKey)
             v.menu.controlRow = item;
     } else if (v.menu.screen != MenuScreen::ChooseHero) {
         if (item != wheelItem(v.menu) && chooseWheelItem(v.menu, item))
@@ -7106,6 +7129,27 @@ void keysChanged(Viewer& v)
     showControlKeys(v);
 }
 
+// Ours, the pad's page of Controller Setup: the chosen button does the next
+// action (use, flashlight, run, inventory, map, radio, aim, none), or
+// (kPadPageRows) all come back as they were; kept and used at once
+void changePadButton(Viewer& v, int row)
+{
+    if (row >= kPadPageRows)
+        v.settings.padActions = defaultPadActions();
+    else if (const int button = padRowButton(row); button >= 0) {
+        static const int order[] = { kActionUse, kActionFlashlight, kActionRun, kActionInventory,
+                                     kActionMap, kActionRadio, kActionAim, -1 };
+        int& action = v.settings.padActions[size_t(button)];
+        size_t at = std::size(order) - 1;
+        for (size_t k = 0; k < std::size(order); k++)
+            if (order[k] == action)
+                at = k;
+        action = order[(at + 1) % std::size(order)];
+    }
+    saveSettings(v.settings);
+    showControlKeys(v);
+}
+
 // Load Saved Game (FUN_0047c875): the list of the saved games (ours: only
 // the quick save, "[Quicksave]" as the game calls its own), or "No savegames
 // were found"
@@ -7158,6 +7202,13 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         playMenuSound(v, sounds, given ? 1 : 2);
         if (given)
             keysChanged(v);
+        return true;
+    }
+    if (p.screen == PauseScreen::Controls && (left || right)) {
+        // Ours: the keyboard's page or the pad's
+        m.padPage = !m.padPage;
+        p.chosen = 0;
+        playMenuSound(v, sounds, 3);
         return true;
     }
     const int rows = pauseRows(m);
@@ -7219,6 +7270,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         if (chosen == 3) {
             p.header = m.controlNames.empty() ? std::string() : m.controlNames[0];
             p.target = PauseScreen::Controls;
+            m.padPage = false;
         } else if (chosen == 4) {
             p.header = latin1Upper(ownText(m.language, OwnText::Video));
             p.target = PauseScreen::Video;
@@ -7249,7 +7301,15 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         }
         break;
     case PauseScreen::Controls:
-        if (chosen < kGameActions) {
+        if (m.padPage && chosen <= kPadPageRows) {
+            // Ours: a button of the pad, or Restore Defaults
+            changePadButton(v, chosen);
+            playMenuSound(v, sounds, chosen < kPadPageRows ? 0 : 1);
+        } else if (m.padPage) {
+            playMenuSound(v, sounds, 4);
+            p.header = pauseText(m, 0x15);
+            p.target = PauseScreen::Options;
+        } else if (chosen < kGameActions) {
             playMenuSound(v, sounds, 0);
             p.waitingKey = true;  // "???" until a key
         } else if (chosen == kGameActions) {
@@ -7446,6 +7506,8 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
                 showControlKeys(v);
                 m.controlRow = 0;
                 m.waitingKey = false;
+                m.padPage = false;
+                m.padRow = 0;
                 showMenuScreen(v, MenuScreen::Controls);  // FUN_0047d64b
             } else {
                 // A volume's bar (FUN_0047e733)
@@ -7507,7 +7569,18 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
                 keysChanged(v);
             return true;
         }
-        if (up || down) {
+        if (left || right) {
+            // Ours: the keyboard's page or the pad's
+            m.padPage = !m.padPage;
+            m.padRow = 0;
+            m.controlRow = 0;
+            playMenuSound(v, sounds, 2);
+        } else if (m.padPage && (up || down)) {
+            m.padRow = (m.padRow + (down ? 1 : kPadPageRows)) % (kPadPageRows + 1);
+        } else if (m.padPage && use) {
+            changePadButton(v, m.padRow);
+            playMenuSound(v, sounds, 3);
+        } else if (up || down) {
             m.controlRow = (m.controlRow + (down ? 1 : kControlRows - 1)) % kControlRows;
         } else if (back) {
             playMenuSound(v, sounds, 1);
@@ -7622,6 +7695,7 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         // A click counts when the button is let go after being held in the
         // menu: not on opening it with the mouse already over a button
         v.toolsMouseHeld = mouseButtonHeld(false);
+        mousePixelPosition(v.toolsMouseX, v.toolsMouseY);
         if (v.menu.screen == MenuScreen::Playing)
             holdVoices(true);
         return true;
@@ -7635,6 +7709,10 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         else if (isControl(game, kActionUse, code))
             choose = true;
     }
+    // What reached the menu (keys, the pad's buttons as keys), in the log
+    if (step != 0 || choose || close)
+        playLogLine("tools menu: " + std::string(step < 0 ? "up" : step > 0 ? "down" : "") + (choose ? " choose" : "")
+                    + (close ? " close" : ""));
     // HD backgrounds, HD textures, lip sync, fine flashlight, anisotropic,
     // film grain, export backgrounds, export textures, close
     constexpr int kRows = 9;
@@ -7690,7 +7768,12 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     int windowWidth = 0, windowHeight = 0;
     windowPixelSize(windowWidth, windowHeight);
     drawToolsMenu(view, windowWidth, windowHeight, mouse, hovered, clicked);
-    if (hovered >= 0)
+    // The mouse chooses the button under it only when it moves (or clicks):
+    // resting there it took the choice back from the pad and the arrows
+    const bool mouseMoved = mouse.x != v.toolsMouseX || mouse.y != v.toolsMouseY;
+    v.toolsMouseX = mouse.x;
+    v.toolsMouseY = mouse.y;
+    if (hovered >= 0 && (mouseMoved || held))
         v.toolsRow = hovered;
     if (clicked >= 0) {
         v.toolsRow = clicked;
@@ -7749,9 +7832,45 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         hideToolsMenu();
         if (v.menu.screen == MenuScreen::Playing)
             holdVoices(false);
-        return false;
+        // The key that closed it is spent here: B or Esc went on to the game
+        // and opened its pause (or went back a screen of a menu)
+        return true;
     }
     return true;
+}
+
+// The pad of a touch screen (Android): over the game, the videos and the
+// menus (there a touch away from it is a click), not over our tools menu
+void touchFrame(Viewer& v, TouchMode mode)
+{
+    setTouchMode(mode);
+    if (!touchControlsShown()) {
+        if (v.touchDrawn && !v.toolsOpen)
+            hideToolsMenu();
+        v.touchDrawn = false;
+        return;
+    }
+    int width = 0, height = 0;
+    windowPixelSize(width, height);
+    const std::vector<TouchControl> controls = touchControlsLayout(width, height);
+    std::vector<std::string> labels;
+    for (const TouchControl& c : controls) {
+        const auto own = [&](OwnText t) { return latin1ToUtf8(ownText(v.menu.language, t)); };
+        switch (c.id) {
+        case TouchControl::Id::A: labels.push_back("A"); break;
+        case TouchControl::Id::B: labels.push_back("B"); break;
+        case TouchControl::Id::X: labels.push_back("X"); break;
+        case TouchControl::Id::Y: labels.push_back("Y"); break;
+        case TouchControl::Id::Aim: labels.push_back(own(OwnText::TouchAim)); break;
+        case TouchControl::Id::Radio: labels.push_back(own(OwnText::TouchRadio)); break;
+        case TouchControl::Id::Map: labels.push_back(own(OwnText::TouchMap)); break;
+        case TouchControl::Id::Pause: labels.push_back(own(OwnText::TouchPause)); break;
+        case TouchControl::Id::Tools: labels.push_back("F1"); break;
+        default: labels.push_back(""); break;
+        }
+    }
+    drawTouchControls(controls, labels, width, height);
+    v.touchDrawn = true;
 }
 
 bool mapFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyPress>& keys)
@@ -8330,6 +8449,16 @@ int main(int argc, char* argv[])
     std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test
     bool originalKeys = false;
     bool rendererCheck = false;
+#if defined(__ANDROID__)
+    // The launcher's screen first; with arguments given to the app (adb:
+    // am start ... --es args "...") the game starts at once
+    if (argc <= 1) {
+        std::string folder;
+        if (!launcherMain(folder))
+            std::_Exit(0);
+        viewer.data = folder;
+    }
+#endif
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc)
             viewer.data = argv[++i];
@@ -8377,10 +8506,12 @@ int main(int argc, char* argv[])
         return result;
     }
     openGamepads();
+    openTouchControls();  // Android: the pad on the screen
     // The game's folder: the one given (--data), the one found before, the
     // portable package's (UserData\Game), the program's, GOG's; else the
     // player chooses it once. It is kept
     viewer.settings = loadSettings();
+    s_padActions = viewer.settings.padActions;
     if (viewer.data.empty()) {
         for (const std::string& folder : { viewer.settings.gameFolder, portableGameFolder(), programFolder(), gogGameFolder() })
             if (!folder.empty() && hasGame(folder)) {
@@ -8526,7 +8657,8 @@ int main(int argc, char* argv[])
             break;
         if (framesDrawn < 2 && ++framesDrawn == 2)
             showWindow();
-        padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing, codes, keys);
+        // Our tools menu (F1) is a menu too: B closes it, the stick chooses
+        padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing || viewer.toolsOpen, codes, keys);
         // F11 or Alt+Enter, anywhere: fullscreen or a window (kept)
         for (auto k = keys.begin(); k != keys.end();)
             if (*k == KeyPress::ToggleFullscreen) {
@@ -8536,6 +8668,7 @@ int main(int argc, char* argv[])
                 ++k;
         // A video: only its keys
         if (movieFrame(viewer, codes, keys)) {
+            touchFrame(viewer, TouchMode::Menu);
             viewer.titleIdleSince = milliseconds();  // the two minutes count only on the title
             codes.clear();
             keys.clear();
@@ -8546,6 +8679,7 @@ int main(int argc, char* argv[])
         }
         // Our tools menu (F1): only its keys, over whatever is shown
         if (toolsFrame(viewer, codes, keys)) {
+            touchFrame(viewer, TouchMode::Hidden);
             codes.clear();
             keys.clear();
             windowPixelSize(width, height);
@@ -8553,6 +8687,7 @@ int main(int argc, char* argv[])
             drawFrame(width, height);
             continue;
         }
+        touchFrame(viewer, viewer.menu.screen == MenuScreen::Playing ? TouchMode::Play : TouchMode::Menu);
         // The menu: only its keys, and nothing of the game moves
         if (viewer.menu.screen != MenuScreen::Playing) {
             setGlows({});
@@ -8655,8 +8790,11 @@ int main(int argc, char* argv[])
                                          viewer.settings.dialogueVolume };
                 showControlKeys(viewer);
                 setOverlay(pauseRects(viewer.menu, volumes, viewer.menu.controlKeys));
-            } else if (viewer.menu.screen != MenuScreen::Playing)
+                setOverlayShapes(controlsPadLines(viewer.menu));
+            } else if (viewer.menu.screen != MenuScreen::Playing) {
                 setOverlay(titleMenuRects(viewer.menu, float(milliseconds() - viewer.menuShownAt) / 1000.0f));
+                setOverlayShapes(controlsPadLines(viewer.menu));
+            }
             windowPixelSize(width, height);
             // The game's music waits in its pause (FUN_00499828)
             if (viewer.menu.screen != MenuScreen::Pause)
@@ -8989,5 +9127,10 @@ int main(int argc, char* argv[])
     stopAudio();
     shutdownRenderer();
     closeWindow();
+#if defined(__ANDROID__)
+    // The app's process ends with the game: Android would keep it, with
+    // everything of this run, for the next start
+    std::_Exit(0);
+#endif
     return 0;
 }

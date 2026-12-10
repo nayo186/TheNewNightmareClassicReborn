@@ -5,3 +5,11 @@ __pycache__/
 /ThirdParty/ffmpeg/
 /ThirdParty/ffmpeg-linux/
 /release/
+/ThirdParty/ffmpeg-macos/
+/ThirdParty/ffmpeg-android/
+# Android build output (Gradle)
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/.cxx/
+/android/local.properties

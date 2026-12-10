@@ -23,8 +23,9 @@ const ImU32 kButtonBorder = IM_COL32(80, 85, 100, 255);
 const ImU32 kBar = IM_COL32(50, 54, 66, 255);
 const ImU32 kGreen = IM_COL32(90, 200, 110, 255);
 
-// Sizes are given for a window 720 pixels high
+// Sizes are given for a window 720 pixels high (our tools menu: 960)
 constexpr float kReference = 720;
+constexpr float kToolsReference = 960;
 
 struct Fonts {
     ImFont* title = nullptr;
@@ -137,7 +138,9 @@ void drawToolsMenu(const ToolsMenuView& view, int windowWidth, int windowHeight,
                    int& hovered, int& clicked)
 {
     hovered = clicked = -1;
-    const float s = std::max(0.5f, float(windowHeight) / kReference);
+    // Smaller than the game's pad and texts: the whole panel, about three
+    // quarters of the window's height
+    const float s = std::max(0.5f, float(windowHeight) / kToolsReference);
     if (windowWidth <= 0 || windowHeight <= 0 || !prepare(s))
         return;
     ImGuiIO& io = ImGui::GetIO();
@@ -150,16 +153,18 @@ void drawToolsMenu(const ToolsMenuView& view, int windowWidth, int windowHeight,
     d->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 150));
 
     // The panel's height from what it holds
-    const float width = 600 * s, pad = 32 * s;
+    const float width = 560 * s, pad = 26 * s;
     const float wrap = width - 2 * pad;
     const ImVec2 helpSize = s_fonts.normal->CalcTextSizeA(s_fonts.normal->FontSize, FLT_MAX, wrap, view.help.c_str());
-    const float buttonHeight = 46 * s, buttonGap = 12 * s;
+    const float buttonHeight = 38 * s, buttonGap = 7 * s;
     float height = pad + 36 * s + 22 * s + 26 * s;            // title, subtitle, line
-    height += 26 * s + helpSize.y + 22 * s;                    // section and help
+    height += 26 * s + helpSize.y + 16 * s;                    // section and help
     height += float(view.buttons.size()) * (buttonHeight + buttonGap);
     if (view.progressShown)
         height += 18 * s + 26 * s;
-    height += 8 * s + float(view.notes.size()) * 22 * s;
+    height += 8 * s;
+    for (const std::string& note : view.notes)  // broken into lines if they do not fit
+        height += s_fonts.small->CalcTextSizeA(s_fonts.small->FontSize, FLT_MAX, wrap, note.c_str()).y + 6 * s;
     height += 18 * s + 20 * s + pad;                           // the keys
     const float x0 = std::floor((float(windowWidth) - width) / 2), y0 = std::floor((float(windowHeight) - height) / 2);
     d->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + width, y0 + height), kPanel, 14 * s);
@@ -177,7 +182,7 @@ void drawToolsMenu(const ToolsMenuView& view, int windowWidth, int windowHeight,
     d->AddText(s_fonts.bold, s_fonts.bold->FontSize, ImVec2(left, y), kAmber, view.section.c_str());
     y += 26 * s;
     d->AddText(s_fonts.normal, s_fonts.normal->FontSize, ImVec2(left, y), kDim, view.help.c_str(), nullptr, wrap);
-    y += helpSize.y + 22 * s;
+    y += helpSize.y + 16 * s;
 
     for (size_t k = 0; k < view.buttons.size(); k++) {
         const ImVec2 a(left, y), b(left + wrap, y + buttonHeight);
@@ -220,13 +225,75 @@ void drawToolsMenu(const ToolsMenuView& view, int windowWidth, int windowHeight,
 
     y += 8 * s;
     for (const std::string& note : view.notes) {
-        d->AddText(s_fonts.small, s_fonts.small->FontSize, ImVec2(left, y), kDim, note.c_str());
-        y += 22 * s;
+        d->AddText(s_fonts.small, s_fonts.small->FontSize, ImVec2(left, y), kDim, note.c_str(), nullptr, wrap);
+        y += s_fonts.small->CalcTextSizeA(s_fonts.small->FontSize, FLT_MAX, wrap, note.c_str()).y + 6 * s;
     }
     y += 18 * s;
     d->AddLine(ImVec2(left, y - 10 * s), ImVec2(left + wrap, y - 10 * s), kPanelBorder, 1.0f * s);
     d->AddText(s_fonts.small, s_fonts.small->FontSize, ImVec2(left, y), kDim, view.keys.c_str());
 
+    ImGui::Render();
+    giveDrawData();
+}
+
+void drawTouchControls(const std::vector<TouchControl>& controls, const std::vector<std::string>& labels,
+                       int windowWidth, int windowHeight)
+{
+    const float s = std::max(0.5f, float(windowHeight) / kReference);
+    if (windowWidth <= 0 || windowHeight <= 0 || !prepare(s))
+        return;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(float(windowWidth), float(windowHeight));
+    io.DeltaTime = 1.0f / 60.0f;
+    ImGui::NewFrame();
+    ImDrawList* d = ImGui::GetForegroundDrawList();
+    // See-through, so the game shows under them; brighter while held
+    const ImU32 fill = IM_COL32(20, 22, 30, 90), fillHeld = IM_COL32(200, 120, 40, 140);
+    const ImU32 edge = IM_COL32(235, 230, 220, 110), edgeHeld = kAmber;
+    const ImU32 label = IM_COL32(235, 230, 220, 190);
+    for (size_t k = 0; k < controls.size(); k++) {
+        const TouchControl& c = controls[k];
+        const ImVec2 centre(c.x, c.y);
+        if (c.shape == TouchControl::Shape::Stick) {
+            d->AddCircleFilled(centre, c.width / 2, IM_COL32(20, 22, 30, 70), 48);
+            d->AddCircle(centre, c.width / 2, c.held ? edgeHeld : edge, 48, 2.0f * s);
+            d->AddCircleFilled(ImVec2(c.knobX, c.knobY), c.width * 0.21f, c.held ? fillHeld : IM_COL32(235, 230, 220, 80), 32);
+            continue;
+        }
+        if (c.shape == TouchControl::Shape::Pad) {
+            // A cross of three cells each way; the arms held in amber
+            const float cell = c.width / 3, r = cell * 0.2f;
+            const ImVec2 arms[4] = { ImVec2(0, -1), ImVec2(0, 1), ImVec2(-1, 0), ImVec2(1, 0) };
+            d->AddRectFilled(ImVec2(c.x - cell / 2, c.y - cell / 2), ImVec2(c.x + cell / 2, c.y + cell / 2), fill);
+            for (int k = 0; k < 4; k++) {
+                const ImVec2 m(c.x + arms[k].x * cell, c.y + arms[k].y * cell);
+                const ImVec2 a(m.x - cell / 2, m.y - cell / 2), b(m.x + cell / 2, m.y + cell / 2);
+                const bool held = (c.directions & (1 << k)) != 0;
+                d->AddRectFilled(a, b, held ? fillHeld : fill, r);
+                d->AddRect(a, b, held ? edgeHeld : edge, r, 0, 2.0f * s);
+                // A small arrow pointing out
+                const ImVec2 tip(m.x + arms[k].x * cell * 0.25f, m.y + arms[k].y * cell * 0.25f);
+                const ImVec2 side(arms[k].y * cell * 0.18f, arms[k].x * cell * 0.18f);
+                const ImVec2 back(m.x - arms[k].x * cell * 0.1f, m.y - arms[k].y * cell * 0.1f);
+                d->AddTriangleFilled(tip, ImVec2(back.x + side.x, back.y + side.y), ImVec2(back.x - side.x, back.y - side.y), label);
+            }
+            continue;
+        }
+        if (c.shape == TouchControl::Shape::Round) {
+            d->AddCircleFilled(centre, c.width / 2, c.held ? fillHeld : fill, 40);
+            d->AddCircle(centre, c.width / 2, c.held ? edgeHeld : edge, 40, 2.0f * s);
+        } else {
+            const ImVec2 a(c.x - c.width / 2, c.y - c.height / 2), b(c.x + c.width / 2, c.y + c.height / 2);
+            d->AddRectFilled(a, b, c.held ? fillHeld : fill, c.height / 2);
+            d->AddRect(a, b, c.held ? edgeHeld : edge, c.height / 2, 0, 2.0f * s);
+        }
+        const char* text = k < labels.size() ? labels[k].c_str() : "";
+        ImFont* font = c.shape == TouchControl::Shape::Round ? s_fonts.title : s_fonts.bold;
+        // As large as fits in the control
+        const float size = std::min(font->FontSize, c.height * (c.shape == TouchControl::Shape::Round ? 0.6f : 0.55f));
+        const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0, text);
+        d->AddText(font, size, ImVec2(std::floor(c.x - extent.x / 2), std::floor(c.y - extent.y / 2)), label, text);
+    }
     ImGui::Render();
     giveDrawData();
 }

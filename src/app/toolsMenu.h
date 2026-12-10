@@ -5,10 +5,12 @@
 // on the renderer's layer of our menus: HD backgrounds and textures, film
 // grain, fine flashlight, anisotropic filtering, lip sync, and exporting the
 // game's backgrounds, masks (customBackgrounds.h) and model textures
-// (customTextures.h).
+// (customTextures.h). The pad of touch screens is drawn on the same layer.
 
 #include <string>
 #include <vector>
+
+#include "touchControls.h"
 
 // What the menu shows this frame
 struct ToolsMenuView {
@@ -37,6 +39,11 @@ void drawToolsMenu(const ToolsMenuView& view, int windowWidth, int windowHeight,
 
 // Nothing of the menu on the screen
 void hideToolsMenu();
+
+// The pad on a touch screen (touchControls.h) over the game, on the same
+// layer, with each control's label (UTF-8; in the order of controls)
+void drawTouchControls(const std::vector<TouchControl>& controls, const std::vector<std::string>& labels,
+                       int windowWidth, int windowHeight);
 
 // A Latin-1 text (the game's and our texts) in UTF-8
 std::string latin1ToUtf8(const std::string& text);

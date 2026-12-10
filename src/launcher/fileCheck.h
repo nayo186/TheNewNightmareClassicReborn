@@ -10,7 +10,7 @@
 
 // The game's language: its GOG installation says it (goggame-*.info),
 // otherwise its alone4.exe
-enum class GameLanguage { Unknown, English, Spanish, French };
+enum class EditionLanguage { Unknown, English, Spanish, French };
 
 struct FileCheckState {
     bool finished = true;  // ended (or none started)
@@ -19,7 +19,7 @@ struct FileCheckState {
     bool reading = false;  // some file not known before is being read
     // Once finished:
     bool gog = false;      // a GOG installation (its goggame-*.info)
-    GameLanguage language = GameLanguage::Unknown;
+    EditionLanguage language = EditionLanguage::Unknown;
     std::vector<std::string> missing;    // needed and not there
     std::vector<std::string> different;  // there, but not as in GOG
 };

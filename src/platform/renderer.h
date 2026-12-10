@@ -1,7 +1,7 @@
 #pragma once
 
 // Drawing with bgfx: Direct3D 11, Direct3D 12 or Vulkan on Windows; Vulkan
-// or OpenGL on Linux; Metal on macOS.
+// or OpenGL on Linux; Metal on macOS; Vulkan or OpenGL ES on Android.
 
 #include <cstdint>
 #include <string>
@@ -14,14 +14,15 @@ enum class RendererChoice {
     Vulkan,
     OpenGL,
     Metal,
+    OpenGLES,
 };
 
-// The system's first choice: Direct3D 11 on Windows, Vulkan on Linux, Metal
-// on macOS
+// The system's first choice: Direct3D 11 on Windows, Vulkan on Linux and
+// Android, Metal on macOS
 RendererChoice defaultRendererChoice();
 
 // Renderer named on the command line or in settings.ini: d3d11, d3d12,
-// vulkan, opengl, metal. One this system does not have (or anything else): Auto
+// vulkan, opengl, metal, opengles. One this system does not have (or anything else): Auto
 RendererChoice parseRendererChoice(const char* name);
 
 // The one after this one among this system's, for switching while the
@@ -231,6 +232,7 @@ struct OverlayShape {
     OverlayCorner corners[3];
     bool line = false;  // the first two corners
     int blend = 1;
+    bool overRects = false;  // ours: drawn over the rectangles (lines over a picture)
 };
 
 // The triangles and lines of the layer this frame, drawn in this order

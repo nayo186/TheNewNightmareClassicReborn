@@ -78,6 +78,10 @@ void windowPixelSize(int& width, int& height);
 // Milliseconds since the program started
 uint64_t milliseconds();
 
+// Pixels in one of the screen's density units (a phone's 1/160 inch; 1 on
+// most computers)
+float windowDensity();
+
 // Where the mouse is on the whole desktop (pixels): known even before the
 // window has had any event of the mouse
 void mouseDesktopPosition(float& x, float& y);

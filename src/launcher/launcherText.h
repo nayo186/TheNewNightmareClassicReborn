@@ -13,6 +13,8 @@ enum class LauncherText {
     Update, UpdateTitle, UpdateChecking, UpdateLatest, UpdateCheckFailed, UpdateAvailable, UpdateInstall,
     UpdateLater, UpdateInstalling, UpdateDone, UpdateFailed,
     HdBackgrounds, PackTitle, PackText, PackMissing, PackInstalled, PackDownloading, PackFailed, Download, Remove,
+    // Android: the game imported into the app, and its updates
+    Import, ImportNotFound, ImportTitle, ImportPicking, ImportCopying, ImportFailed, UpdateConfirm,
 };
 
 // The text in that language (UTF-8); some have a %d to fill

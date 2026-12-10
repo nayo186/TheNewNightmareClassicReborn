@@ -1,0 +1,84 @@
+// The app: the engine (../../CMakeLists.txt) as libmain.so, which SDL's Java
+// side (ThirdParty/SDL/android-project) loads and starts, with the small
+// FFmpeg for the videos (ThirdParty/ffmpeg-android, tools/getFFmpeg.py --android)
+plugins {
+    id 'com.android.application'
+}
+
+// The version (the release tag without its v, -PnewNightmareVersion=0.3.0;
+// "dev" builds never look for updates, launcher/updater.h) and Android's
+// number for it, which must grow with each release: 0.3.0 -> 300
+def newNightmareVersion = project.findProperty("newNightmareVersion") ?: "dev"
+def versionNumber = { String version ->
+    def parts = version.tokenize('.-')
+    if (parts.size() < 3 || !parts[0].isInteger() || !parts[1].isInteger() || !parts[2].isInteger())
+        return 1
+    return Math.max(1, parts[0].toInteger() * 10000 + parts[1].toInteger() * 100 + parts[2].toInteger())
+}
+// The development tools (the viewer's keys, --level...): -PnewNightmareDevTools=ON
+def devTools = project.findProperty("newNightmareDevTools") ?: "OFF"
+
+// The project's signing key: Android only updates an app with a new one
+// signed with the same key. Given by the release workflow (a GitHub secret)
+// or on the PC that builds it; without it, Android's debug key
+def keystore = System.getenv("CLASSIC_REBORN_KEYSTORE")
+
+android {
+    namespace = "com.classicreborn.newnightmare"
+    compileSdkVersion 35
+    ndkVersion "27.2.12479018"
+    defaultConfig {
+        applicationId "com.classicreborn.newnightmare"
+        minSdkVersion 24
+        targetSdkVersion 35
+        versionCode versionNumber(newNightmareVersion)
+        versionName newNightmareVersion
+        externalNativeBuild {
+            cmake {
+                // Pages of 16 KB too, as Android 15 and newer phones may have
+                arguments "-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+                          "-DNEWNIGHTMARE_DEV_TOOLS=" + devTools, "-DNEWNIGHTMARE_VERSION=" + newNightmareVersion
+                targets "NewNightmare"
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+    signingConfigs {
+        project {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("CLASSIC_REBORN_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("CLASSIC_REBORN_KEY_ALIAS")
+                keyPassword System.getenv("CLASSIC_REBORN_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystore)
+                signingConfig signingConfigs.project
+        }
+        debug {
+            // The same key as the releases on the PC that has it, so a test
+            // build and a release update each other
+            if (keystore)
+                signingConfig signingConfigs.project
+        }
+    }
+    sourceSets.main {
+        // SDL's Java classes, used as they come
+        java.srcDirs += ['../../ThirdParty/SDL/android-project/app/src/main/java']
+        // FFmpeg's libraries (lib/arm64-v8a/libavcodec.so...), next to libmain.so
+        jniLibs.srcDirs += ['../../ThirdParty/ffmpeg-android/lib']
+    }
+    externalNativeBuild {
+        cmake {
+            path '../../CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+    lint {
+        abortOnError = false
+    }
+}

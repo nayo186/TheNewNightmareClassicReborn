@@ -99,6 +99,22 @@ const char* const kTexts[][3] = {
       "Le téléchargement a échoué (pas de connexion ?) ; rien n'a été gardé." },
     { "Download", "Descargar", "Télécharger" },
     { "Remove", "Quitar", "Supprimer" },
+    { "Import game...", "Importar juego...", "Importer le jeu..." },
+    { "Game not found: copy GOG's game folder to the phone and choose it with Import game...",
+      "Juego no encontrado: copia la carpeta del juego de GOG al móvil y elígela con Importar juego...",
+      "Jeu introuvable : copiez le dossier du jeu de GOG sur le téléphone et choisissez-le avec Importer le jeu..." },
+    { "Importing the game", "Importando el juego", "Importation du jeu" },
+    { "Choose the folder of the game (or the UserData folder of the PC version) in Android's window.",
+      "Elige la carpeta del juego (o la carpeta UserData de la versión de PC) en la ventana de Android.",
+      "Choisissez le dossier du jeu (ou le dossier UserData de la version PC) dans la fenêtre d'Android." },
+    { "Copying into the app... %d of %d MB", "Copiando en la app... %d de %d MB",
+      "Copie dans l'application... %d sur %d Mo" },
+    { "That folder does not hold the game (its levels folder), or it could not be copied (is there room?).",
+      "Esa carpeta no tiene el juego (su carpeta levels), o no se pudo copiar (¿hay espacio?).",
+      "Ce dossier ne contient pas le jeu (son dossier levels), ou il n'a pas pu être copié (reste-t-il de la place ?)." },
+    { "Android's installer will ask you to confirm the update to %s.",
+      "El instalador de Android te pedirá confirmar la actualización a la %s.",
+      "L'installateur d'Android vous demandera de confirmer la mise à jour vers la %s." },
 };
 
 }  // namespace

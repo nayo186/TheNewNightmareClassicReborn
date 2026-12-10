@@ -88,16 +88,16 @@ uint32_t fileCrc(const fs::path& path)
 }
 
 // GOG's installation: its goggame-1207658874.info names its language
-bool gogLanguage(const fs::path& folder, GameLanguage& language)
+bool gogLanguage(const fs::path& folder, EditionLanguage& language)
 {
     std::ifstream in(folder / "goggame-1207658874.info", std::ios::binary);
     if (!in)
         return false;
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    language = text.find("\"en-US\"") != std::string::npos   ? GameLanguage::English
-               : text.find("\"es-ES\"") != std::string::npos ? GameLanguage::Spanish
-               : text.find("\"fr-FR\"") != std::string::npos ? GameLanguage::French
-                                                             : GameLanguage::Unknown;
+    language = text.find("\"en-US\"") != std::string::npos   ? EditionLanguage::English
+               : text.find("\"es-ES\"") != std::string::npos ? EditionLanguage::Spanish
+               : text.find("\"fr-FR\"") != std::string::npos ? EditionLanguage::French
+                                                             : EditionLanguage::Unknown;
     return true;
 }
 
@@ -107,16 +107,16 @@ void check(const std::string& folderName)
     FileCheckState result;
     result.gog = gogLanguage(folder, result.language);
     std::error_code error;
-    if (result.language == GameLanguage::Unknown) {
+    if (result.language == EditionLanguage::Unknown) {
         // Not GOG (or a language it does not say): by its alone4.exe
         const uintmax_t size = fs::file_size(fs::u8path(gamePath(folderName + "/alone4.exe")), error);
-        result.language = error ? GameLanguage::Unknown
-                          : size == 1007616 ? GameLanguage::English
-                          : size == 1036288 ? GameLanguage::Spanish
-                                            : GameLanguage::Unknown;
+        result.language = error ? EditionLanguage::Unknown
+                          : size == 1007616 ? EditionLanguage::English
+                          : size == 1036288 ? EditionLanguage::Spanish
+                                            : EditionLanguage::Unknown;
     }
-    const int edition = result.language == GameLanguage::English   ? kEnglish
-                        : result.language == GameLanguage::Spanish ? kSpanish
+    const int edition = result.language == EditionLanguage::English   ? kEnglish
+                        : result.language == EditionLanguage::Spanish ? kSpanish
                                                                    : 0;
     // What to read: the edition's files; for one not known, the files that
     // are the same in every edition, and only that the others are there

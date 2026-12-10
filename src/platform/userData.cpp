@@ -8,7 +8,13 @@
 
 std::string userDataFolder()
 {
+#if defined(__ANDROID__)
+    // The app's own folder on the phone's storage (Android/data/<app>/files):
+    // no permission asked, and reachable from a computer by cable
+    const char* base = SDL_GetAndroidExternalStoragePath();
+#else
     const char* base = SDL_GetBasePath();
+#endif
     if (!base)
         return {};
     const std::filesystem::path folder = std::filesystem::path(base) / "UserData";

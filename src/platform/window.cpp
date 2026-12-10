@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "gamepad.h"
+#include "touchControls.h"
 
 #include <SDL3/SDL.h>
 
@@ -98,7 +99,7 @@ void cursorFollowsInput(const SDL_Event& event)
 
 bool openWindow(const std::string& title, int width, int height)
 {
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
     // Wayland first, X11 if there is none: on Wayland desktops some libX11
     // fail inside SDL's X11 path (as in Alone in the Dark: Classic Reborn).
     // SDL_VIDEO_DRIVER, if the player sets it, still wins
@@ -113,6 +114,12 @@ bool openWindow(const std::string& title, int width, int height)
         flags |= SDL_WINDOW_NOT_FOCUSABLE;  // the player goes on using the computer
 #if defined(__APPLE__)
     flags |= SDL_WINDOW_METAL;  // bgfx draws on its Metal layer (nativeWindow)
+#elif defined(__ANDROID__)
+    // Phones: the whole screen, always on its side, and the Back key is the
+    // game's Esc (pollWindowEvents) instead of closing the app
+    flags |= SDL_WINDOW_FULLSCREEN;
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
 #endif
     s_window = SDL_CreateWindow(title.c_str(), width, height, flags);
     return s_window != nullptr;
@@ -205,14 +212,25 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
         if (s_testing)
             continue;
         gamepadEvent(event);
+        // The pad on a touch screen, and the clicks a finger makes
+        touchControlsEvent(event);
         cursorFollowsInput(event);
 #if NEWNIGHTMARE_DEV_TOOLS
         if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
             keys.push_back(KeyPress::PlaceCharacter);
 #endif
+#if defined(__ANDROID__)
+        // The phone's Back key: Esc
+        if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
+            && event.key.scancode == SDL_SCANCODE_AC_BACK) {
+            event.key.scancode = SDL_SCANCODE_ESCAPE;
+            event.key.key = SDLK_ESCAPE;
+        }
+#endif
         if (event.type == SDL_EVENT_KEY_DOWN)
             keyDown(event.key.scancode, event.key.key, event.key.mod, event.key.repeat, keys, codes);
     }
+    touchControlsEventsDone();
     // The test's own keys, as the player's
     for (const TestPress& press : s_testPresses) {
         if (press.code < 0 || press.code >= int(sizeof(s_testHeld)))
@@ -266,6 +284,11 @@ void windowPixelSize(int& width, int& height)
     SDL_GetWindowSizeInPixels(s_window, &width, &height);
 }
 
+float windowDensity()
+{
+    return s_window ? SDL_GetWindowDisplayScale(s_window) : 1.0f;
+}
+
 uint64_t milliseconds()
 {
     return SDL_GetTicks();
@@ -282,6 +305,11 @@ bool mouseButtonHeld(bool right)
     if (s_testing)
         return false;
     const SDL_MouseButtonFlags held = SDL_GetMouseState(nullptr, nullptr);
+    // A finger on a touch screen is the left button
+    float touchX = 0, touchY = 0;
+    bool touching = false;
+    if (!right && touchMouse(touchX, touchY, touching) && touching)
+        return true;
     return (held & (right ? SDL_BUTTON_RMASK : SDL_BUTTON_LMASK)) != 0;
 }
 
@@ -290,6 +318,9 @@ void mousePixelPosition(float& x, float& y)
     // SDL gives it in window units; with a high pixel density they are not pixels
     // A test (--test-steps) ignores the user's mouse: far outside the window
     float mouseX = -1e6f, mouseY = -1e6f;
+    bool touching = false;
+    if (!s_testing && touchMouse(x, y, touching))
+        return;  // where a finger touched, already in pixels
     if (!s_testing)
         SDL_GetMouseState(&mouseX, &mouseY);
     int units = 0, unitsHigh = 0, pixels = 0, pixelsHigh = 0;
@@ -310,6 +341,8 @@ NativeWindow nativeWindow()
     const SDL_PropertiesID properties = SDL_GetWindowProperties(s_window);
 #if defined(_WIN32)
     native.window = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#elif defined(__ANDROID__)
+    native.window = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
 #elif defined(__linux__)
     const char* driver = SDL_GetCurrentVideoDriver();
     if (driver && SDL_strcmp(driver, "wayland") == 0) {
@@ -346,6 +379,9 @@ void showErrorMessage(const std::string& title, const std::string& message)
 
 void setFullscreen(bool on)
 {
+#if defined(__ANDROID__)
+    on = true;  // a phone is always fullscreen
+#endif
     // No mode given: SDL's fullscreen at the desktop's size, without changing
     // the screen's resolution
     SDL_SetWindowFullscreenMode(s_window, nullptr);

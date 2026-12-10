@@ -819,3 +819,32 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **El juego se cerraba sin dibujar nada**: a bgfx solo se le daba la ventana de Windows. Arreglo: `nativeWindow()` da en Linux la de Wayland (pantalla y superficie) o la de X11 (pantalla y número de ventana); SDL prueba primero Wayland, como Alone (en escritorios Wayland, algunas libX11 fallan dentro de SDL).
 - **Los archivos del juego no se encontraban**: el juego los nombra como Windows (`\menu\menu2`, mayúsculas cualquiera) y Linux necesita `/` y las mayúsculas exactas. Arreglo: `util/gamePath` cambia `\` por `/` y busca cada carpeta y archivo sin mirar mayúsculas; se usa donde se abren los archivos del juego (`readDataFile`, voces, vídeos, la comprobación del launcher).
 - **OpenGL: el primer plano salía dado la vuelta** (y la luz de la linterna y las sombras suaves también, aunque se notaba menos). OpenGL guarda las imágenes que dibuja el motor (la de la luz, las de las sombras) con la fila de abajo primero, y su `gl_FragCoord` cuenta desde abajo. Arreglo: `drawnImagePlace` (shaders/drawnImage.sh) les da la vuelta al leerlas solo en OpenGL, y el rectángulo de la imagen y el del cristal del espejo se pasan contados desde abajo (`originBottomLeft`). Y bgfx pide OpenGL 3.3 con shaders GLSL 1.50 (`BGFX_OPENGL_VERSION 33`), en vez del 2.1 que en Alone daba cuadros negros.
+
+## El código público no compilaba al clonarlo (2026-12-10)
+
+- **Qué pasaba**: en un clon nuevo del repositorio público, CMake se paraba en `ThirdParty/SDL/CMakeLists.txt:74`: no encontraba `cmake/sdltargets.cmake`. Se vio al compilar la versión de Mac en GitHub.
+- **Por qué**: el `.gitignore` de SDL esconde `*Targets.cmake`. En este repositorio el archivo se añadió a mano (`git add -f`, desde public-11), pero al llevar los cambios al público con `git apply` + `git add -A`, el `add` se lo saltaba en silencio. En los PC donde se compila ya estaba, así que no se notaba.
+- **Arreglo**: añadido con `git add -f` también en el repositorio público. Comparando la lista de archivos de los dos (`git ls-tree -r --name-only main`), era el único que faltaba (aparte de las notas de trabajo, que no se publican).
+
+## Versión de Android: lo que fallaba al llevar el motor (2026-12-10)
+
+- **Dos copias de `stb_image` en una sola biblioteca**: en Android el juego y el launcher van juntos en `libmain.so`, y los dos traían la implementación de `stb_image` (`pictureFile.cpp` y el launcher). Arreglo: la del launcher es privada de su archivo (`STB_IMAGE_STATIC`), como la del juego.
+- **Dos `GameLanguage`** (el del launcher y el de `core/gameTexts.h`) chocaban en la misma biblioteca. Arreglo: el del launcher se llama `EditionLanguage`.
+- **No enlazaba**: faltaban las bibliotecas de Android que usa bgfx para OpenGL ES (`EGL`, `GLESv3`) y las de la ventana y el registro (`android`, `log`). Arreglo: se añaden en `src/CMakeLists.txt` solo para Android.
+- **El móvil rechazaba la instalación por cable** (`INSTALL_FAILED_USER_RESTRICTED`, en un Xiaomi con "Instalar vía USB" encendido): el aviso de confirmación sale en la pantalla del móvil y, si está bloqueada o no se ve a tiempo, el sistema cancela solo. Con la pantalla encendida, `adb install` funcionó. Desde Git Bash, las rutas del móvil (`/sdcard/...`, `/data/local/tmp/...`) se convierten en rutas de Windows: hay que usar `MSYS_NO_PATHCONV=1`.
+- **Los vídeos casi no se podían saltar** y el mando táctil solo salía al jugar: el toque era un clic que se leía preguntando a SDL si el botón estaba pulsado en ese fotograma, y un toque rápido empezaba y acababa entre dos fotogramas. Arreglo: el mando táctil se ve desde el arranque (vídeos y menús también; A o Pausa saltan los vídeos) y el "ratón" del dedo lo lleva `touchControls`: un toque cuenta como pulsado al menos en el fotograma en que llegó, y un toque sobre un botón del mando nunca llega como clic al menú de debajo.
+
+## El menú de herramientas (F1): el escritorio detrás, demasiado grande y sin mando (2026-12-10)
+
+- **Se veía el fondo de Windows al abrirlo** (pantalla completa con Vulkan): la capa de nuestros menús escribía también la transparencia (`BGFX_STATE_WRITE_A` con mezcla), y el oscurecido semitransparente detrás del panel dejaba la imagen final con transparencia menor que 1, así que la ventana se veía medio transparente. Arreglo: esa capa solo escribe color (`drawUiLayer`).
+- **Era más alto que la pantalla**: sus medidas estaban pensadas para una ventana de 720 y, con 9 botones, ocupaba un 120 % del alto. Arreglo: medidas propias (referencia 960), botones más bajos y menos espacio; las notas largas se parten en líneas.
+- **El mando no movía la elección**: la cruceta y el stick sí llegaban (lo mostró `play.log`, con una línea nueva "tools menu: ..."), pero el ratón quieto encima de un botón volvía a elegirlo en cada fotograma. Arreglo: el ratón solo elige cuando se mueve o hace clic.
+- **Back abre el menú y RB el mapa** (antes al revés), como en Alone; el mando táctil de Android sigue igual para el jugador.
+
+## Controller Setup de la pausa: la línea de ayuda encima de las filas (2026-12-10)
+
+- "ENTER to accept – ESCAPE to go back" se dibujaba en y 360 también en Controller Setup, sobre la fila FREELOOK. El original (FUN_0045ac32) no dibuja ninguna línea de ayuda en esa pantalla, solo la cabecera en y 70 y las filas. Arreglo: quitada en las dos páginas (teclado y mando). La cabecera también tapaba la primera fila (en español, con "CONFIGURAR CONTROLES < TECLADO >", sobre "W,Up"): el original centra las 14 filas en la pantalla y en 640 × 480 la primera cae a la altura de la cabecera. Arreglo propio: las acciones empiezan debajo de la cabecera y van un poco más juntas hasta "Restaurar", que queda donde el juego. En la página del mando, letra algo menor para que "BACK HERRAMIENTAS" no toque el borde.
+
+## B (o Esc) al cerrar el menú F1 abría la pausa (2026-12-10)
+
+- Con el menú de herramientas abierto durante el juego, B lo cerraba, pero esa misma pulsación seguía hasta el juego y abría la pausa (y en un menú, retrocedía una pantalla). `toolsFrame` devolvía "no es mío" al cerrarse. Arreglo: la tecla que lo cierra se gasta ahí.

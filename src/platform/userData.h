@@ -1,7 +1,8 @@
 #pragma once
 
 // Where the program keeps what it writes (settings...): the folder UserData
-// next to its executable, made if missing. Never the game's folder
+// next to its executable (on Android, in the app's folder of the phone's
+// storage), made if missing. Never the game's folder
 
 #include <string>
 

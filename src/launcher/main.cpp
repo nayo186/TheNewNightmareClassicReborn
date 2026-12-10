@@ -5,6 +5,8 @@
 // options (video, sound, controls) are inside the game. Its texts in
 // English, Spanish and French (launcherText.h); what it keeps goes to
 // UserData\launcher.ini. It never writes in the game's folder.
+// On Android it is part of the game's program (launcherMain.h): Import game...
+// copies the game into the app (androidJava.h) and Play goes on into the game.
 
 #include "fileCheck.h"
 #include "folderDialog.h"
@@ -15,13 +17,23 @@
 #include "updater.h"
 #include "userData.h"
 
+#if defined(__ANDROID__)
+#include "androidJava.h"
+#include "launcherMain.h"
+#endif
+
 #include <SDL3/SDL.h>
+#if !defined(__ANDROID__)
 #include <SDL3/SDL_main.h>
+#endif
 
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
 
+// Its own copy, private to this file (on Android the game's
+// platform/pictureFile.cpp, with its own, is in the same library)
+#define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
 #include "stb_image.h"
@@ -72,7 +84,7 @@ struct Fonts {
 };
 
 // What a panel over the screen shows
-enum class Panel { None, Warning, About, Update, Pack };
+enum class Panel { None, Warning, About, Update, Pack, Import };
 
 struct Launcher {
     LauncherLanguage language = LauncherLanguage::English;
@@ -81,6 +93,7 @@ struct Launcher {
     Panel panel = Panel::None;
     uint64_t checkStarted = 0;
     bool quit = false;
+    bool played = false;  // Android: Play pressed, the game comes next
 };
 
 // The folder chosen with Browse... (SDL may answer from another thread)
@@ -184,9 +197,13 @@ Fonts loadFonts(float scale)
 // --- Drawing, in units of the design (U) ------------------------------------
 
 float s_scale = 1;
+ImVec2 s_origin(0, 0);  // where the design starts in the window (Android: centred)
+// A phone held upright (Android): the screen laid out as a column of this
+// size (units); 0 for the design across
+float s_columnWidth = 0, s_columnHeight = 0;
 ImVec2 U(float x, float y)
 {
-    return ImVec2(x * s_scale, y * s_scale);
+    return ImVec2(s_origin.x + x * s_scale, s_origin.y + y * s_scale);
 }
 
 void textAt(ImFont* font, float x, float y, ImU32 colour, const char* t)
@@ -239,11 +256,12 @@ bool button(const char* id, float x0, float y0, float x1, float y1, ImFont* font
     return pressed;
 }
 
-// A button at the right of the bottom bar, as wide as its text; its left edge
-float barButton(const char* id, float right, ImFont* font, const char* label, bool& pressed)
+// A button of the bottom bar, as wide as its text, ending at right, its top
+// at y; its left edge
+float barButton(const char* id, float right, float y, ImFont* font, const char* label, bool& pressed)
 {
     const float left = right - textWidth(font, label) - 32;
-    pressed = button(id, left, 632, right, 668, font, label, false);
+    pressed = button(id, left, y, right, y + 36, font, label, false);
     return left;
 }
 
@@ -263,17 +281,17 @@ void drawPicture(const Picture& p, float x0, float y0, float x1, float y1, float
 void panelBox(float x0, float y0, float x1, float y1)
 {
     ImDrawList* d = ImGui::GetWindowDrawList();
-    d->AddRectFilled(U(0, 0), U(kWidth, kHeight), IM_COL32(0, 0, 0, 150));
+    d->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, 150));
     d->AddRectFilled(U(x0, y0), U(x1, y1), IM_COL32(26, 30, 40, 250), 12 * s_scale);
     d->AddRect(U(x0, y0), U(x1, y1), kButtonBorder, 12 * s_scale, 0, s_scale);
 }
 
-const char* languageOfGame(const Launcher& l, GameLanguage language)
+const char* languageOfGame(const Launcher& l, EditionLanguage language)
 {
     switch (language) {
-    case GameLanguage::English: return text(l, LauncherText::LanguageEnglish);
-    case GameLanguage::Spanish: return text(l, LauncherText::LanguageSpanish);
-    case GameLanguage::French: return text(l, LauncherText::LanguageFrench);
+    case EditionLanguage::English: return text(l, LauncherText::LanguageEnglish);
+    case EditionLanguage::Spanish: return text(l, LauncherText::LanguageSpanish);
+    case EditionLanguage::French: return text(l, LauncherText::LanguageFrench);
     default: return text(l, LauncherText::LanguageUnknown);
     }
 }
@@ -293,6 +311,12 @@ bool checkShown(const Launcher& l, const FileCheckState& state)
 // Starts the game with the folder and closes the launcher
 void play(Launcher& l)
 {
+#if defined(__ANDROID__)
+    // The game runs in this same program once the launcher closes
+    l.played = true;
+    l.quit = true;
+    return;
+#endif
 #ifdef _WIN32
     const std::string program = programFolder() + "NewNightmare.exe";
 #else
@@ -339,7 +363,11 @@ void drawUpdatePanel(Launcher& l, const Fonts& f)
         std::snprintf(line, sizeof(line), text(l, LauncherText::UpdateInstalling), latest.c_str());
         break;
     case UpdateState::Installed:
+#if defined(__ANDROID__)
+        std::snprintf(line, sizeof(line), text(l, LauncherText::UpdateConfirm), latest.c_str());
+#else
         std::snprintf(line, sizeof(line), text(l, LauncherText::UpdateDone), latest.c_str());
+#endif
         break;
     case UpdateState::InstallFailed:
         std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::UpdateFailed));
@@ -355,8 +383,13 @@ void drawUpdatePanel(Launcher& l, const Fonts& f)
         if (button("later", 610, 400, 780, 436, f.normal, text(l, LauncherText::UpdateLater), false))
             l.panel = Panel::None;
     } else if (update == UpdateState::Installed) {
+        // Android's installer replaces the app itself, once the player confirms
         if (button("done", 610, 400, 780, 436, f.normal, text(l, LauncherText::Close), false))
+#if defined(__ANDROID__)
+            l.panel = Panel::None;
+#else
             l.quit = true;
+#endif
     } else if (update != UpdateState::Checking && update != UpdateState::Installing) {
         if (button("close", 610, 400, 780, 436, f.normal, text(l, LauncherText::Close), false))
             l.panel = Panel::None;
@@ -403,15 +436,65 @@ void drawPackPanel(Launcher& l, const Fonts& f)
         l.panel = Panel::None;
 }
 
+#if defined(__ANDROID__)
+// Android: the game copied into the app from the folder the player picks;
+// once done, the copy is the game's folder
+void drawImportPanel(Launcher& l, const Fonts& f)
+{
+    const ImportProgress progress = androidImportProgress();
+    if (progress.state == ImportState::Done) {
+        if (hasGame(portableGameFolder())) {
+            l.folder = portableGameFolder();
+            saveSettings(l);
+            startCheck(l);
+        }
+        l.panel = Panel::None;
+        return;
+    }
+    if (progress.state == ImportState::Cancelled || progress.state == ImportState::Idle) {
+        l.panel = Panel::None;
+        return;
+    }
+    panelBox(300, 230, 800, 450);
+    textAt(f.bold, 330, 255, kText, text(l, LauncherText::ImportTitle));
+    if (progress.state == ImportState::Failed) {
+        wrappedText(f.normal, 330, 290, 440, kRed, text(l, LauncherText::ImportFailed));
+        if (button("importClose", 610, 400, 780, 436, f.normal, text(l, LauncherText::Close), false))
+            l.panel = Panel::None;
+        return;
+    }
+    if (progress.state == ImportState::Picking) {
+        wrappedText(f.normal, 330, 290, 440, kDim, text(l, LauncherText::ImportPicking));
+        return;
+    }
+    char line[128];
+    std::snprintf(line, sizeof(line), text(l, LauncherText::ImportCopying), int(progress.copied / 1000000),
+                  int(progress.total / 1000000));
+    textAt(f.normal, 330, 300, kDim, line);
+    const float done = progress.total > 0 ? float(progress.copied) / float(progress.total) : 0;
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    d->AddRectFilled(U(330, 340), U(770, 356), IM_COL32(50, 54, 66, 255), 8 * s_scale);
+    if (done > 0)
+        d->AddRectFilled(U(330, 340), U(330 + 440 * std::min(done, 1.0f), 356), kAmber, 8 * s_scale);
+}
+#endif
+
 void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture& banner, SDL_Window* window)
 {
     ImDrawList* d = ImGui::GetWindowDrawList();
-    d->AddRectFilled(U(0, 0), U(kWidth, kHeight), kBackground);
+    d->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, kBackground);
+    // Upright (a phone): a column from the window's top left corner; the
+    // panels, after it, keep the design's place in the middle
+    const bool column = s_columnWidth > 0;
+    const ImVec2 centred = s_origin;
+    if (column)
+        s_origin = ImVec2(0, 0);
+    const float width = column ? s_columnWidth : kWidth;
     // The picture of GOG's page across the top, fading into the background
-    const float bannerHeight = banner.width > 0 ? kWidth * banner.height / banner.width : 0;
-    drawPicture(banner, 0, 0, kWidth, bannerHeight);
-    d->AddRectFilled(U(0, 0), U(kWidth, bannerHeight), IM_COL32(0, 0, 0, 50));
-    d->AddRectFilledMultiColor(U(0, bannerHeight - 170), U(kWidth, bannerHeight + 1), IM_COL32(14, 16, 22, 0),
+    const float bannerHeight = banner.width > 0 ? width * banner.height / banner.width : 0;
+    drawPicture(banner, 0, 0, width, bannerHeight);
+    d->AddRectFilled(U(0, 0), U(width, bannerHeight), IM_COL32(0, 0, 0, 50));
+    d->AddRectFilledMultiColor(U(0, bannerHeight - 170), U(width, bannerHeight + 1), IM_COL32(14, 16, 22, 0),
                                IM_COL32(14, 16, 22, 0), kBackground, kBackground);
 
     const FileCheckState state = fileCheckState();
@@ -424,8 +507,9 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     textAt(f.small, nameEnd + textWidth(f.normal, "Classic Reborn") + 10, 30, IM_COL32(110, 115, 125, 255),
            launcherVersion());
     const char* interfaceLabel = text(l, LauncherText::Interface);
-    textAt(f.small, kWidth - 170 - textWidth(f.small, interfaceLabel), 29, kDim, interfaceLabel);
-    ImGui::SetCursorScreenPos(U(kWidth - 160, 22));
+    if (!column)
+        textAt(f.small, width - 170 - textWidth(f.small, interfaceLabel), 29, kDim, interfaceLabel);
+    ImGui::SetCursorScreenPos(U(width - 160, 22));
     ImGui::SetNextItemWidth(120 * s_scale);
     ImGui::BeginDisabled(busy);
     if (ImGui::BeginCombo("##language", languageName(l.language))) {
@@ -438,20 +522,26 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     }
     ImGui::EndDisabled();
 
-    // The cover, with the amber of its light around it
-    const float cx0 = 60, cy0 = 160, cx1 = 360, cy1 = 160 + 300 * (cover.width > 0 ? cover.height / cover.width : 1.41f);
+    // The cover, with the amber of its light around it (upright: in the
+    // middle, the game under it)
+    const float coverRatio = cover.width > 0 ? cover.height / cover.width : 1.41f;
+    const float cx0 = column ? width / 2 - 150 : 60, cy0 = column ? 110 : 160;
+    const float cx1 = cx0 + 300, cy1 = cy0 + 300 * coverRatio;
     for (int k = 12; k > 0; k--)
         d->AddRectFilled(U(cx0 - k * 2.0f, cy0 - k * 2.0f), U(cx1 + k * 2.0f, cy1 + k * 2.0f),
                          IM_COL32(232, 160, 60, 4 + (12 - k) * 2), (12 + k * 2) * s_scale);
     drawPicture(cover, cx0, cy0, cx1, cy1, 12);
 
     // The game
-    textAt(f.bold, 400, 300, kAmber, "DARKWORKS \xC2\xB7 INFOGRAMES \xC2\xB7 2001");
-    textAt(f.title, 400, 322, kText, "Alone in the Dark");
-    textAt(f.subtitle, 400, 364, kText, "The New Nightmare");
-    wrappedText(f.normal, 400, 408, 640, kDim, text(l, LauncherText::Story));
+    const float gx = column ? 40 : 400, gy = column ? cy1 + 40 : 300, textRoom = column ? width - 80 : 640;
+    textAt(f.bold, gx, gy, kAmber, "DARKWORKS \xC2\xB7 INFOGRAMES \xC2\xB7 2001");
+    textAt(f.title, gx, gy + 22, kText, "Alone in the Dark");
+    textAt(f.subtitle, gx, gy + 64, kText, "The New Nightmare");
+    const float storyHeight = wrappedText(f.normal, gx, gy + 108, textRoom, kDim, text(l, LauncherText::Story));
     const bool ready = !l.folder.empty();
-    if (button("play", 400, 470, 700, 530, f.button, text(l, LauncherText::Play), true, ready && !busy)) {
+    const float px0 = gx, py0 = column ? gy + 108 + storyHeight + 30 : 470;
+    const float px1 = column ? width - 40 : 700, py1 = py0 + 60;
+    if (button("play", px0, py0, px1, py1, f.button, text(l, LauncherText::Play), true, ready && !busy)) {
         if (!state.finished)
             l.playAsked = true;  // when the check ends
         else if (hasProblems(state))
@@ -459,25 +549,37 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         else
             play(l);
     }
-    wrappedText(f.small, 720, 480, 320, kDim, text(l, LauncherText::OptionsInGame));
+    if (column)
+        wrappedText(f.small, gx, py1 + 16, textRoom, kDim, text(l, LauncherText::OptionsInGame));
+    else
+        wrappedText(f.small, 720, 480, 320, kDim, text(l, LauncherText::OptionsInGame));
 
-    // Bottom: the game's folder and its files, Browse..., About, Exit
-    d->AddRectFilled(U(40, 620), U(kWidth - 40, 680), kPanel, 10 * s_scale);
-    d->AddRect(U(40, 620), U(kWidth - 40, 680), kPanelBorder, 10 * s_scale, 0, s_scale);
+    // Bottom: the game's folder and its files, Browse..., About, Exit (upright:
+    // the folder on one line, the buttons under it)
+    const float barTop = column ? s_columnHeight - 130 : 620, barBottom = column ? s_columnHeight - 30 : 680;
+    const float buttonsY = column ? barTop + 52 : barTop + 12, statusY = column ? barTop + 16 : barTop + 21;
+    d->AddRectFilled(U(40, barTop), U(width - 40, barBottom), kPanel, 10 * s_scale);
+    d->AddRect(U(40, barTop), U(width - 40, barBottom), kPanelBorder, 10 * s_scale, 0, s_scale);
     bool exitPressed = false, aboutPressed = false, browsePressed = false, updatePressed = false, packPressed = false;
-    float left = barButton("exit", kWidth - 60, f.normal, text(l, LauncherText::Exit), exitPressed);
-    left = barButton("about", left - 10, f.normal, text(l, LauncherText::About), aboutPressed);
+    float left = barButton("exit", width - 60, buttonsY, f.normal, text(l, LauncherText::Exit), exitPressed);
+    left = barButton("about", left - 10, buttonsY, f.normal, text(l, LauncherText::About), aboutPressed);
     // Update (only in the players' versions), with a dot when there is one
     if (updatesEnabled()) {
-        left = barButton("update", left - 10, f.normal, text(l, LauncherText::Update), updatePressed);
+        left = barButton("update", left - 10, buttonsY, f.normal, text(l, LauncherText::Update), updatePressed);
         if (updaterState() == UpdateState::Available)
-            d->AddCircleFilled(U(left + 8, 638), 4 * s_scale, kAmber);
+            d->AddCircleFilled(U(left + 8, buttonsY + 6), 4 * s_scale, kAmber);
     }
     // The improved backgrounds, with a dot while they are downloading
-    left = barButton("pack", left - 10, f.normal, text(l, LauncherText::HdBackgrounds), packPressed);
+    left = barButton("pack", left - 10, buttonsY, f.normal, text(l, LauncherText::HdBackgrounds), packPressed);
     if (texturePackState() == PackState::Downloading)
-        d->AddCircleFilled(U(left + 8, 638), 4 * s_scale, kAmber);
-    left = barButton("browse", left - 10, f.normal, text(l, LauncherText::Browse), browsePressed);
+        d->AddCircleFilled(U(left + 8, buttonsY + 6), 4 * s_scale, kAmber);
+#if defined(__ANDROID__)
+    left = barButton("browse", left - 10, buttonsY, f.normal, text(l, LauncherText::Import), browsePressed);
+#else
+    left = barButton("browse", left - 10, buttonsY, f.normal, text(l, LauncherText::Browse), browsePressed);
+#endif
+    if (column)
+        left = width - 40;  // the folder's line is the whole bar
     if (!busy) {
         if (exitPressed)
             l.quit = true;
@@ -491,6 +593,13 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
                 updaterStartCheck();
             l.panel = Panel::Update;
         }
+#if defined(__ANDROID__)
+        (void)window;
+        if (browsePressed) {
+            androidImportStart(userDataFolder());
+            l.panel = Panel::Import;
+        }
+#else
         if (browsePressed) {
             // Explorer's dialog on Windows (a full path can be pasted), SDL's elsewhere
             std::string chosen;
@@ -503,12 +612,18 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
                 SDL_ShowOpenFolderDialog(folderChosen, nullptr, window, l.folder.empty() ? nullptr : l.folder.c_str(), false);
 #endif
         }
+#endif
     }
     ImU32 dot = kRed;
     std::string status;
     char line[128];
+#if defined(__ANDROID__)
+    if (l.folder.empty())
+        status = text(l, LauncherText::ImportNotFound);
+#else
     if (l.folder.empty())
         status = text(l, LauncherText::NotFound);
+#endif
     else if (!state.finished) {
         dot = kAmber;
         status = text(l, LauncherText::Checking);
@@ -529,9 +644,9 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
             }
         }
     }
-    d->AddCircleFilled(U(65, 650), 5 * s_scale, dot);
+    d->AddCircleFilled(U(65, statusY + 9), 5 * s_scale, dot);
     const char* dataLabel = text(l, LauncherText::GameData);
-    textAt(f.small, 80, 641, kDim, dataLabel);
+    textAt(f.small, 80, statusY, kDim, dataLabel);
     float x = 80 + textWidth(f.small, dataLabel) + 14;
     const float room = left - 20 - x;
     const float statusWidth = textWidth(f.small, status.c_str());
@@ -544,10 +659,13 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
                 path.erase(0, 1);
             path = "..." + path;
         }
-        textAt(f.normal, x, 640, kText, path.c_str());
+        textAt(f.normal, x, statusY - 1, kText, path.c_str());
         x += textWidth(f.normal, path.c_str()) + 20;
     }
-    textAt(f.small, x, 641, dot == kAmber ? kDim : dot, status.c_str());
+    textAt(f.small, x, statusY, dot == kAmber ? kDim : dot, status.c_str());
+
+    // The panels, in the middle
+    s_origin = centred;
 
     // The files being checked, if it takes more than a moment
     if (checkShown(l, state)) {
@@ -590,10 +708,24 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         drawUpdatePanel(l, f);
     if (l.panel == Panel::Pack)
         drawPackPanel(l, f);
+#if defined(__ANDROID__)
+    if (l.panel == Panel::Import)
+        drawImportPanel(l, f);
+#endif
 }
 
 }  // namespace
 
+#if defined(__ANDROID__)
+bool launcherMain(std::string& gameFolder)
+{
+    if (!SDL_Init(SDL_INIT_VIDEO))
+        return false;
+    Launcher l;
+    loadSettings(l);
+    // The game's folder: the one imported into the app
+    const std::string given;
+#else
 int main(int argc, char* argv[])
 {
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -606,6 +738,7 @@ int main(int argc, char* argv[])
     for (int k = 1; k + 1 < argc; k++)
         if (std::strcmp(argv[k], "--data") == 0)
             given = argv[k + 1];
+#endif
     if (!hasGame(l.folder)) {
         l.folder.clear();
         for (const std::string& folder : { portableGameFolder(), given, gogGameFolder() })
@@ -615,6 +748,24 @@ int main(int argc, char* argv[])
             }
     }
 
+#if defined(__ANDROID__)
+    // The whole screen, upright or on its side as the phone is held (the
+    // game turns to its side). SDL's OpenGL ES renderer (its Vulkan one
+    // failed on phones in Alone in the Dark: Classic Reborn); the game uses bgfx
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    SDL_Window* window = SDL_CreateWindow(kWindowTitle, 1280, 720, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE);
+    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, "opengles2") : nullptr;
+    if (!renderer)
+        return false;
+    // One scale both ways (the letters are made for it): the design across
+    // as large as it fits on the phone on its side
+    int screenWidth = 0, screenHeight = 0;
+    SDL_GetWindowSize(window, &screenWidth, &screenHeight);
+    const float longSide = float(std::max(screenWidth, screenHeight)), shortSide = float(std::min(screenWidth, screenHeight));
+    const float scale = std::max(std::min(longSide / kWidth, shortSide / kHeight), 0.5f);
+    s_scale = scale;
+#else
     const float scale = std::max(SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay()), 1.0f);
     s_scale = scale;
     SDL_Window* window = SDL_CreateWindow(kWindowTitle, int(kWidth * scale), int(kHeight * scale), 0);
@@ -623,6 +774,7 @@ int main(int argc, char* argv[])
         SDL_Quit();
         return 1;
     }
+#endif
     SDL_SetRenderVSync(renderer, 1);
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -667,13 +819,19 @@ int main(int argc, char* argv[])
                 ImGui_ImplSDL3_ProcessEvent(&event);
                 if (event.type == SDL_EVENT_QUIT)
                     l.quit = true;
-                if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
+                // Esc, or the phone's Back key
+                if (event.type == SDL_EVENT_KEY_DOWN
+                    && (event.key.key == SDLK_ESCAPE || event.key.scancode == SDL_SCANCODE_AC_BACK)) {
                     const UpdateState update = updaterState();
                     if (l.panel == Panel::Update && update == UpdateState::Installed)
                         l.quit = true;  // the new launcher must be opened
                     else if (l.panel == Panel::Update
                              && (update == UpdateState::Checking || update == UpdateState::Installing))
                         ;  // it waits for the updater
+#if defined(__ANDROID__)
+                    else if (l.panel == Panel::Import && androidImportProgress().state != ImportState::Failed)
+                        ;  // it waits for the folder picker and the copy
+#endif
                     else if (l.panel != Panel::None)
                         l.panel = Panel::None;
                     else if (fileCheckState().finished)
@@ -710,6 +868,14 @@ int main(int argc, char* argv[])
                 play(l);
         }
 
+#if defined(__ANDROID__)
+        // Upright: a column as wide as the screen; on its side: the design in
+        // the middle (also the panels' place, both ways)
+        SDL_GetWindowSize(window, &screenWidth, &screenHeight);
+        s_origin = ImVec2((float(screenWidth) - kWidth * scale) / 2, (float(screenHeight) - kHeight * scale) / 2);
+        s_columnWidth = screenHeight > screenWidth ? float(screenWidth) / scale : 0;
+        s_columnHeight = float(screenHeight) / scale;
+#endif
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
@@ -738,6 +904,11 @@ int main(int argc, char* argv[])
     SDL_DestroyTexture(banner.texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
+#if defined(__ANDROID__)
+    gameFolder = l.folder;
+    return l.played;
+#else
     SDL_Quit();
     return 0;
+#endif
 }

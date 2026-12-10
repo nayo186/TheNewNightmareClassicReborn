@@ -1,0 +1,18 @@
+// Alone in the Dark: The New Nightmare - Classic Reborn for Android: the
+// Gradle project around the engine (../CMakeLists.txt, built as libmain.so)
+buildscript {
+    repositories {
+        mavenCentral()
+        google()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.7.3'
+    }
+}
+
+allprojects {
+    repositories {
+        mavenCentral()
+        google()
+    }
+}

@@ -4,10 +4,22 @@
 // effects, music and dialogue (0..127), mono or stereo, and the keys. Kept in
 // UserData\settings.ini (never in the game's folder)
 
+#include <array>
 #include <string>
 
 #include "gameControls.h"
 #include "renderer.h"
+
+// Ours: the pad's buttons the player can give an action, in PadButton's
+// order (A, B, X, Y, LB, RB, LT, RT); the sticks, the directional pad, Start
+// and Back keep theirs
+constexpr int kPadMappedButtons = 8;
+// The action of each of them (a GameAction; -1: none)
+using PadActions = std::array<int, kPadMappedButtons>;
+
+// The pad's actions as they come: A use, B run, X flashlight, Y inventory,
+// LB radio, RB map, LT aim, RT use (shoot)
+PadActions defaultPadActions();
 
 struct GameSettings {
     int effectsVolume = 127, musicVolume = 127, dialogueVolume = 127;
@@ -23,7 +35,14 @@ struct GameSettings {
     // black bands at the sides; a window is 4:3 at that height, as the
     // game's 640 x 480 (no black bands), smaller if it does not fit
     bool fullscreen = false;
+#if defined(__ANDROID__)
+    // A phone: 720 (the screen's own is too much for many of them, as in
+    // Alone in the Dark: Classic Reborn); the player can choose from 480
+    // (the game's 640 x 480) up
+    int resolution = 720;
+#else
     int resolution = 0;
+#endif
     // Ours (Video): the 3D's edges smoothed with that many samples a pixel
     // (2, 4, 8; 0 off)
     int antialiasing = 4;
@@ -47,6 +66,7 @@ struct GameSettings {
     // Ours (F1): the models' textures with mipmaps and anisotropic filtering
     bool anisotropicFiltering = true;
     GameControls controls = defaultGameControls();
+    PadActions padActions = defaultPadActions();  // ours
     std::string gameFolder;  // where the game was found (its folder is only read)
 };
 

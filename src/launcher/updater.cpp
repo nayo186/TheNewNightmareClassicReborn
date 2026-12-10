@@ -3,6 +3,10 @@
 #include "updater.h"
 
 #include "gameFolder.h"
+#include "userData.h"
+#if defined(__ANDROID__)
+#include "androidJava.h"
+#endif
 
 #include <SDL3/SDL.h>
 
@@ -41,6 +45,9 @@ const char* const kPackageStart = "NewNightmareClassicReborn-";
 const char* const kPackageEnd = "-windows-x64.zip";
 const char* const kLauncherFile = "Launcher.exe";
 const char* const kGameFile = "NewNightmare.exe";
+#elif defined(__ANDROID__)
+// The app itself, handed to Android's installer
+const char* const kPackageEnd = "-android.apk";
 #elif defined(__APPLE__)
 // One package for Apple Silicon and Intel; a .tar.gz, as on Linux
 const char* const kPackageEnd = "-macos.tar.gz";
@@ -53,7 +60,9 @@ const char* const kLauncherFile = "Launcher";
 const char* const kGameFile = "NewNightmare";
 #endif
 const char* const kUpdateFolder = "Update";
+#if !defined(__ANDROID__)
 const char* const kUserDataName = "UserData";
+#endif
 
 std::atomic<int> s_state{ int(UpdateState::Idle) };
 std::atomic<bool> s_replacing{ false };
@@ -62,7 +71,12 @@ std::string s_latestVersion;  // under s_mutex
 
 fs::path updateFolder()
 {
+#if defined(__ANDROID__)
+    // The app's own folder (the program's cannot be written)
+    return fs::u8path(userDataFolder()) / kUpdateFolder;
+#else
     return fs::u8path(programFolder()) / kUpdateFolder;
+#endif
 }
 
 // --- Versions: "0.1.0-alpha.1" < "0.1.0-alpha.2" < "0.1.0-beta.1" < "0.1.0" ---
@@ -115,6 +129,7 @@ int compareVersions(const std::string& a, const std::string& b)
     return compareParts(a.substr(dashA + 1), b.substr(dashB + 1));
 }
 
+#if !defined(__ANDROID__)
 // --- curl and tar of Windows, without a window ---
 
 int runTool(const char* tool, const std::vector<std::string>& args)
@@ -154,9 +169,15 @@ int runTool(const char* tool, const std::vector<std::string>& args)
 #endif
 }
 
+#endif
+
 bool download(const std::string& url, const fs::path& file, int seconds)
 {
+#if defined(__ANDROID__)
+    return androidDownload(url, file.u8string(), seconds);
+#else
     return runTool("curl", { "-fsSL", "--max-time", std::to_string(seconds), "-o", file.u8string(), url }) == 0;
+#endif
 }
 
 std::string readFile(const fs::path& file)
@@ -219,6 +240,7 @@ void checkThread()
 
 // --- Install ---
 
+#if !defined(__ANDROID__)
 // The unpacked folder that holds the programs: the package itself or its
 // only folder
 fs::path findPackageRoot(const fs::path& unpacked)
@@ -274,8 +296,21 @@ bool replaceFiles(const fs::path& root, const fs::path& oldFolder)
     return false;
 }
 
+#endif
+
 void installThread(std::string version)
 {
+#if defined(__ANDROID__)
+    // The new app to Android's installer, which asks the player and then
+    // replaces this one (UserData stays); the package is removed at the next
+    // start (updaterCleanup)
+    std::error_code ec;
+    fs::create_directories(updateFolder(), ec);
+    const fs::path package = updateFolder() / packageName(version);
+    const bool ok = download(kDownloadUrl + std::string("v") + version + "/" + packageName(version), package, 600)
+                    && androidInstallPackage(package.u8string());
+    s_state = int(ok ? UpdateState::Installed : UpdateState::InstallFailed);
+#else
     const fs::path folder = updateFolder();
     const fs::path package = folder / packageName(version);
     const fs::path unpacked = folder / "new";
@@ -300,6 +335,7 @@ void installThread(std::string version)
     fs::remove(package, ec);
     fs::remove_all(unpacked, ec);
     s_state = int(ok ? UpdateState::Installed : UpdateState::InstallFailed);
+#endif
 }
 
 }  // namespace

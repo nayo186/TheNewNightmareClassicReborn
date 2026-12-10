@@ -3,11 +3,16 @@ circle of light in the dark, with the silhouette of a house on an island in
 it. Drawn at 2048 and scaled down to Windows' sizes.
 
     python tools/makeIcon.py [output folder]   (default: src/assets)
+
+and the Android app's icons (android/app/src/main/res/mipmap-*: the rounded
+square for old phones, and the picture for Android's adaptive icons, which
+each phone cuts to its own shape).
 """
 import math, random, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'src/assets'
+ANDROID_RES = 'android/app/src/main/res'
 N = 2048
 C = N // 2
 DARK = (9, 8, 12)
@@ -137,3 +142,18 @@ for s in sizes:
         im = rgb
     frames.append(im)
 frames[0].save(f'{OUT}/newNightmare.ico', sizes=[(s, s) for s in sizes], append_images=frames[1:])
+
+# Android: each screen density's size (48 dp); the adaptive icon is 108 dp, of
+# which the phone shows at most the middle 72 dp: the picture fills the middle
+# 80 dp, so no shape shows its square corners
+import os
+full = draw().convert('RGBA')
+for density, scale in (('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)):
+    folder = f'{ANDROID_RES}/mipmap-{density}'
+    os.makedirs(folder, exist_ok=True)
+    big.resize((round(48 * scale), round(48 * scale)), Image.LANCZOS).save(f'{folder}/ic_launcher.png')
+    canvas = round(108 * scale)
+    inner = round(80 * scale)
+    foreground = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
+    foreground.paste(full.resize((inner, inner), Image.LANCZOS), ((canvas - inner) // 2, (canvas - inner) // 2))
+    foreground.save(f'{folder}/ic_launcher_foreground.png')

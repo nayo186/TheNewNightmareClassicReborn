@@ -6,6 +6,8 @@
 # Visual Studio 2026:
 #   cmake -G "Visual Studio 18 2026" -A x64 -S . -B build\vs2026
 # then open build\vs2026\NewNightmare.sln (or .slnx) and build RelWithDebInfo.
+# Android: the Gradle project in android/ builds it (the game and the
+# launcher in one library, libmain.so).
 
 cmake_minimum_required(VERSION 3.21)
 project(NewNightmare C CXX)
@@ -36,6 +38,13 @@ endif()
 
 set(THIRD_PARTY "${CMAKE_SOURCE_DIR}/ThirdParty")
 
+# char is signed on the PC but unsigned on ARM Linux and Android: data read
+# through char would give other values. Signed everywhere, as on the PC
+# (Apple's ARM already has it signed)
+if(NOT MSVC AND NOT APPLE)
+    add_compile_options(-fsigned-char)
+endif()
+
 # bgfx: draws with Direct3D 11, Direct3D 12, Vulkan, OpenGL or Metal. Only
 # the renderer and its shader compiler (shaderc, used to build our shaders)
 set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -44,6 +53,12 @@ set(BGFX_BUILD_TOOLS_GEOMETRY OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_TOOLS_TEXTURE OFF CACHE BOOL "" FORCE)
 set(BGFX_CUSTOM_TARGETS OFF CACHE BOOL "" FORCE)
 set(BGFX_INSTALL OFF CACHE BOOL "" FORCE)
+# Android: no shader compiler (it is a program of the PC, and this build
+# makes the phone's); the shaders come already compiled
+# (src/platform/shaders/android, tools/makeAndroidShaders.py)
+if(ANDROID)
+    set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+endif()
 # On the program's thread, without a render thread of its own: so it can be
 # stopped and started again with another graphics API (Video)
 set(BGFX_CONFIG_MULTITHREADED OFF CACHE BOOL "" FORCE)
@@ -84,8 +99,12 @@ set_target_properties(zlibstatic PROPERTIES FOLDER "ThirdParty")
 # python tools/getFFmpeg.py puts it in ThirdParty/ffmpeg (Windows),
 # python3 tools/getFFmpeg.py --linux in ThirdParty/ffmpeg-linux and
 # python3 tools/getFFmpeg.py --macos (built on the Mac) in
-# ThirdParty/ffmpeg-macos. Without it the program is built without videos
-if(WIN32)
+# ThirdParty/ffmpeg-macos and python3 tools/getFFmpeg.py --android (built
+# with Android's NDK) in ThirdParty/ffmpeg-android. Without it the program is
+# built without videos
+if(ANDROID)
+    set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg-android")
+elseif(WIN32)
     set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg")
 elseif(APPLE)
     set(FFMPEG_DIR "${THIRD_PARTY}/ffmpeg-macos")
@@ -96,7 +115,10 @@ if(EXISTS "${FFMPEG_DIR}/include/libavcodec/avcodec.h")
     add_library(ffmpeg INTERFACE)
     target_include_directories(ffmpeg INTERFACE "${FFMPEG_DIR}/include")
     foreach(lib avcodec avformat avutil swresample swscale)
-        if(WIN32)
+        if(ANDROID)
+            # One folder for each kind of phone (arm64-v8a), as the app keeps them
+            target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/${ANDROID_ABI}/lib${lib}.so")
+        elseif(WIN32)
             target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/${lib}.lib")
         elseif(APPLE)
             target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/lib${lib}.dylib")
@@ -104,7 +126,10 @@ if(EXISTS "${FFMPEG_DIR}/include/libavcodec/avcodec.h")
             target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/lib${lib}.so")
         endif()
     endforeach()
-    if(WIN32)
+    if(ANDROID)
+        # Gradle puts them in the app (android/app/build.gradle)
+        set(FFMPEG_DLLS "")
+    elseif(WIN32)
         file(GLOB FFMPEG_DLLS "${FFMPEG_DIR}/bin/*.dll")
     elseif(APPLE)
         # The names the program asks for (libavcodec.62.dylib...), found next to it

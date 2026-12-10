@@ -19,7 +19,16 @@ const char* const kFile = "settings.ini";
 const char* const kActionKeys[kGameActions] = { "forward", "back", "left", "right", "use", "flashlight",
                                                 "run", "inventory", "map", "radio", "freelook", "aim" };
 
+// The names of the pad's buttons in the file, in the order of PadActions
+const char* const kPadKeys[kPadMappedButtons] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt" };
+
 } // namespace
+
+PadActions defaultPadActions()
+{
+    return { kActionUse, kActionRun, kActionFlashlight, kActionInventory,
+             kActionRadio, kActionMap, kActionAim, kActionUse };
+}
 
 GameSettings loadSettings()
 {
@@ -76,10 +85,14 @@ GameSettings loadSettings()
             s.filmGrain = a != 0;
         else if (name == "anisotropicfiltering")
             s.anisotropicFiltering = a != 0;
-        else
+        else {
             for (size_t k = 0; k < kGameActions; k++)
                 if (name == std::string("key.") + kActionKeys[k])
                     s.controls[k] = { a, b };
+            for (size_t k = 0; k < kPadMappedButtons; k++)
+                if (name == std::string("pad.") + kPadKeys[k])
+                    s.padActions[k] = a >= 0 && a < kGameActions ? a : -1;
+        }
     }
     return s;
 }
@@ -108,6 +121,8 @@ bool saveSettings(const GameSettings& s)
         out << "game=" << s.gameFolder << "\n";
     for (size_t k = 0; k < kGameActions; k++)
         out << "key." << kActionKeys[k] << "=" << s.controls[k][0] << "," << s.controls[k][1] << "\n";
+    for (size_t k = 0; k < kPadMappedButtons; k++)
+        out << "pad." << kPadKeys[k] << "=" << s.padActions[k] << "\n";
     return writeUserText(kFile, out.str());
 }
 

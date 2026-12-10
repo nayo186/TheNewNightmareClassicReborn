@@ -6,12 +6,15 @@ its licence. The binaries are not kept in Git.
   Windows -> ThirdParty/ffmpeg         (python tools/getFFmpeg.py)
   Linux   -> ThirdParty/ffmpeg-linux   (python3 tools/getFFmpeg.py --linux)
   macOS   -> ThirdParty/ffmpeg-macos   (python3 tools/getFFmpeg.py --macos)
+  Android -> ThirdParty/ffmpeg-android (python3 tools/getFFmpeg.py --android)
 
-There are no such builds for macOS: on a Mac (with Xcode's command line
-tools) --macos downloads FFmpeg's source from ffmpeg.org and builds a small
-FFmpeg with only the Bink demuxer and decoders, once for Apple Silicon and
-once for Intel, joined into one set of .dylib files for both (macOS 11 and
-newer). It takes a few minutes.
+There are no such builds for macOS nor Android: on a Mac (with Xcode's
+command line tools) --macos downloads FFmpeg's source from ffmpeg.org and
+builds a small FFmpeg with only the Bink demuxer and decoders, once for
+Apple Silicon and once for Intel, joined into one set of .dylib files for
+both (macOS 11 and newer). --android builds the same small FFmpeg for 64-bit
+ARM phones (Android 7 and newer) with Android's NDK for Linux or macOS
+(ANDROID_NDK_HOME; in WSL on Windows). Each takes a few minutes.
 
 The folders can live side by side (the same source tree built on Windows and
 in WSL).
@@ -39,6 +42,10 @@ SOURCE_URL = "https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz"
 SOURCE_SHA256 = "b072aed6871998cce9b36e7774033105ca29e33632be5b6347f3206898e0756a"
 MACOS_ARCHITECTURES = ("arm64", "x86_64")
 MACOS_MINIMUM = "11.0"
+# Android: the phones the app is built for (android/app/build.gradle), its
+# oldest Android (API level 24: Android 7) and its NDK
+ANDROID_ABI = "arm64-v8a"
+ANDROID_API = 24
 SMALL_FFMPEG = [
     "--enable-shared", "--disable-static",
     "--disable-programs", "--disable-doc", "--disable-network", "--disable-autodetect",
@@ -89,8 +96,9 @@ def run(args, folder):
     subprocess.run(args, cwd=folder, check=True, stdout=subprocess.DEVNULL)
 
 
-def build_macos(target, source_file=None):
-    """Builds the small FFmpeg for both kinds of Mac into target"""
+def unpack_source(source_file, prefix):
+    """FFmpeg's source (downloaded, or the file given), checked and unpacked
+    into a new temporary folder: (that folder, the source's folder)"""
     if source_file:
         data = open(source_file, "rb").read()
     else:
@@ -98,13 +106,27 @@ def build_macos(target, source_file=None):
         data = urllib.request.urlopen(SOURCE_URL).read()
     if hashlib.sha256(data).hexdigest() != SOURCE_SHA256:
         sys.exit("FFmpeg's source is not the expected one (SHA-256)")
-    work = tempfile.mkdtemp(prefix="ffmpeg-macos-")
+    work = tempfile.mkdtemp(prefix=prefix)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:xz") as archive:
         try:
             archive.extractall(work, filter="data")
         except TypeError:  # Python before 3.12
             archive.extractall(work)
-    source = os.path.join(work, os.path.basename(SOURCE_URL)[:-len(".tar.xz")])
+    return work, os.path.join(work, os.path.basename(SOURCE_URL)[:-len(".tar.xz")])
+
+
+def write_licence(source, target, built_for, options):
+    """The licence, with where the source comes from and how it was built"""
+    with open(os.path.join(source, "COPYING.LGPLv2.1"), encoding="utf-8") as f:
+        licence = f.read()
+    with open(os.path.join(target, "LICENSE.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("FFmpeg %s (%s), built for %s with:\n  %s\n\n%s"
+                % (SOURCE_URL.rsplit("-", 1)[1][:-len(".tar.xz")], SOURCE_URL, built_for, " ".join(options), licence))
+
+
+def build_macos(target, source_file=None):
+    """Builds the small FFmpeg for both kinds of Mac into target"""
+    work, source = unpack_source(source_file, "ffmpeg-macos-")
     jobs = str(os.cpu_count() or 4)
     prefixes = []
     for arch in MACOS_ARCHITECTURES:
@@ -138,15 +160,56 @@ def build_macos(target, source_file=None):
     for library in LIBRARIES:
         shutil.copytree(os.path.join(prefixes[0], "include", "lib" + library),
                         os.path.join(target, "include", "lib" + library))
-    # The licence, with where the source comes from and how it was built
-    with open(os.path.join(source, "COPYING.LGPLv2.1"), encoding="utf-8") as f:
-        licence = f.read()
-    with open(os.path.join(target, "LICENSE.txt"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("FFmpeg %s (%s), built for macOS (%s) with:\n  %s\n\n%s"
-                % (SOURCE_URL.rsplit("-", 1)[1][:-len(".tar.xz")], SOURCE_URL, ", ".join(MACOS_ARCHITECTURES),
-                   " ".join(SMALL_FFMPEG + ["--disable-x86asm"]), licence))
+    write_licence(source, target, "macOS (%s)" % ", ".join(MACOS_ARCHITECTURES), SMALL_FFMPEG + ["--disable-x86asm"])
     shutil.rmtree(work, ignore_errors=True)
     print(len(LIBRARIES), "libraries for", " and ".join(MACOS_ARCHITECTURES), "in", os.path.normpath(target))
+
+
+def build_android(target, source_file=None):
+    """Builds the small FFmpeg for 64-bit ARM phones into target:
+    include/, lib/arm64-v8a/lib*.so (the names the app asks for) and its
+    licence"""
+    ndk = os.environ.get("ANDROID_NDK_HOME", "")
+    host = "darwin-x86_64" if sys.platform == "darwin" else "linux-x86_64"
+    tools = os.path.join(ndk, "toolchains", "llvm", "prebuilt", host)
+    if not ndk or not os.path.isdir(tools):
+        sys.exit("Android's NDK for %s was not found: set ANDROID_NDK_HOME" % host)
+    work, source = unpack_source(source_file, "ffmpeg-android-")
+    folder = os.path.join(work, "build")
+    prefix = os.path.join(work, "install")
+    os.makedirs(folder)
+    bin_folder = os.path.join(tools, "bin")
+    # Pages of 16 KB, as Android 15 and newer phones may have
+    options = ["--extra-ldflags=-Wl,-z,max-page-size=16384"]
+    run([os.path.join(source, "configure"), "--prefix=" + prefix,
+         "--enable-cross-compile", "--target-os=android", "--arch=aarch64",
+         "--cc=" + os.path.join(bin_folder, "aarch64-linux-android%d-clang" % ANDROID_API),
+         "--cxx=" + os.path.join(bin_folder, "aarch64-linux-android%d-clang++" % ANDROID_API),
+         "--nm=" + os.path.join(bin_folder, "llvm-nm"), "--ar=" + os.path.join(bin_folder, "llvm-ar"),
+         "--ranlib=" + os.path.join(bin_folder, "llvm-ranlib"), "--strip=" + os.path.join(bin_folder, "llvm-strip"),
+         "--sysroot=" + os.path.join(tools, "sysroot")] + options + SMALL_FFMPEG, folder)
+    run(["make", "-j", str(os.cpu_count() or 4)], folder)
+    run(["make", "install"], folder)
+
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    libraries = os.path.join(target, "lib", ANDROID_ABI)
+    os.makedirs(libraries)
+    for library in LIBRARIES:
+        # Android keeps an app's libraries by their plain name (libavcodec.so),
+        # the name FFmpeg's Android build gives them inside too
+        name = "lib" + library + ".so"
+        built = os.path.join(prefix, "lib", name)
+        if not os.path.isfile(built):
+            sys.exit("%s: not built" % name)
+        shutil.copy2(built, os.path.join(libraries, name))
+        subprocess.run([os.path.join(bin_folder, "llvm-strip"), "--strip-unneeded", os.path.join(libraries, name)],
+                       check=True)
+        shutil.copytree(os.path.join(prefix, "include", "lib" + library),
+                        os.path.join(target, "include", "lib" + library))
+    write_licence(source, target, "Android (%s, API level %d)" % (ANDROID_ABI, ANDROID_API), options + SMALL_FFMPEG)
+    shutil.rmtree(work, ignore_errors=True)
+    print(len(LIBRARIES), "libraries for Android", ANDROID_ABI, "in", os.path.normpath(target))
 
 
 def main():
@@ -154,6 +217,10 @@ def main():
     if "--macos" in sys.argv[1:]:
         rest = [a for a in sys.argv[1:] if a != "--macos"]
         build_macos(os.path.join(tools, "..", "ThirdParty", "ffmpeg-macos"), rest[0] if rest else None)
+        return
+    if "--android" in sys.argv[1:]:
+        rest = [a for a in sys.argv[1:] if a != "--android"]
+        build_android(os.path.join(tools, "..", "ThirdParty", "ffmpeg-android"), rest[0] if rest else None)
         return
     linux = "--linux" in sys.argv[1:]
     rest = [a for a in sys.argv[1:] if a != "--linux"]

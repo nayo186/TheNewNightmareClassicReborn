@@ -1,8 +1,10 @@
 #include "titleMenu.h"
 
+#include "gameControls.h"
 #include "ownTexts.h"
 #include "pictureFile.h"
 #include "texturePack.h"
+#include "toolsAssets.h"
 
 #include <algorithm>
 #include <cctype>
@@ -23,7 +25,11 @@ constexpr Wanted kWanted[] = {
     { false, "BMP_COURIER7", 512, 768 }, { false, "SPRITE_GLOW", 1024, 512 },
 };
 constexpr int kInGameFontX = 1024, kInGameFontY = 768;  // BMP_C7_ING of ingame2
-constexpr int kAtlasWidth = 4096, kAtlasHeight = 1024;
+constexpr int kAtlasWidth = 4096, kAtlasHeight = 2048;
+// Ours: the pad's picture of Controller Setup (assets/controller.png, in
+// the program) under the game's pictures
+constexpr int kControllerX = 0, kControllerY = 1024;
+constexpr const char* kController = "CONTROLLER";
 constexpr int kOwnLeft = 2048;  // where the player's own pictures start
 
 // A white square, for plain rectangles drawn in turn with the pictures
@@ -44,6 +50,8 @@ constexpr float kChosenTop = 336;
 // Restore Defaults two lines under the last at x 160 (the big font)
 constexpr float kControlsTitleX = 160, kControlsTitleY = 30, kControlsTop = 100;
 constexpr float kControlNameX = 100, kControlKeysX = 360, kRestoreX = 160;
+// Ours: the two pages' tabs, under the title (the small font, smaller)
+constexpr float kControlTabsY = 74, kControlTabsScale = 0.8f;
 
 const TitleMenu::Placed* placedPicture(const TitleMenu& menu, const std::string& name)
 {
@@ -311,6 +319,18 @@ bool loadTitleMenu(const std::string& dataFolder, TitleMenu& out)
                         font->rgba[size_t(y) * font->width + size_t(x)];
             out.placed.push_back({ font->name, kInGameFontX, kInGameFontY, font->usedWidth, font->usedHeight });
         }
+    // Ours: the pad's picture
+    const ToolsAsset controller = toolsAsset("controller.png");
+    std::vector<uint32_t> rgba;
+    int width = 0, height = 0;
+    if (controller.data
+        && decodePicture(std::vector<uint8_t>(controller.data, controller.data + controller.size), width, height, rgba, true))
+        for (int y = 0; y < height && kControllerY + y < kAtlasHeight; y++)
+            for (int x = 0; x < width && kControllerX + x < kOwnLeft; x++)
+                out.atlas[size_t(kControllerY + y) * kAtlasWidth + size_t(kControllerX + x)] =
+                    rgba[size_t(y) * width + size_t(x)];
+    if (width > 0)
+        out.placed.push_back({ kController, kControllerX, kControllerY, width, height });
     out.gamePlaced = out.ownPlaced = out.placed;
     return true;
 }
@@ -473,6 +493,168 @@ bool chooseWheelItem(TitleMenu& menu, int item)
     return false;
 }
 
+namespace {
+
+// Ours, Controller Setup: its two pages' tabs ("KEYBOARD   CONTROLLER" in the
+// middle, under the title), the one shown lit
+struct ControlTab {
+    std::string text;
+    float x, width;
+    bool shown;
+};
+std::vector<ControlTab> controlTabs(const TitleMenu& menu, const MenuFont& font)
+{
+    const std::string keyboard = latin1Upper(own(menu, OwnText::Keyboard));
+    const std::string controller = latin1Upper(own(menu, OwnText::Controller));
+    const float gap = 40;
+    const float w1 = textWidth(font, keyboard) * kControlTabsScale, w2 = textWidth(font, controller) * kControlTabsScale;
+    const float left = std::round(320 - (w1 + gap + w2) / 2);
+    return { { keyboard, left, w1, !menu.padPage }, { controller, left + w1 + gap, w2, menu.padPage } };
+}
+
+// The page of the pad: its picture in the middle, a label at each side for
+// each of its parts (the button and what it does), a line from the label to
+// the part; the player's buttons can be chosen
+struct PadSpot {
+    int part;    // 0..7 a button of PadActions' order, or a fixed part
+    float x, y;  // in the picture (1024 x 720)
+    bool left;   // its label at the left
+};
+enum { kLeftStick = 8, kDirectionalPad, kBackButton, kStartButton, kRightStick };
+constexpr PadSpot kPadSpots[] = {
+    // At the left, from the top
+    { 6, 228, 24, true }, { 4, 318, 58, true }, { kLeftStick, 240, 232, true }, { kBackButton, 438, 233, true },
+    { kDirectionalPad, 378, 408, true },
+    // At the right, from the top
+    { 7, 796, 24, false }, { 5, 706, 58, false }, { 3, 778, 165, false }, { kStartButton, 586, 233, false },
+    { 2, 707, 235, false }, { 1, 850, 235, false }, { 0, 778, 305, false }, { kRightStick, 645, 385, false },
+};
+constexpr float kPadPictureWidth = 1024, kPadPictureHeight = 720;
+// The rows: LT, LB, RT, RB, Y, X, B, A
+constexpr int kPadRowButtons[kPadPageRows] = { 6, 4, 7, 5, 3, 2, 1, 0 };
+
+// A part's label: its name on the pad and what it does
+std::string padPartText(const TitleMenu& menu, int part)
+{
+    static const char* const names[] = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "LS", "D-PAD", "BACK", "START", "RS" };
+    auto action = [&](int a) { return exeText(menu.dataFolder, ExeText(int(ExeText::FirstAction) + 2 * a)); };
+    std::string what;
+    switch (part) {
+    case kLeftStick: what = latin1Upper(own(menu, OwnText::PadMove)); break;
+    case kDirectionalPad: what = latin1Upper(own(menu, OwnText::PadWalkTurn)); break;
+    case kBackButton: what = latin1Upper(own(menu, OwnText::PadTools)); break;
+    case kStartButton: what = latin1Upper(own(menu, OwnText::TouchPause)); break;
+    case kRightStick: what = action(kActionFreeLook); break;
+    default: {
+        const int a = menu.padActions[size_t(part)];
+        what = a >= 0 && a < kGameActions ? action(a) : "-";
+    }
+    }
+    return std::string(names[part]) + "  " + what;
+}
+
+// Where a page of the pad goes: the picture's left, top and width, the
+// labels from "top" to "bottom", their letters that much of the font's
+struct PadPageArea {
+    float pictureX, pictureY, pictureWidth, top, bottom, scale;
+};
+struct PadPageOut {
+    std::vector<OverlayRect> rects;
+    std::vector<OverlayShape> lines;
+    struct Hit {
+        int row;
+        float left, top, right, bottom;
+    };
+    std::vector<Hit> hits;  // the labels of the rows
+};
+
+// The colours of the labels: of a row not chosen, of the chosen one, of a
+// fixed part; and of the lines (not chosen, chosen)
+struct PadPageColours {
+    uint32_t row, chosen, fixed, line, chosenLine;
+};
+
+OverlayShape padLine(float x0, float y0, float x1, float y1, uint32_t colour)
+{
+    OverlayShape s;
+    s.corners[0] = { x0, y0, colour };
+    s.corners[1] = { x1, y1, colour };
+    s.corners[2] = { x1, y1, colour };
+    s.line = true;
+    s.overRects = true;
+    return s;
+}
+
+void padPage(const TitleMenu& menu, const MenuFont& font, const PadPageArea& a, int chosenRow, const PadPageColours& c,
+             float fade, PadPageOut& out)
+{
+    const float pictureHeight = a.pictureWidth * kPadPictureHeight / kPadPictureWidth;
+    addPicture(out.rects, menu, kController, a.pictureX, a.pictureY, a.pictureWidth, pictureHeight,
+               faded(0xFFFFFFFFu, fade));
+    const int chosenButton = chosenRow >= 0 && chosenRow < kPadPageRows ? kPadRowButtons[chosenRow] : -1;
+    const float lineHeight = float(font.height) * a.scale;
+    for (int side = 0; side < 2; side++) {
+        // Each label at the height of its part, from the top (of two at the
+        // same height, the farther one first: their lines do not cross),
+        // then pushed apart to a line and a bit between them
+        std::vector<const PadSpot*> spots;
+        for (const PadSpot& spot : kPadSpots)
+            if (spot.left == (side == 0))
+                spots.push_back(&spot);
+        std::sort(spots.begin(), spots.end(), [&](const PadSpot* p, const PadSpot* q) {
+            if (std::fabs(p->y - q->y) > 8)
+                return p->y < q->y;
+            return side == 0 ? p->x > q->x : p->x < q->x;
+        });
+        const float gap = lineHeight * 1.35f;
+        std::vector<float> tops(spots.size());
+        for (size_t k = 0; k < spots.size(); k++) {
+            const float wanted = a.pictureY + spots[k]->y / kPadPictureHeight * pictureHeight - lineHeight / 2;
+            tops[k] = std::max(k == 0 ? a.top : tops[k - 1] + gap, wanted);
+        }
+        for (size_t k = spots.size(); k-- > 0;)
+            tops[k] = std::max(std::min(tops[k], k + 1 == spots.size() ? a.bottom - lineHeight : tops[k + 1] - gap), a.top);
+        for (size_t k = 0; k < spots.size(); k++) {
+            const PadSpot& spot = *spots[k];
+            const std::string text = padPartText(menu, spot.part);
+            const float width = textWidth(font, text) * a.scale;
+            const float y = std::round(tops[k]);
+            const float x = side == 0 ? a.pictureX - 14 - width : a.pictureX + a.pictureWidth + 14;
+            const bool chosen = spot.part == chosenButton, fixed = spot.part >= kPadPageRows;
+            addText(out.rects, menu, font, text, x, y, chosen ? c.chosen : fixed ? c.fixed : c.row, a.scale);
+            // The line from the label to its part
+            const float partX = a.pictureX + spot.x / kPadPictureWidth * a.pictureWidth;
+            const float partY = a.pictureY + spot.y / kPadPictureHeight * pictureHeight;
+            const float lineX = side == 0 ? a.pictureX - 8 : a.pictureX + a.pictureWidth + 8;
+            const uint32_t lineColour = faded(chosen ? c.chosenLine : c.line, fade);
+            out.lines.push_back(padLine(lineX, y + lineHeight / 2, partX, partY, lineColour));
+            if (chosen)  // a small diamond round the part
+                for (int d = 0; d < 4; d++) {
+                    const float r = 4, ax = d % 2 ? r : -r, by = d < 2 ? r : -r;
+                    out.lines.push_back(padLine(partX + ax, partY, partX, partY + by, lineColour));
+                }
+            for (int row = 0; row < kPadPageRows; row++)
+                if (kPadRowButtons[row] == spot.part)
+                    out.hits.push_back({ row, x, y, x + width, y + lineHeight });
+        }
+    }
+}
+
+// The page of the pad of Configure Controls (the title's)
+void titlePadPage(const TitleMenu& menu, const MenuFont& small, float fade, PadPageOut& out)
+{
+    const PadPageColours colours = { labelColour(menu, false, 0xB4B4B4, fade), labelColour(menu, true, 0xFFFFFF, fade),
+                                     labelColour(menu, false, 0x707070, fade), 0xFF505050u, 0xFFE0E0E0u };
+    padPage(menu, small, { 200, 165, 240, 110, 420, 0.75f }, menu.padRow, colours, fade, out);
+}
+
+} // namespace
+
+int padRowButton(int row)
+{
+    return row >= 0 && row < kPadPageRows ? kPadRowButtons[row] : -1;
+}
+
 int titleMenuItemAt(const TitleMenu& menu, float x, float y)
 {
     if (menu.screen == MenuScreen::ChooseHero)
@@ -483,6 +665,23 @@ int titleMenuItemAt(const TitleMenu& menu, float x, float y)
         return -1;
     if (menu.screen == MenuScreen::Controls) {
         const float line = float(small->height);
+        // Ours: the pages' tabs, and the pad's page
+        const std::vector<ControlTab> tabs = controlTabs(menu, *small);
+        for (size_t k = 0; k < tabs.size(); k++)
+            if (y >= kControlTabsY && y < kControlTabsY + line * kControlTabsScale && x >= tabs[k].x
+                && x < tabs[k].x + tabs[k].width)
+                return k == 0 ? kKeyboardTab : kControllerTab;
+        if (menu.padPage) {
+            PadPageOut page;
+            titlePadPage(menu, *small, 1.0f, page);
+            for (const PadPageOut::Hit& hit : page.hits)
+                if (x >= hit.left && x < hit.right && y >= hit.top && y < hit.bottom)
+                    return hit.row;
+            const float top = kControlsTop + float(kControlRows) * line;
+            if (y >= top && y < top + float(big->height) && x >= kRestoreX && x < 600)
+                return kPadPageRows;
+            return -1;
+        }
         for (int row = 0; row < kControlRows - 1; row++) {
             const float top = kControlsTop + float(row) * line;
             if (y >= top && y < top + line && x >= kControlNameX && x < 600)
@@ -689,6 +888,19 @@ std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
             const std::string title = exeText(menu.dataFolder, ExeText::ConfigureControls);
             addText(rects, menu, *big, title, kControlsTitleX, kControlsTitleY, labelColour(menu, false, 0xFFFFFF, fade));
             const float line = float(small->height);
+            // Ours: the keyboard's and the pad's pages
+            for (const ControlTab& tab : controlTabs(menu, *small))
+                addText(rects, menu, *small, tab.text, tab.x, kControlTabsY,
+                        labelColour(menu, false, tab.shown ? 0xFFFFFF : 0x606060, fade), kControlTabsScale);
+            if (menu.padPage) {
+                PadPageOut page;
+                titlePadPage(menu, *small, fade, page);
+                rects.insert(rects.end(), page.rects.begin(), page.rects.end());
+                const std::string restore = exeText(menu.dataFolder, ExeText::RestoreDefaults);
+                addText(rects, menu, *big, restore, kRestoreX, kControlsTop + float(kControlRows) * line,
+                        labelColour(menu, menu.padRow == kPadPageRows, 0xB4B4B4, fade));
+                return rects;
+            }
             for (int k = 0; k < kControlRows - 1; k++) {
                 const float y = kControlsTop + float(k) * line;
                 const std::string name = exeText(menu.dataFolder, ExeText(int(ExeText::FirstAction) + 2 * k));
@@ -699,6 +911,9 @@ std::vector<OverlayRect> titleMenuRects(const TitleMenu& menu, float seconds)
                                                                                 : "";
                 addText(rects, menu, *small, keys, kControlKeysX, y, labelColour(menu, chosen, 0xB4B4B4, fade));
             }
+            // Ours: the turn round, which has no key of its own
+            addText(rects, menu, *small, own(menu, OwnText::TurnAround), kControlNameX,
+                    kControlsTop + float(kControlRows - 1) * line + 2, labelColour(menu, false, 0x808080, fade));
             const std::string restore = exeText(menu.dataFolder, ExeText::RestoreDefaults);
             addText(rects, menu, *big, restore, kRestoreX, kControlsTop + float(kControlRows) * line,
                     labelColour(menu, menu.controlRow == kControlRows - 1, 0xB4B4B4, fade));
@@ -927,6 +1142,12 @@ std::vector<std::string> pauseItems(const TitleMenu& menu)
         return { pauseText(menu, 0x1F), pauseText(menu, 0x1E) };
     case PauseScreen::Controls: {  // list 9: the actions, Restore Defaults, Back
         std::vector<std::string> items;
+        if (menu.padPage) {  // ours: the pad's buttons (drawn apart), Restore Defaults, Back
+            items.assign(kPadPageRows, std::string());
+            items.push_back(menu.controlNames.empty() ? std::string("RESTORE DEFAULTS") : menu.controlNames.back());
+            items.push_back(pauseText(menu, 0x1C));
+            return items;
+        }
         for (size_t k = 1; k < menu.controlNames.size(); k++)
             items.push_back(menu.controlNames[k]);
         items.push_back(pauseText(menu, 0x1C));
@@ -996,6 +1217,42 @@ void stepPause(TitleMenu& menu, float milliseconds)
     }
 }
 
+namespace {
+
+// Where Controller Setup's rows start in the pause (FUN_0045ac32: its 14
+// rows in the middle)
+float pauseControlsTop(float line)
+{
+    return std::round((kScreenHeight - line * float(kGameActions + 2)) / 2);
+}
+
+// The page of the pad of the pause's Controller Setup
+void pausePadPage(const TitleMenu& menu, const MenuFont& font, PadPageOut& out)
+{
+    const int chosen = menu.pause.chosen;
+    const PadPageColours colours = { doubledGrey(0x60), doubledGrey(pauseGrey(menu, chosen)), doubledGrey(0x40),
+                                     0xFF808080u, 0xFFFFFFFFu };
+    padPage(menu, font, { 220, 150, 200, 100, 340, 0.64f }, chosen, colours, 1.0f, out);
+}
+
+} // namespace
+
+std::vector<OverlayShape> controlsPadLines(const TitleMenu& menu)
+{
+    PadPageOut out;
+    if (!menu.padPage)
+        return {};
+    if (menu.screen == MenuScreen::Controls) {
+        if (const MenuFont* small = fontNamed(menu.title, "BMP_COURIER7"))
+            titlePadPage(menu, *small, 1.0f, out);
+    } else if (menu.screen == MenuScreen::Pause && menu.pause.screen == PauseScreen::Controls
+               && menu.pause.target == menu.pause.screen && menu.pause.panel >= kScreenWidth - 128) {
+        if (const MenuFont* font = playFont(menu))
+            pausePadPage(menu, *font, out);
+    }
+    return out.lines;
+}
+
 std::vector<OverlayRect> pauseRects(const TitleMenu& menu, const int volumes[3],
                                     const std::vector<std::string>& controlKeys)
 {
@@ -1027,23 +1284,41 @@ std::vector<OverlayRect> pauseRects(const TitleMenu& menu, const int volumes[3],
     const float line = float(font->height);
     if (p.screen == PauseScreen::Controls) {
         // FUN_0045ac32: the header higher, the actions at the left with
-        // their keys in green, the last two rows in the middle
-        centred(rects, menu, *font, p.header, 70, doubled(0x806040));
-        float y = std::round((kScreenHeight - line * float(items.size())) / 2);
+        // their keys in green, the last two rows in the middle (ours: the
+        // page shown after the header)
+        const std::string page = latin1Upper(own(menu, menu.padPage ? OwnText::Controller : OwnText::Keyboard));
+        centred(rects, menu, *font, p.header + "  < " + page + " >", 70, doubled(0x806040));
+        if (menu.padPage) {
+            PadPageOut out;
+            pausePadPage(menu, *font, out);
+            rects.insert(rects.end(), out.rects.begin(), out.rects.end());
+            const float y = pauseControlsTop(line);
+            centred(rects, menu, *font, items[kPadPageRows], y + 12 * line + 35, doubledGrey(pauseGrey(menu, kPadPageRows)));
+            centred(rects, menu, *font, items[kPadPageRows + 1], y + 13 * line + 35,
+                    doubledGrey(pauseGrey(menu, kPadPageRows + 1)));
+            return rects;
+        }
+        // The actions (ours: from under the header, a little closer, to
+        // Restore Defaults where the game has it; the game's start at the
+        // header's height and fell on it), then the last two in the middle
+        const float top = pauseControlsTop(line), restore = top + float(kGameActions) * line + 35;
+        const float first = std::max(top + 30, 100.0f), step = (restore - first) / float(kGameActions);
+        float y = top + float(kGameActions) * line;
         for (size_t k = 0; k < items.size(); k++) {
             const uint32_t colour = doubledGrey(pauseGrey(menu, int(k)));
-            if (k + 2 >= items.size())
+            const float row = first + float(k) * step;
+            if (k + 2 >= items.size()) {
                 centred(rects, menu, *font, items[k], y + 35, colour);
-            else {
-                addText(rects, menu, *font, items[k], 48, y + 30, colour);
+                y += line;
+            } else {
+                addText(rects, menu, *font, items[k], 48, row, colour);
                 const std::string keys = p.waitingKey && int(k) == p.chosen ? "???"
                                          : k < controlKeys.size()               ? controlKeys[k]
                                                                                  : "";
-                addText(rects, menu, *font, keys, 48 + 320, y + 30, doubled(0x408040));
+                addText(rects, menu, *font, keys, 48 + 320, row, doubled(0x408040));
             }
-            y += line;
         }
-        centred(rects, menu, *font, pauseText(menu, 0xB), 360, doubled(0x404040));
+        // No help line under it (FUN_0045ac32 draws none: it fell on the rows)
         return rects;
     }
     centred(rects, menu, *font, p.header, 80, doubled(0x806040));

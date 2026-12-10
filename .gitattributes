@@ -2,3 +2,6 @@
 # does not take Windows line ends in an #include: always LF
 *.sc text eol=lf
 *.sh text eol=lf
+# The Gradle starter for Linux and macOS (also in WSL and on GitHub): its
+# shell does not take Windows line ends
+android/gradlew text eol=lf

@@ -15,17 +15,25 @@ bool s_stickHeld[4] = {};  // the left stick as buttons, the frame before
 constexpr float kDeadZone = 0.25f;
 constexpr float kHalfWay = 0.5f;
 
+// The first pad connected; a real one before the one on a touch screen
+// (touchControls.h), which is a virtual one of SDL
 void openFirstPad()
 {
-    if (s_pad)
-        return;
     int count = 0;
     SDL_JoystickID* pads = SDL_GetGamepads(&count);
-    if (pads && count > 0) {
-        s_pad = SDL_OpenGamepad(pads[0]);
-        s_padId = s_pad ? pads[0] : 0;
-    }
+    SDL_JoystickID chosen = 0;
+    for (int k = 0; pads && k < count && !chosen; k++)
+        if (!SDL_IsJoystickVirtual(pads[k]))
+            chosen = pads[k];
+    if (!chosen && pads && count > 0)
+        chosen = pads[0];
     SDL_free(pads);
+    if (!chosen || (s_pad && chosen == s_padId))
+        return;
+    if (s_pad)
+        SDL_CloseGamepad(s_pad);
+    s_pad = SDL_OpenGamepad(chosen);
+    s_padId = s_pad ? chosen : 0;
 }
 
 float axis(SDL_GamepadAxis which)

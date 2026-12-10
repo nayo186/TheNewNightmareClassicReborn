@@ -43,9 +43,21 @@ const char* const kTexts[int(OwnText::Count)][3] = {
       "nombre en Backgrounds y Masks se ven en lugar de las del juego, a cualquier tama\xF1" "o.",
       "Enregistre tous les d\xE9" "cors du jeu et leurs masques en images PNG. Les images de m\xEA" "me nom dans "
       "Backgrounds et Masks remplacent celles du jeu, \xE0" " n'importe quelle taille." },
-    { "Up/Down: choose     Enter or Use: accept     F1 or Esc: close",
-      "Arriba/Abajo: elegir     Intro o Usar: aceptar     F1 o Esc: cerrar",
-      "Haut/Bas : choisir     Entr\xE9" "e ou Utiliser : valider     F1 ou \xC9" "chap : fermer" },
+    { "Up/Down: choose     Enter, Use or A: accept     F1, Esc, B or Back: close",
+      "Arriba/Abajo: elegir     Intro, Usar o A: aceptar     F1, Esc, B o Back: cerrar",
+      "Haut/Bas : choisir     Entr\xE9" "e, Utiliser ou A : valider     F1, \xC9" "chap, B ou Back : fermer" },
+    { "Aim", "Apuntar", "Viser" },
+    { "Radio", "Radio", "Radio" },
+    { "Map", "Mapa", "Carte" },
+    { "Pause", "Pausa", "Pause" },
+    { "Walk back twice quickly: turn around",
+      "Atr\xE1" "s dos veces r\xE1" "pido: media vuelta",
+      "Reculer deux fois vite : demi-tour" },
+    { "Keyboard", "Teclado", "Clavier" },
+    { "Controller", "Mando", "Manette" },
+    { "Move", "Moverse", "Se d\xE9" "placer" },
+    { "Walk/turn", "Andar/girar", "Marcher/tourner" },
+    { "Tools", "Herramientas", "Outils" },
 };
 
 } // namespace

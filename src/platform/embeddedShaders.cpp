@@ -4,7 +4,8 @@
 
 // Headers made by bgfx's shaderc while building (build folder, shaders/):
 // Direct3D on Windows, Metal on macOS, OpenGL 3.2+ on Linux, Vulkan (SPIR-V)
-// everywhere
+// everywhere. On Android, OpenGL ES 3.0 and Vulkan made on the PC beforehand
+// (platform/shaders/android, tools/makeAndroidShaders.py)
 
 #if defined(_WIN32)
 #include "dx11/picture_vs.sc.bin.h"
@@ -21,6 +22,21 @@
 #include "dx11/shadow_ps.sc.bin.h"
 #include "dx11/grain_vs.sc.bin.h"
 #include "dx11/grain_ps.sc.bin.h"
+#elif defined(__ANDROID__)
+#include "essl/picture_vs.sc.bin.h"
+#include "essl/picture_ps.sc.bin.h"
+#include "essl/foreground_vs.sc.bin.h"
+#include "essl/foreground_ps.sc.bin.h"
+#include "essl/model_vs.sc.bin.h"
+#include "essl/model_ps.sc.bin.h"
+#include "essl/overlay_vs.sc.bin.h"
+#include "essl/overlay_ps.sc.bin.h"
+#include "essl/beam_vs.sc.bin.h"
+#include "essl/beam_ps.sc.bin.h"
+#include "essl/shadow_vs.sc.bin.h"
+#include "essl/shadow_ps.sc.bin.h"
+#include "essl/grain_vs.sc.bin.h"
+#include "essl/grain_ps.sc.bin.h"
 #elif defined(__APPLE__)
 #include "metal/picture_vs.sc.bin.h"
 #include "metal/picture_ps.sc.bin.h"
@@ -76,13 +92,16 @@ struct ShaderCode {
 
 struct ShaderProgram {
     const char* name;
-    // Direct3D (Windows), Metal (macOS) or OpenGL (Linux), and Vulkan
+    // Direct3D (Windows), Metal (macOS), OpenGL (Linux) or OpenGL ES
+    // (Android), and Vulkan
     ShaderCode vertexOwn, fragmentOwn;
     ShaderCode vertexVulkan, fragmentVulkan;
 };
 
 #if defined(_WIN32)
 #define OWN_KIND dx11
+#elif defined(__ANDROID__)
+#define OWN_KIND essl
 #elif defined(__APPLE__)
 #define OWN_KIND mtl
 #else

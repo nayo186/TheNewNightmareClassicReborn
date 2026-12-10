@@ -425,6 +425,7 @@ bgfx::RendererType::Enum toBgfx(RendererChoice choice)
     case RendererChoice::Vulkan: return bgfx::RendererType::Vulkan;
     case RendererChoice::OpenGL: return bgfx::RendererType::OpenGL;
     case RendererChoice::Metal: return bgfx::RendererType::Metal;
+    case RendererChoice::OpenGLES: return bgfx::RendererType::OpenGLES;
     case RendererChoice::Direct3D11: return bgfx::RendererType::Direct3D11;
     case RendererChoice::Auto:
     default: return toBgfx(defaultRendererChoice());
@@ -634,7 +635,9 @@ void drawUiLayer()
         bgfx::setVertexBuffer(0, &vertices);
         bgfx::setIndexBuffer(&indices, part.firstIndex, part.indexCount);
         bgfx::setTexture(0, s_overlaySampler, s_uiTexture);
-        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA);
+        // Colour only: a see-through part (F1's darkening) must not make the
+        // window itself see-through (fullscreen Vulkan showed the desktop)
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ALPHA);
         bgfx::submit(kUiView, s_overlayProgram);
     }
 }
@@ -680,6 +683,12 @@ const RendererName kRenderers[] = {
     { RendererChoice::Direct3D11, "d3d11", "Direct3D 11" },
     { RendererChoice::Direct3D12, "d3d12", "Direct3D 12" },
     { RendererChoice::Vulkan, "vulkan", "Vulkan" },
+};
+#elif defined(__ANDROID__)
+// Phones: Vulkan, or OpenGL ES 3.0 where its driver fails
+const RendererName kRenderers[] = {
+    { RendererChoice::Vulkan, "vulkan", "Vulkan" },
+    { RendererChoice::OpenGLES, "opengles", "OpenGL ES" },
 };
 #elif defined(__APPLE__)
 // Apple's own (its OpenGL is old and Vulkan would need MoltenVK)
@@ -741,6 +750,7 @@ const char* rendererChoiceName(RendererChoice choice)
 
 namespace {
 bool s_verticalSync = true;
+void* s_nativeWindow = nullptr;  // the surface bgfx draws on (Android changes it)
 bool s_verticalSyncShown = true;  // the one bgfx has
 int s_frameLimit = 0;
 uint64_t s_nextFrame = 0;  // nanoseconds (SDL_GetTicksNS) the next frame may be shown at
@@ -801,6 +811,7 @@ bool initRenderer(RendererChoice choice, int width, int height)
     const NativeWindow native = nativeWindow();
     init.platformData.ndt = native.display;
     init.platformData.nwh = native.window;
+    s_nativeWindow = native.window;
     if (native.wayland)
         init.platformData.type = bgfx::NativeWindowHandleType::Wayland;
     init.resolution.width = uint32_t(width);
@@ -1183,7 +1194,21 @@ void drawFrame(int windowWidth, int windowHeight)
 {
     if (!s_started || windowWidth <= 0 || windowHeight <= 0)
         return;
-    if (windowWidth != s_width || windowHeight != s_height || s_verticalSync != s_verticalSyncShown) {
+    bool surfaceChanged = false;
+#if defined(__ANDROID__)
+    // Back from the background (a call, another app), Android gives the
+    // window a new surface: bgfx draws on it after a reset
+    const NativeWindow native = nativeWindow();
+    if (native.window && native.window != s_nativeWindow) {
+        bgfx::PlatformData data;
+        data.nwh = native.window;
+        bgfx::setPlatformData(data);
+        s_nativeWindow = native.window;
+        surfaceChanged = true;
+    }
+#endif
+    if (surfaceChanged || windowWidth != s_width || windowHeight != s_height
+        || s_verticalSync != s_verticalSyncShown) {
         bgfx::reset(uint32_t(windowWidth), uint32_t(windowHeight), resetFlags());
         s_verticalSyncShown = s_verticalSync;
         s_width = windowWidth;
@@ -1683,37 +1708,41 @@ void drawFrame(int windowWidth, int windowHeight)
 
 
     // The layer's triangles and lines, in runs of the same kind and blend
-    for (size_t first = 0; first < s_overlayShapes.size() && bgfx::isValid(s_whiteTexture);) {
-        const OverlayShape& kind = s_overlayShapes[first];
-        size_t end = first;
-        std::vector<OverlayVertex> points;
-        for (; end < s_overlayShapes.size() && s_overlayShapes[end].line == kind.line
-               && s_overlayShapes[end].blend == kind.blend;
-             end++)
-            for (int k = 0; k < (kind.line ? 2 : 3); k++) {
-                const OverlayCorner& c = s_overlayShapes[end].corners[k];
-                const uint32_t colour = kind.blend == 2 ? (c.colour & 0xFFFFFFu) | 0x7F000000u : c.colour;
-                points.push_back({ -sx + 2.0f * sx * c.x / 640.0f, sy - 2.0f * sy * c.y / 480.0f, 0, 0.5f, 0.5f, colour });
+    // (under its rectangles, or over them)
+    auto drawShapes = [&](bool overRects) {
+        for (size_t first = 0; first < s_overlayShapes.size() && bgfx::isValid(s_whiteTexture);) {
+            const OverlayShape& kind = s_overlayShapes[first];
+            size_t end = first;
+            std::vector<OverlayVertex> points;
+            for (; end < s_overlayShapes.size() && s_overlayShapes[end].line == kind.line
+                   && s_overlayShapes[end].blend == kind.blend && s_overlayShapes[end].overRects == kind.overRects;
+                 end++)
+                for (int k = 0; k < (kind.line ? 2 : 3); k++) {
+                    const OverlayCorner& c = s_overlayShapes[end].corners[k];
+                    const uint32_t colour = kind.blend == 2 ? (c.colour & 0xFFFFFFu) | 0x7F000000u : c.colour;
+                    points.push_back({ -sx + 2.0f * sx * c.x / 640.0f, sy - 2.0f * sy * c.y / 480.0f, 0, 0.5f, 0.5f, colour });
+                }
+            first = end;
+            if (kind.blend <= 0 || kind.overRects != overRects)
+                continue;  // mode 0: not drawn
+            static const uint64_t kBlends[5] = {
+                0,
+                0,
+                BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_SRC_ALPHA),
+                BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE),
+                BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE),
+            };
+            bgfx::TransientVertexBuffer buffer;
+            if (copyPoints(points, s_overlayLayout, buffer)) {
+                bgfx::setVertexBuffer(0, &buffer);
+                bgfx::setTexture(0, s_overlaySampler, s_whiteTexture);
+                bgfx::setState(BGFX_STATE_WRITE_RGB | kBlends[std::clamp(kind.blend, 0, 4)]
+                               | (kind.line ? BGFX_STATE_PT_LINES : 0));
+                bgfx::submit(kModelView, s_overlayProgram);
             }
-        first = end;
-        if (kind.blend <= 0)
-            continue;  // mode 0: not drawn
-        static const uint64_t kBlends[5] = {
-            0,
-            0,
-            BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_SRC_ALPHA),
-            BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE),
-            BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE),
-        };
-        bgfx::TransientVertexBuffer buffer;
-        if (copyPoints(points, s_overlayLayout, buffer)) {
-            bgfx::setVertexBuffer(0, &buffer);
-            bgfx::setTexture(0, s_overlaySampler, s_whiteTexture);
-            bgfx::setState(BGFX_STATE_WRITE_RGB | kBlends[std::clamp(kind.blend, 0, 4)]
-                           | (kind.line ? BGFX_STATE_PT_LINES : 0));
-            bgfx::submit(kModelView, s_overlayProgram);
         }
-    }
+    };
+    drawShapes(false);
 
     // The layer over everything: the plain rectangles (boxes), then the
     // textured ones (letters)
@@ -1727,6 +1756,7 @@ void drawFrame(int windowWidth, int windowHeight)
         if (!added.empty())
             drawRects(added, false, s_whiteTexture, BGFX_STATE_BLEND_ADD, sx, sy);
     }
+    drawShapes(true);
 
     // The image drawn at the chosen height, on the whole window (smoothed)
     if (scaled) {

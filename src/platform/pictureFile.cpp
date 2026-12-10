@@ -94,7 +94,8 @@ bool readGreyPicture(const std::string& path, int& width, int& height, std::vect
     return readBytes(path, bytes) && decodeGreyPicture(bytes, width, height, grey);
 }
 
-bool decodePicture(const std::vector<uint8_t>& bytes, int& width, int& height, std::vector<uint32_t>& rgba)
+bool decodePicture(const std::vector<uint8_t>& bytes, int& width, int& height, std::vector<uint32_t>& rgba,
+                   bool keepAlpha)
 {
     if (bytes.empty())
         return false;
@@ -102,11 +103,11 @@ bool decodePicture(const std::vector<uint8_t>& bytes, int& width, int& height, s
     stbi_uc* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &width, &height, &channels, 4);
     if (!pixels)
         return false;
-    // stb gives R, G, B, A in memory: our 0xAABBGGRR; opaque
+    // stb gives R, G, B, A in memory: our 0xAABBGGRR; opaque unless asked
     rgba.resize(size_t(width) * height);
     std::memcpy(rgba.data(), pixels, rgba.size() * 4);
     stbi_image_free(pixels);
-    if (channels == 2 || channels == 4)
+    if (!keepAlpha && (channels == 2 || channels == 4))
         for (uint32_t& colour : rgba)
             colour |= 0xFF000000u;
     return true;

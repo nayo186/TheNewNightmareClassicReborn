@@ -6,6 +6,9 @@ play:
                mark, which a .zip loses)
   macOS:       NewNightmareClassicReborn-<version>-macos.tar.gz (run on a Mac:
                one program for Apple Silicon and Intel, macOS 11 or newer)
+  Android:     NewNightmareClassicReborn-<version>-android.apk (--android:
+               Gradle's release build of android/, for 64-bit ARM phones,
+               Android 7 or newer)
 
 It configures its own build folder (build/release, build/release-linux,
 build/release-macos or $BUILD_DIR) without the development tools (NEWNIGHTMARE_DEV_TOOLS=OFF) and
@@ -20,6 +23,13 @@ Windows (/MT): nothing else to install.
 
 Usage:
   python tools/makeRelease.py <version> [--cmake <cmake.exe>]
+  python tools/makeRelease.py <version> --android
+  (Android: JDK 17 in JAVA_HOME, the Android SDK in ANDROID_HOME with the NDK
+  and CMake of android/app/build.gradle, FFmpeg's libraries made with
+  tools/getFFmpeg.py --android, and the project's signing key, which Android
+  needs to update the app with a newer one: CLASSIC_REBORN_KEYSTORE (the .jks
+  file), CLASSIC_REBORN_KEYSTORE_PASSWORD, CLASSIC_REBORN_KEY_ALIAS and
+  CLASSIC_REBORN_KEY_PASSWORD)
   (FFmpeg first: python tools/getFFmpeg.py, on Linux with --linux, on macOS
   with --macos)
   In WSL, a build folder on Linux's own disk is much faster:
@@ -101,11 +111,37 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
+def make_android(version):
+    """The app for Android, signed, into release/"""
+    if not os.path.isfile(os.environ.get('CLASSIC_REBORN_KEYSTORE', '')):
+        print("The project's signing key is missing (CLASSIC_REBORN_KEYSTORE)")
+        return 1
+    if not os.path.isdir(os.path.join(ROOT, 'ThirdParty', 'ffmpeg-android', 'lib')):
+        print('FFmpeg is missing: python3 tools/getFFmpeg.py --android (in WSL, with the NDK for Linux)')
+        return 1
+    project = os.path.join(ROOT, 'android')
+    gradle = os.path.join(project, 'gradlew.bat' if os.name == 'nt' else 'gradlew')
+    subprocess.run([gradle, 'assembleRelease', '--no-daemon', '-PnewNightmareVersion=' + version],
+                   cwd=project, check=True)
+    apk = os.path.join(project, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+    if not os.path.isfile(apk):
+        print('No signed app was made (' + apk + ')')
+        return 1
+    out = os.path.join(ROOT, 'release')
+    os.makedirs(out, exist_ok=True)
+    package = os.path.join(out, 'NewNightmareClassicReborn-%s-android.apk' % version)
+    shutil.copy2(apk, package)
+    print(package, os.path.getsize(package) // 1024, 'KB')
+    return 0
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
         return 1
     version = sys.argv[1]
+    if '--android' in sys.argv:
+        return make_android(version)
     cmake = sys.argv[sys.argv.index('--cmake') + 1] if '--cmake' in sys.argv else (
         VS2026_CMAKE if os.path.exists(VS2026_CMAKE) else 'cmake')
     ffmpeg = os.path.join(ROOT, 'ThirdParty', FFMPEG_FOLDER, 'lib' if UNIX else 'bin')
