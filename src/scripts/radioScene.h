@@ -153,8 +153,9 @@ private:
     bool stillGoing(Watcher& w, RadioActions& actions);
     void noteMissing(int order);
 
-    // Order 42 stops the block that has it while the scene goes to black: the
-    // block goes on from here after so many milliseconds
+    // Order 42 stops the block that has it while the scene goes to black
+    // (the game waits for the fade): the block goes on from here at the next
+    // step
     bool paused_ = false;
     size_t pausedAt_ = 0;
     float pauseLeft_ = 0;

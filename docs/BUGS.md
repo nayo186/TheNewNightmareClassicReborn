@@ -871,3 +871,23 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba**: en el inventario, al examinar un objeto y luego otro (por ejemplo, documentos seguidos), el segundo se dibujaba con las texturas del primero (el plano de Shadow Island con trozos de otra imagen). Pasaba sobre todo sin arma en la mano; venía de siempre.
 - **Por qué**: la pantalla del inventario solo volvía a dar las texturas al dibujo si cambiaba la **dirección en memoria** del modelo. El modelo examinado se guarda siempre en el mismo sitio (`examinedShown`), así que un objeto nuevo tenía la misma dirección y se quedaban las texturas viejas. Con un arma en la mano se arreglaba solo, porque su modelo (en otro sitio) se dibujaba entre medias.
 - **Arreglo**: `showItemModel` olvida las texturas dadas a ese sitio cuando carga otro modelo en él (y lo mismo con el objeto que se recoge).
+
+## Con una pregunta en pantalla (¿coger el objeto?), los monstruos seguían atacando (2026-12-10)
+
+- **Qué pasaba**: al encontrar un objeto, mientras el juego preguntaba si cogerlo, el personaje se quedaba quieto pero los monstruos seguían moviéndose y podían herirlo hasta matarlo.
+- **Por qué**: nuestro motor solo dejaba al personaje sin teclas mientras había una pregunta o un mensaje; el resto del nivel (scripts, monstruos, efectos) seguía avanzando. El juego original pregunta dentro de su propio bucle (`0x43CE5F`, desde las funciones 107, 108 y 109 de los scripts): dibuja la escena y lee las teclas, pero no hace avanzar nada del nivel hasta que se responde o se cierra.
+- **Arreglo**: `levelWaits` (app/main.cpp): mientras la caja de textos espera (pregunta, mensaje o el objeto recogido), `stepLevel` y `updateActors` no avanzan; solo gira el objeto recogido. Los subtítulos de las escenas de radio no paran nada.
+
+## Escena de Alan Morton (nivel 5, Aline): tras caer al suelo, Aline volvía a estar de pie (2026-12-10)
+
+- **Qué pasaba**: en la escena `cs\a104_001`, Alan dispara a Aline con su pistola hipodérmica: ella se tambalea (animación 532), se queda mareada de pie (533), cae al suelo (140) y la pantalla funde a negro antes de ir al nivel 13. En nuestro motor, al acabar el fundido el negro se quitaba y Aline aparecía de pie en la habitación un segundo y medio antes del nivel 13.
+- **Por qué**: la orden 42 de las escenas funde a negro dentro de su propio bucle (`0x430809` → `0x419571`): el juego solo dibuja el fundido y, al acabar, la escena sigue en ese mismo momento; el juego avanza la escena antes que al héroe y el dibujo de cada fotograma (`0x44DA0A`), así que la escena termina, su script (el 3: ir al nivel 13) actúa y la habitación no se vuelve a ver. El nuestro, después del fundido (que ya paraba el juego), aún esperaba otro tanto antes de seguir con la escena, y mientras tanto el héroe, sin animación pedida, volvía a estar quieto de pie y la habitación se dibujaba.
+- **Arreglo**: la escena sigue en su siguiente paso tras el fundido (`RadioScene`), y `sceneFadeHold` deja la pantalla en negro y al héroe como quedó hasta ese paso, y un fotograma más si la escena acaba en él, para que su script cambie de nivel. `--radio` acepta ahora el script de después: `--radio cs\a104_001,3`.
+- **El sonido del disparo** está bien: la escena toca el hueco 3 del banco del nivel, que en la tabla del ejecutable es `armes\PHypodrm\0160_a` (la pistola hipodérmica); esa muestra es la misma que la del disparo del revólver. `play.log` dice ahora los sonidos y las animaciones del héroe que pide cada escena (`scene: sound slot 3 0160_a`, `scene: hero animation 532 (...)`).
+
+## Los tentáculos de la planta (nivel 15, Carnby) no hacían daño ni ruido (2026-12-10)
+
+- **Qué pasaba**: tras el vídeo de la planta que rompe el suelo (pared de paso 11 del nivel 15), sus tres tentáculos (objetos 1, 3 y 4) se movían al entrar el héroe en sus zonas, pero en silencio y sin tocarle.
+- **Por qué**: las animaciones de los objetos con modelo tienen momentos (como las de los monstruos) que nuestro motor no leía. El paso de esos objetos en el ejecutable (`0x468EDE`) atiende dos: el **1** golpea al héroe si está a menos de esos cm (300 en los tentáculos; 5 de vida, animación de herido 14) y el **201** arranca el script numerado 30007 del nivel con su valor, que toca el sonido de cada tentáculo.
+- **Arreglo**: `objectMoments` en `main.cpp` hace los dos mientras el objeto se ve. Se encontró al revisar, con un recuento de todos los códigos de momentos de todos los bancos, qué atiende cada función del ejecutable que los lee (héroe `0x434409`, monstruos `0x452B31`, objetos `0x468EDE`).
+- **La orden 12 de las escenas** (la que sale mientras Aline está mareada en `cs\a104_001`) se revisó también: en PC no hace nada visible (enciende un byte que nada más del ejecutable lee).

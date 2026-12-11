@@ -95,7 +95,10 @@ void RadioScene::runFrom(size_t at, RadioActions& actions)
         if (!goOn) {
             paused_ = true;
             pausedAt_ = at;
-            pauseLeft_ = float(argument(at - size, 1)) / 2.0f;
+            // The game fades inside the order (FUN_00419571) and goes on at
+            // once; our fade stops the whole game meanwhile (fadeWaiting), so
+            // the block goes on at the scene's next step
+            pauseLeft_ = 0;
             return;
         }
     }
@@ -217,7 +220,10 @@ bool RadioScene::startOrder(int order, size_t at, RadioActions& actions)
     case 11:
         actions.setCinemaBands(argument(at, 1) != 0);
         break;
-    case 12:  // FUN_00417376: the game builds its picture again
+    case 12:
+        // FUN_00417376: the game builds its picture again, the same; the
+        // byte it turns on (DAT_00505718) is read nowhere else in the PC
+        // game, so nothing is seen
         break;
     case 13:
         actions.playVoice(argument(at, 1));

@@ -266,6 +266,7 @@ struct Viewer {
     // scripts were given
     SoundBanks soundBanks;
     std::vector<int> levelSounds;
+    std::string levelSoundBank;  // its name in the sound banks ("levels\\5\\aline01.")
     std::map<int32_t, int> soundVoices;
     std::map<std::string, int> loadedSounds;  // samples by name (loaded once)
     MusicPlayer music;  // the music and the ambient sounds of the scripts (midi\\)
@@ -383,6 +384,13 @@ struct Viewer {
     // The game waits for the fade to black of scripts' function 16: only it
     // is drawn (FUN_00419571)
     bool fadeWaiting = false;
+    // After the fade of a scene's order 42 (FUN_00419571, which the game
+    // waits for), the screen stays black and the hero as it is until the
+    // scene went on: 1 its next step to come, 2 it ended there and its script
+    // has a frame to act (the next level of cs\\a104_001, Aline taken). The
+    // game runs the scene before the hero and the picture of a frame
+    // (FUN_0044da0a), so it never draws the room again in between
+    int sceneFadeHold = 0;
     // It ended: no button counts until the scripts went on (the game goes on
     // with the script at once, in the same call)
     bool fadeWaitEnded = false;
@@ -1615,6 +1623,34 @@ void stepObjectParts(Viewer& v, int milliseconds)
 // the object moves along with the moves of the animation, turned as the
 // object; at the end of one that does not loop it stops playing and keeps
 // its last pose
+void hurtHeroByObject(Viewer& v, int damage);
+
+// The moments of an object's animation passed this frame (FUN_00468ede),
+// while it is shown (FUN_00468c1b): code 1 hurts the hero within its value
+// cm of the object (FUN_00435281 with no one: 5 of life, the hurt animation
+// 14); code 201 starts the level's numbered script 30007 with its value (the
+// sounds of level 15's machine)
+void objectMoments(Viewer& v, const LevelObject& object)
+{
+    if (!object.visible)
+        return;
+    const bool hero = v.character < v.characters.size() && v.placed && !v.still;
+    for (const AnimationEvent& e : object.body.events) {
+        if (e.code == 1 && hero) {
+            const float dx = object.place[0] - v.mover.x, dy = object.place[1] - v.mover.y,
+                        dz = object.place[2] - v.mover.z;
+            // The hero can be hurt (+0x35C): not dead nor held, as by actors
+            const CharacterState s = v.mover.state;
+            if (std::sqrt(dx * dx + dy * dy + dz * dz) <= float(e.value) && s != CharacterState::Dead
+                && s != CharacterState::Held)
+                hurtHeroByObject(v, 5);
+        } else if (e.code == 201) {
+            playLog(v, "object moment 201: script 30007 with " + std::to_string(e.value));
+            v.scripts.startEvent(30007, { int32_t(e.value) });
+        }
+    }
+}
+
 void stepLevelObjects(Viewer& v, float milliseconds)
 {
     if (!v.logicLoaded)
@@ -1642,6 +1678,7 @@ void stepLevelObjects(Viewer& v, float milliseconds)
         object.angles[2] += body.heading;
         if (clock == AnimationClock::Ended && body.animation == asked)
             object.animating = false;
+        objectMoments(v, object);
     }
 }
 
@@ -1915,6 +1952,19 @@ void hurtHero(Viewer& v, const LevelActor& by, int damage)
     showTitle(v);
 }
 
+// A blow of an object's animation reaches the hero (FUN_00435281 with no
+// one): it loses that life and is hurt with the animation 14 (case 0x11 of
+// FUN_00436236 with +0xD0 at 0), or it dies
+void hurtHeroByObject(Viewer& v, int damage)
+{
+    int& life = v.scripts.state().life;
+    life = std::max(life - damage, 0);
+    playLog(v, "blow of an object: -" + std::to_string(damage) + ", life " + std::to_string(life));
+    hitCharacter(v.mover, 14, life < 1);
+    v.heroBleeds = true;  // FUN_0043acda
+    showTitle(v);
+}
+
 // Held (state 0x12 of FUN_00436236): each cycle of struggling over takes
 // the holder's damage per cycle (FUN_00435338, which may kill the hero);
 // broken free, the holder loses its damage while holding and shots hurt it
@@ -1946,9 +1996,11 @@ void heldEffects(Viewer& v)
 
 // One frame of the brains of the actors that are here or dying, against
 // the hero (the character led, or far away if there is none)
+bool levelWaits(const Viewer& v);
+
 void updateActors(Viewer& v, float frameMilliseconds)
 {
-    if (!v.logicLoaded)
+    if (!v.logicLoaded || levelWaits(v))
         return;
     const bool hero = v.character < v.characters.size() && v.placed && !v.still;
     const float heroAt[3] = { hero ? v.mover.x : 1e9f, hero ? v.mover.y : 1e9f, hero ? v.mover.z : 1e9f };
@@ -2273,7 +2325,8 @@ void loadLevelSounds(Viewer& v, const char* file)
     // FUN_0049a195), after its seconds of loading; the stairs' scream of
     // level 30 sounds whole into level 31's loading
     v.soundVoices.clear();
-    v.levelSounds = bankSamples(v, levelSoundBankName(currentLevel(v), file));
+    v.levelSoundBank = levelSoundBankName(currentLevel(v), file);
+    v.levelSounds = bankSamples(v, v.levelSoundBank);
 }
 
 // Plays what the scripts asked for this frame (functions 45, 47, 48): a slot
@@ -2612,6 +2665,7 @@ void clearScreenEffects(Viewer& v)
 {
     v.fadeOn = false;
     v.fadeWaiting = false;
+    v.sceneFadeHold = 0;
     v.shakeLeft = 0;
     v.bandsOn = false;
     v.bands = 0;
@@ -3251,6 +3305,17 @@ public:
         v_.ledWalls = walls;
         v_.ledFloor = walls;
         v_.heroCue = { v_.sceneFrame, -1, identifier };
+        if (v_.character < v_.characters.size()) {
+            const SkeletonModel& model = v_.characters[v_.character].model;
+            const int index = animationWithIdentifier(model, identifier);
+            std::string how = "not in the model";
+            if (index >= 0) {
+                const ModelAnimation& a = model.animations[size_t(index)];
+                how = "animation " + std::to_string(index) + ", " + std::to_string(a.length) + " ms"
+                      + ((a.flags & 1) ? ", loops" : "");
+            }
+            playLog(v_, "scene: hero animation " + std::to_string(identifier) + " (" + how + ")");
+        }
     }
     bool heroAnimationPlaying() const override { return v_.ledAnimation >= 0; }
     void playVoice(int voice) override
@@ -3316,6 +3381,11 @@ public:
         r.left = left;
         r.right = right;
         v_.scripts.requestSound(r);
+        const auto bank = v_.soundBanks.files.find(v_.levelSoundBank);
+        const std::string sample = bank != v_.soundBanks.files.end() && slot >= 0 && size_t(slot) < bank->second.size()
+                                       ? bank->second[size_t(slot)]
+                                       : std::string("-");
+        playLog(v_, "scene: sound slot " + std::to_string(slot) + " " + sample);
     }
     void giveItemTold(int item) override { giveItem(item); }
     bool textBoxShown() const override { return !v_.notice.empty() || v_.pickupOn; }
@@ -3464,6 +3534,7 @@ public:
     {
         // The game waits for it, as for scripts' function 16 (FUN_00419571)
         v_.fadeOn = v_.fadeWaiting = milliseconds > 0;
+        v_.sceneFadeHold = milliseconds > 0 ? 1 : 0;
         v_.fadeBlack = true;
         v_.fadeFrom = 0;
         v_.fadeTo = 255;
@@ -3560,7 +3631,14 @@ void stepRadio(Viewer& v, float frameMilliseconds)
     }
     int after = -1;
     const bool was = v.radio.running();
+    // The black after order 42: kept for this step, and one more frame if
+    // the scene ends now (its script acts in it)
+    const int hold = v.fadeWaiting ? 0 : v.sceneFadeHold;
     v.radio.step(frameMilliseconds, actions, after);
+    if (hold == 2)
+        v.sceneFadeHold = 0;
+    else if (hold == 1)
+        v.sceneFadeHold = v.radio.running() ? 0 : 2;
     if (was && !v.radio.running()) {
         // The flashlight on again if it was before the radio (ours)
         if (v.radioSceneOfRadio && v.flashlightBeforeRadio && !v.flashlightOn) {
@@ -3832,8 +3910,26 @@ void stepEffects(Viewer& v, int milliseconds)
     v.flashLeft = std::max(0, v.flashLeft - milliseconds);
 }
 
+bool messageIsSubtitle(const Viewer& v);
+
+// Whether the game's text box waits for the player (a question, a message, the
+// item taken): the level stands still meanwhile, monsters too. The game asks
+// inside its own loop (FUN_0043ce5f, from functions 107, 108 and 109), which
+// draws the scene and reads the keys but moves nothing of the level until it
+// is answered or closed. The subtitles of the scenes go on over them
+bool levelWaits(const Viewer& v)
+{
+    return v.scripts.question() != nullptr || (v.scripts.message() != nullptr && !messageIsSubtitle(v))
+           || !v.notice.empty();
+}
+
 void stepLevel(Viewer& v, float frameMilliseconds)
 {
+    if (levelWaits(v)) {
+        if (v.pickupOn)
+            v.pickupClock += frameMilliseconds;  // the item taken turns
+        return;
+    }
     if (v.placed && !v.still && v.character < v.characters.size()) {
         const float now[3] = { v.mover.x, v.mover.y, v.mover.z + kTriggerHeight };
         if (v.stepKnown && (now[0] != v.stepFrom[0] || now[1] != v.stepFrom[1] || now[2] != v.stepFrom[2])) {
@@ -5424,12 +5520,16 @@ bool heroOwnModelShown(const Viewer& v)
 // cinema bands
 void stepScreenEffects(Viewer& v, float milliseconds)
 {
-    if (v.fadeOn) {
+    if (v.sceneFadeHold > 0) {
+        v.fadeOn = false;
+        setSceneFade(1.0f, 0.0f);
+    } else if (v.fadeOn) {
         v.fadeTime += milliseconds;
         if (v.fadeTime >= v.fadeDuration)
             v.fadeOn = false;  // the game stops drawing it (+0x7D1)
     }
-    if (v.fadeOn) {
+    if (v.sceneFadeHold > 0) {
+    } else if (v.fadeOn) {
         const float value = (float(v.fadeFrom) + float(v.fadeTo - v.fadeFrom) * v.fadeTime / std::max(v.fadeDuration, 1.0f)) / 255.0f;
         setSceneFade(v.fadeBlack ? value : 0.0f, v.fadeBlack ? 0.0f : value);
     } else
@@ -5489,7 +5589,9 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         const int asked = v.ledAnimation >= 0 ? animationWithIdentifier(character.model, v.ledAnimation) : -1;
         if (v.ledAnimation >= 0 && asked < 0)
             v.ledAnimation = -1;
-        if (asked >= 0) {
+        if (v.sceneFadeHold > 0) {
+            // Black after a scene's fade: the hero as the fade left it
+        } else if (asked >= 0) {
             // An animation the scene asked for, to its end (FUN_00438759): over
             // once it plays itself (not the one before it waiting for a window
             // of its transition, nor the blend into it) and reaches its end;
@@ -8453,7 +8555,7 @@ int main(int argc, char* argv[])
     TestSteps testSteps;  // --test-steps, --test-shots
     float startAt[3] = {};
     int startAtGiven = 0;  // how many of x, y, z
-    std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test
+    std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test (",N": the script after it)
     bool originalKeys = false;
     bool rendererCheck = false;
     std::string language;  // --language: a pack of UserData\Languages (French.language)
@@ -8642,8 +8744,13 @@ int main(int argc, char* argv[])
             standOnFloor(viewer.mover, viewer.logic.collision);
     }
     if (!startRadio.empty()) {
+        // "cs\\a104_001,3": with the numbered script to start when it ends,
+        // as function 158 gives it
         LevelScripts::RadioRequest scene;
-        scene.name = startRadio;
+        const size_t comma = startRadio.find(',');
+        scene.name = startRadio.substr(0, comma);
+        if (comma != std::string::npos)
+            scene.script = std::atoi(startRadio.c_str() + comma + 1);
         viewer.scripts.requestRadio(scene);
     }
     if (startLevel >= 0 && viewer.character < viewer.characters.size()) {
