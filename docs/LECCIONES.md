@@ -753,3 +753,10 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 
 - Al publicar una versión nueva de un paquete opcional (los fondos mejorados), no darlo por "no instalado" si el jugador tiene la anterior: avisar (un punto en el botón) y dejarle elegir entre actualizar o quitarlo; la vieja sigue funcionando mientras tanto y solo se borra cuando la nueva llegó entera.
 - Antes de cambiar el enlace, comprobar que el servidor da el archivo y no una página de aviso: pedir los primeros bytes (`curl -r 0-3`) y mirar la firma (`PK` en un ZIP) y el tamaño total de `Content-Range`.
+
+## Compilar los paquetes en GitHub (2026-12-11)
+
+- Que el servidor compile y adjunte los paquetes al publicar una versión (una acción por sistema, la llave de Android como secreto del repositorio) deja libre el PC, no depende de que el equipo local tenga la llave a mano y tarda lo mismo para cada versión.
+- Probar la acción antes en una rama propia (un `push` a esa rama la lanza, sin adjuntar nada) y comparar la firma del `.apk` que sale con la de uno firmado en local (`apksigner verify --print-certs`): Android solo actualiza una app firmada con la misma llave.
+- Los equipos del servidor cambian solos de versión de Visual Studio: buscar el instalado con `vswhere` y usar su propio CMake, en vez de fijar un generador.
+- Los scripts que se ejecutan en Linux (`gradlew`) necesitan el permiso de ejecución guardado en Git (`git update-index --chmod=+x`). En Windows, con `core.filemode=false`, `git apply` no aplica ese cambio de permiso de un parche: hay que repetirlo a mano en el otro repositorio.
