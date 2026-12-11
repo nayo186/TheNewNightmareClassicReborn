@@ -1,0 +1,211 @@
+# Builds the players' packages when a release is published and attaches them
+# to the release: the same steps as tools/makeRelease.py on a PC, a Linux
+# machine, a Mac and for Android (Release build without the development
+# tools, the small FFmpeg that plays the game's Bink videos next to the
+# programs, the licences in the package).
+#
+# To publish a version: create a release on GitHub with a tag like v0.4.0;
+# NewNightmareClassicReborn-0.4.0-windows-x64.zip, -linux-x64.tar.gz,
+# -macos.tar.gz and -android.apk appear in it when the builds end (about 20
+# minutes). It can also be run by hand: with an existing tag it builds that
+# tag and attaches the packages to its release; without one it builds the
+# branch chosen and only keeps the packages as the run's artifacts (a test),
+# as a push to the release-test branch does.
+
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag (e.g. v0.4.0); empty: a test of the branch, nothing attached"
+        required: false
+        default: ""
+  # A test of the whole build, nothing attached (as mac-build for the Mac check)
+  push:
+    branches: [release-test]
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # FFmpeg for Windows is built on Linux with MinGW-w64 (as in WSL on a PC)
+  ffmpeg-windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG || github.ref }}
+
+      - name: Install the build tools
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nasm
+
+      - name: Build FFmpeg for Windows
+        run: python3 tools/getFFmpeg.py --windows
+
+      - name: Keep it for the Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-windows
+          path: ThirdParty/ffmpeg
+
+  windows:
+    needs: ffmpeg-windows
+    runs-on: windows-2025
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG || github.ref }}
+
+      - name: Get FFmpeg for Windows
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-windows
+          path: ThirdParty/ffmpeg
+
+      - name: Build and pack
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          python tools/makeRelease.py "${version:-0.0.0-test}"
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: release/*-windows-x64.zip
+
+      - name: Attach the package to the release
+        if: env.TAG != ''
+        shell: bash
+        run: gh release upload "$TAG" "release/NewNightmareClassicReborn-${TAG#v}-windows-x64.zip" --clobber
+
+  # Ubuntu 24.04: the oldest system the package is built on is the oldest it
+  # runs on
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG || github.ref }}
+
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config nasm \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \
+            libxfixes-dev libxinerama-dev libxtst-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libdecor-0-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libgles2-mesa-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+
+      - name: Build FFmpeg for Linux
+        run: python3 tools/getFFmpeg.py --linux
+
+      - name: Build and pack
+        run: |
+          version="${TAG#v}"
+          python3 tools/makeRelease.py "${version:-0.0.0-test}"
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: release/*-linux-x64.tar.gz
+
+      - name: Attach the package to the release
+        if: env.TAG != ''
+        run: gh release upload "$TAG" "release/NewNightmareClassicReborn-${TAG#v}-linux-x64.tar.gz" --clobber
+
+  # macOS 11 or newer, one program for Apple Silicon and Intel
+  macos:
+    runs-on: macos-15
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG || github.ref }}
+
+      - name: Install the build tools
+        run: brew install ninja
+
+      - name: Build FFmpeg (only what plays the Bink videos)
+        run: python3 tools/getFFmpeg.py --macos
+
+      - name: Build and pack
+        run: |
+          version="${TAG#v}"
+          python3 tools/makeRelease.py "${version:-0.0.0-test}"
+
+      - name: Compile the Metal shaders with Apple's compiler
+        run: python3 tools/checkMetalShaders.py build/release-macos
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: release/*-macos.tar.gz
+
+      - name: Attach the package to the release
+        if: env.TAG != ''
+        run: gh release upload "$TAG" "release/NewNightmareClassicReborn-${TAG#v}-macos.tar.gz" --clobber
+
+  # Android 7 or newer, 64-bit phones. Signed with the project's key (secrets
+  # ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD): Android only
+  # updates the app with one signed with the same key
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG || github.ref }}
+
+      - name: Install JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install the NDK and CMake of the project
+        run: |
+          sudo apt-get update && sudo apt-get install -y nasm
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+
+      - name: Build FFmpeg for Android
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" python3 tools/getFFmpeg.py --android
+
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/classicreborn.jks"
+          export CLASSIC_REBORN_KEYSTORE="$RUNNER_TEMP/classicreborn.jks"
+          export CLASSIC_REBORN_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+          export CLASSIC_REBORN_KEY_ALIAS=classicreborn
+          export CLASSIC_REBORN_KEY_PASSWORD="$KEYSTORE_PASSWORD"
+          version="${TAG#v}"
+          status=0
+          python3 tools/makeRelease.py "${version:-0.0.0-test}" --android || status=$?
+          rm -f "$RUNNER_TEMP/classicreborn.jks"
+          exit $status
+
+      - name: Keep the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: release/*-android.apk
+
+      - name: Attach the app to the release
+        if: env.TAG != ''
+        run: gh release upload "$TAG" "release/NewNightmareClassicReborn-${TAG#v}-android.apk" --clobber

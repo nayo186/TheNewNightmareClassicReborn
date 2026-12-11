@@ -106,6 +106,27 @@ Without it, choose the game's folder in Launcher with Browse...
 '''
 
 
+def visual_studio(cmake):
+    """The newest Visual Studio here (vswhere): its own CMake (it knows it) and
+    its generator; the CMake given and Visual Studio 2026 when none is found"""
+    vswhere = os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
+                           'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
+    if os.path.isfile(vswhere):
+        found = subprocess.run([vswhere, '-latest', '-products', '*', '-requires',
+                                'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+                                '-property', 'installationPath'], capture_output=True, text=True).stdout.strip()
+        version = subprocess.run([vswhere, '-latest', '-products', '*', '-requires',
+                                  'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+                                  '-property', 'installationVersion'], capture_output=True, text=True).stdout.strip()
+        if found and version:
+            own = os.path.join(found, 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake', 'CMake', 'bin',
+                               'cmake.exe')
+            major = version.split('.')[0]
+            year = {'18': '2026', '17': '2022', '16': '2019'}.get(major, '2026')
+            return (own if os.path.isfile(own) else cmake), 'Visual Studio %s %s' % (major, year)
+    return cmake, 'Visual Studio 18 2026'
+
+
 def run(*args):
     print('>', ' '.join(args))
     subprocess.run(args, check=True)
@@ -174,7 +195,8 @@ def main():
             '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64', '-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0')
         run(cmake, '--build', build, '--target', 'Launcher', 'NewNightmare')
     else:
-        run(cmake, '-G', 'Visual Studio 18 2026', '-A', 'x64', '-S', ROOT, '-B', build,
+        cmake, generator = visual_studio(cmake)
+        run(cmake, '-G', generator, '-A', 'x64', '-S', ROOT, '-B', build,
             '-DNEWNIGHTMARE_DEV_TOOLS=OFF', '-DNEWNIGHTMARE_VERSION=' + version, '-DNEWNIGHTMARE_DATA=')
         run(cmake, '--build', build, '--config', 'Release', '--target', 'Launcher')
 

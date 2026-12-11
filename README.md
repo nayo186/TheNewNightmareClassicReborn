@@ -292,7 +292,7 @@ python3 tools/getFFmpeg.py --macos
 python3 tools/makeRelease.py <version>
 ```
 
-`getFFmpeg.py --macos` builds a small FFmpeg from its source (only what plays the game's Bink videos), for Apple Silicon and Intel, in a few minutes. `makeRelease.py` builds both programs for both kinds of Mac (macOS 11 or newer) and makes the package in `release/`. On GitHub, `.github/workflows/macos-check.yml` builds and checks the Mac version on a Mac without the game (`tools/checkMetalShaders.py` compiles every Metal shader with Apple's compiler; `NewNightmare --check-renderer` draws a test picture), and `release-macos.yml` attaches the Mac package to each release.
+`getFFmpeg.py --macos` builds a small FFmpeg from its source (only what plays the game's Bink videos), for Apple Silicon and Intel, in a few minutes. `makeRelease.py` builds both programs for both kinds of Mac (macOS 11 or newer) and makes the package in `release/`. On GitHub, `.github/workflows/macos-check.yml` builds and checks the Mac version on a Mac without the game (`tools/checkMetalShaders.py` compiles every Metal shader with Apple's compiler; `NewNightmare --check-renderer` draws a test picture), and `release.yml` builds the Windows, Linux, macOS and Android packages and attaches them to each release.
 
 ### Android
 
