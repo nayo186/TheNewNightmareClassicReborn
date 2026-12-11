@@ -555,6 +555,11 @@ bool hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc, flo
 
 void orderActor(LevelActor& a, int order, int behaviour)
 {
+    // Still coming in with its effect (presence 3 of FUN_0045126c, until its
+    // class's +0x60 ends its animation to appear), it is not "here" (1): the
+    // orders to go away or die are lost (level 27's stairs: two actors told
+    // to appear with their effect and go away at once stay)
+    const bool here = a.presence == ActorPresence::Here && !a.comingIn && !a.appearing;
     switch (order) {
     case 1:  // appear
     case 2:  // appear with its effect (3, then here; FUN_0045126c: +0x3C, the group 8)
@@ -567,20 +572,20 @@ void orderActor(LevelActor& a, int order, int behaviour)
         }
         break;
     case 3:  // go away
-        if (a.presence == ActorPresence::Here) {
+        if (here) {
             a.presence = ActorPresence::Away;
             a.shown = false;
         }
         break;
     case 4:  // go away with its effect (4: its class's animation, then away;
              // +0x40, the group 12)
-        if (a.presence == ActorPresence::Here) {
+        if (here) {
             a.presence = ActorPresence::Leaving;
             a.effectGroup = 12;
         }
         break;
     case 5:  // die: its brain plays its animation 5, then it is done and hidden
-        if (a.presence == ActorPresence::Here)
+        if (here)
             a.presence = ActorPresence::Dying;
         break;
     case 6:  // start again: its life anew, standing (FUN_00454ab4), and a

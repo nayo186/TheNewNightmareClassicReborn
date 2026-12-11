@@ -891,3 +891,15 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Por qué**: las animaciones de los objetos con modelo tienen momentos (como las de los monstruos) que nuestro motor no leía. El paso de esos objetos en el ejecutable (`0x468EDE`) atiende dos: el **1** golpea al héroe si está a menos de esos cm (300 en los tentáculos; 5 de vida, animación de herido 14) y el **201** arranca el script numerado 30007 del nivel con su valor, que toca el sonido de cada tentáculo.
 - **Arreglo**: `objectMoments` en `main.cpp` hace los dos mientras el objeto se ve. Se encontró al revisar, con un recuento de todos los códigos de momentos de todos los bancos, qué atiende cada función del ejecutable que los lee (héroe `0x434409`, monstruos `0x452B31`, objetos `0x468EDE`).
 - **La orden 12 de las escenas** (la que sale mientras Aline está mareada en `cs\a104_001`) se revisó también: en PC no hace nada visible (enciende un byte que nada más del ejecutable lee).
+
+## Las escaleras del nivel 27 (Aline): una luz de monstruo y ningún monstruo (2026-12-10)
+
+- **Qué pasaba**: la primera vez que Aline sube por la escalera y cruza la pared de paso 0, la pantalla tiembla y sale el brillo de un monstruo que aparece, pero no aparecía ninguno.
+- **Por qué**: el script manda a los dos monstruos aparecer con su efecto (función 192 con 1: orden 2) y, enseguida, irse sin efecto (función 193 con 0: orden 3). En el ejecutable (`0x45126C`) la orden 2 deja al monstruo en presencia 3 ("llegando") durante su animación de aparecer, y las órdenes 3, 4 y 5 solo se cumplen en presencia 1 ("aquí"): la orden de irse **se pierde** y los dos monstruos suben a por Aline. El nuestro los ponía "aquí" al momento, así que se iban.
+- **Arreglo**: `orderActor` (`actorBrain.cpp`) no cumple irse ni morir mientras el actor llega (`comingIn` o `appearing`).
+
+## El espíritu del espejo del ático (nivel 19) salía del espejo (2026-12-10)
+
+- **Qué pasaba**: el espíritu que habla desde el espejo estaba inclinado hacia delante y su mano salía por fuera del marco; su luz se veía rara.
+- **Por qué**: es un objeto del nivel girado en los tres ejes. El juego le da sus ángulos al hueso 0 de su modelo (`0x417B2A`) y `poseSkeleton` (`0x426AB0`) gira primero en z, luego en y, luego en x. Nosotros lo girábamos en el orden contrario (el de la matriz `0x476EA9`, que el juego usa para mover el objeto con su animación). Con un giro solo en z, como casi todos los objetos, da lo mismo.
+- **Arreglo**: `turnLikeBone` en `main.cpp` para dibujar los objetos con modelo y soltar sus partículas.

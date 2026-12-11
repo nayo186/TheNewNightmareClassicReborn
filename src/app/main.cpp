@@ -1038,6 +1038,22 @@ void turnByAngles(const float angles[3], float out[9])
     std::copy(m, m + 9, out);
 }
 
+// The turn of a model of a thing of the level as the game draws it: its
+// angles are those of the model's bone 0 (FUN_00417b2a), which
+// poseSkeleton (FUN_00426ab0) turns about z, then y, then x (x . y . z on a
+// point). The same as turnByAngles for things turned only about z; not for
+// the few tilted ones (the spirit in the attic's mirror, level 19)
+void turnLikeBone(const float angles[3], float out[9])
+{
+    const float cx = std::cos(angles[0]), sx = std::sin(angles[0]);
+    const float cy = std::cos(angles[1]), sy = std::sin(angles[1]);
+    const float cz = std::cos(angles[2]), sz = std::sin(angles[2]);
+    const float m[9] = { cy * cz,                -cy * sz,                sy,
+                         cx * sz + sx * sy * cz,  cx * cz - sx * sy * sz, -sx * cy,
+                         sx * sz - cx * sy * cz,  sx * cz + cx * sy * sz, cx * cy };
+    std::copy(m, m + 9, out);
+}
+
 // The pieces of a character to draw: its body with its skeleton in a pose and
 // the parts it holds at its wrists
 std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<BoneMatrix>& bones, bool flash = false)
@@ -1445,7 +1461,7 @@ void poseLevelObjects(Viewer& v, std::vector<PosedPiece>& out)
         poseShadow(piece, model, bones);
         piece.shadow = true;
         piece.shadowFloor = object.place[2];
-        turnByAngles(object.angles, piece.turn);
+        turnLikeBone(object.angles, piece.turn);
         std::copy(object.place, object.place + 3, piece.place);
         piece.firstTexture = firstTextureOf(v, &model);
         const size_t k = size_t(&object - v.logic.objects.data());
@@ -1593,7 +1609,7 @@ void stepObjectParts(Viewer& v, int milliseconds)
                 poseSkeleton(model, model.animations.size(), 0, bones);
         }
         float turn[9];
-        turnByAngles(object.angles, turn);
+        turnLikeBone(object.angles, turn);  // as its model is drawn
         for (int p = 0; p < 4; p++) {
             ParticleEmitter& e = parts.emitters[size_t(p)];
             if (!e.system())
