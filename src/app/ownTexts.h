@@ -56,9 +56,14 @@ enum class OwnText {
     Count
 };
 
-// One of our texts in that language (Latin-1)
+// One of our texts in that language, in its edition's letters (Latin-1;
+// Windows-1251 in Russian), for the game's fonts
 std::string ownText(GameLanguage language, OwnText text);
 
-// A Latin-1 text in capitals (also the letters with accents), as the pause
-// shows its rows
+// One of our texts in that language in UTF-8 (the F1 menu, the touch pad)
+std::string ownTextUtf8(GameLanguage language, OwnText text);
+
+// A text of our texts in capitals (also the letters with accents and the
+// Cyrillic ones: Latin-1 and Windows-1251 have them in the same places), as
+// the pause shows its rows
 std::string latin1Upper(std::string text);

@@ -16,7 +16,7 @@
 
 // The language of the player's edition (by GOG's goggame-*.info, else by the
 // size of alone4.exe; with a language pack, by the pack's alone4.exe)
-enum class GameLanguage { English, Spanish, French };
+enum class GameLanguage { English, Spanish, French, Russian };
 
 // The texts of the executable used by the menus, in their order after
 // "\MENU\MENU2" in every edition

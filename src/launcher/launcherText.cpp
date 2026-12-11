@@ -34,9 +34,11 @@ const char* const kTexts[][3] = {
     { "%d files differ from GOG's", "%d archivos distintos a los de GOG", "%d fichiers différents de ceux de GOG" },
     { "GOG", "GOG", "GOG" },
     { "Copy", "Copia", "Copie" },
+    { "CD images", "Imágenes de CD", "Images de CD" },
     { "English", "Inglés", "Anglais" },
     { "Spanish", "Español", "Espagnol" },
     { "French", "Francés", "Français" },
+    { "Russian", "Ruso", "Russe" },
     { "language not known", "idioma desconocido", "langue inconnue" },
     { "Some game files are missing or differ", "Faltan archivos del juego o son distintos",
       "Des fichiers du jeu manquent ou sont différents" },
@@ -119,10 +121,78 @@ const char* const kTexts[][3] = {
     { "%s (the game's)", "%s (el del juego)", "%s (celle du jeu)" },
 };
 
+// Russian, in the same order
+const char* const kRussian[] = {
+    "Интерфейс",
+    "Остров Шэдоу, 2001 год. Эдвард Карнби и Элин Сэдрак ищут три древние таблички, и остров не пуст.",
+    "ИГРАТЬ",
+    "Видео, звук и управление: «Настройки» в самой игре",
+    "Данные игры",
+    "Обзор...",
+    "О программе",
+    "Выход",
+    "Игра не найдена: выберите её папку кнопкой «Обзор...»",
+    "Alone in the Dark: The New Nightmare нет в этой папке",
+    "Выберите папку Alone in the Dark: The New Nightmare",
+    "Проверка файлов игры...",
+    "%d из %d файлов",
+    "все файлы в порядке",
+    "не хватает файлов: %d",
+    "отличаются от GOG: %d",
+    "GOG",
+    "Копия",
+    "Образы CD",
+    "Английский",
+    "Испанский",
+    "Французский",
+    "Русский",
+    "язык неизвестен",
+    "Некоторых файлов игры нет или они отличаются",
+    "Игра может не работать, зависать или закрываться. Переустановка из GOG это исправляет.",
+    "Всё равно играть",
+    "Отмена",
+    "Новый движок для Alone in the Dark: The New Nightmare (Darkworks, 2001), чтобы хорошо играть на современных компьютерах. Нужна ваша собственная копия игры (GOG или CD).\n\nАвтор: nayo186.\n\nИспользует SDL, bgfx, Dear ImGui, zlib, FFmpeg и шрифт Inter (SIL Open Font License). Обложка и изображения принадлежат их владельцам.",
+    "Закрыть",
+    "Не удалось запустить NewNightmare.exe",
+    "Обновить",
+    "Обновления",
+    "Поиск новой версии...",
+    "У вас последняя версия (%s).",
+    "Не удалось проверить обновления (нет соединения?).",
+    "Доступна новая версия: %s (у вас %s). Установить сейчас? Ваши настройки, сохранения и копия игры останутся.",
+    "Установить",
+    "Не сейчас",
+    "Загрузка и установка %s...",
+    "Обновлено до %s. Лаунчер закроется: откройте его снова.",
+    "Не удалось установить обновление; ничего не изменено.",
+    "HD-фоны",
+    "Улучшенные фоны",
+    "Фоны игры, перерисованные в 2560 x 1920, в одном файле (пакет текстур) в UserData. Работа ещё идёт: готовы не все камеры, остальные выглядят как в оригинале. В игре F1 \xE2\x86\x92" " «HD-фоны» включает и выключает их.",
+    "Не установлено (%d МБ).",
+    "Установлено: игра их использует.",
+    "Загрузка... %d%%",
+    "Загрузка не удалась (нет соединения?); ничего не сохранено.",
+    "Скачать",
+    "Удалить",
+    "Импорт игры...",
+    "Игра не найдена: скопируйте папку игры GOG на телефон и выберите её кнопкой «Импорт игры...»",
+    "Импорт игры",
+    "Выберите папку игры (или папку UserData версии для ПК) в окне Android.",
+    "Копирование в приложение... %d из %d МБ",
+    "В этой папке нет игры (её папки levels), или её не удалось скопировать (хватает ли места?).",
+    "Установщик Android попросит подтвердить обновление до %s.",
+    "Язык игры",
+    "%s (язык игры)",
+};
+static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == sizeof(kTexts) / sizeof(kTexts[0]),
+              "a Russian text for each text");
+
 }  // namespace
 
 const char* launcherText(LauncherLanguage language, LauncherText text)
 {
+    if (language == LauncherLanguage::Russian)
+        return kRussian[int(text)];
     return kTexts[int(text)][int(language)];
 }
 
@@ -131,6 +201,7 @@ const char* languageName(LauncherLanguage language)
     switch (language) {
     case LauncherLanguage::Spanish: return "Español";
     case LauncherLanguage::French: return "Français";
+    case LauncherLanguage::Russian: return "Русский";
     default: return "English";
     }
 }
@@ -145,6 +216,8 @@ LauncherLanguage systemLanguage()
             language = LauncherLanguage::Spanish;
         else if (std::strcmp(locales[0]->language, "fr") == 0)
             language = LauncherLanguage::French;
+        else if (std::strcmp(locales[0]->language, "ru") == 0)
+            language = LauncherLanguage::Russian;
     }
     SDL_free(locales);
     return language;

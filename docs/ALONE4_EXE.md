@@ -618,6 +618,12 @@ El salto del perro (animación `0xB7`, comportamiento 0xE): avanza unos 68 cm, m
 | `0x43540E` (no es una reacción) | **Para la vibración del mando**: borra `+0x310` (fotogramas), `+0x314` (fuerza) y `+0x320` (el otro motor) del héroe, que `0x435444` pone y `0x435494` manda cada fotograma a los dos motores (`0x4A4829` sobre `0x5C4738`). La llaman `loadCamera` (cada cámara), `readHeroControls` al abrir el inventario (0x800), el mapa (0x40) y la pausa, y las funciones 23, 42, 63, 104, 111, 113 y 182 de los scripts. Hecho el 2026-12-08 (`stopPadRumble`). |
 | `0x464227` (función 68) | Pone la luz del nivel N; si es el actual, `0x44BE2D` cambia el color de sus luces (`0x44FC8E`) y vuelve a cargar la cámara. Solo la usa el interruptor del nivel 126 de Aline (zona 3: niveles 125, 126 y 127). Lo hace ya el visor tras los scripts de cada fotograma (desde la función 35). |
 
+## Las letras de las fuentes de los menús (2026-12-10)
+
+| Dirección | Qué hace |
+|---|---|
+| `0x4A8870` | De un código de letra (un byte del texto) al número de letra de la fuente: tres tablas de 256 u16 seguidas (base, +0x200, +0x400), elegidas por un modo. El modo 2 lo usa la caja de textos (`0x43CC23`); el 1, las fuentes de más de 0x5B (91) letras (`0x4A52BF`, `0x4A506F`). En el ejecutable inglés y en el francés la tabla 1 quita los acentos; en el ruso las tres llevan Windows-1251 0xC0..0xFF a las letras 94..157 (las cirílicas). El motor no usa la dirección: busca la última tabla con 0x21..0x7E → 0..93. |
+
 ## Repaso de las clases de monstruo (2026-12-10)
 
 Tablas de métodos (`+0x24` cerebro, `+0x28` herida, `+0x2C` colocación, `+0x30` mostrar/esconder (`0x4526FA`: `+0x27C`), `+0x34` impactos, `+0x38` efectos al morir, `+0x3C`/`+0x40` al aparecer/irse, `+0x44` preparar efectos, `+0x48` efectos de cada fotograma, `+0x60`/`+0x64`/`+0x68` animaciones de aparecer, irse y morir): Alan `0x4BD704`, Arracheur `0x4BD7C8`, Arachno `0x4BD834`, Howard `0x4BD978`, Howard láser `0x4BD9E4`, Hybride `0x4BDA50`, Obed `0x4BDD5C`, Ophtal `0x4BDDD8`, Phoco `0x4BDE44`, Photo `0x4BDEB0`, Ratlux `0x4BE00C`, perros `0x4BE078`, Triceraptor `0x4BE10C`.

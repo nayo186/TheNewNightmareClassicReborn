@@ -45,5 +45,3 @@ void hideToolsMenu();
 void drawTouchControls(const std::vector<TouchControl>& controls, const std::vector<std::string>& labels,
                        int windowWidth, int windowHeight);
 
-// A Latin-1 text (the game's and our texts) in UTF-8
-std::string latin1ToUtf8(const std::string& text);

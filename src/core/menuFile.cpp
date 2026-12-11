@@ -33,8 +33,48 @@ std::string textAt(const std::vector<uint8_t>& d, size_t at, size_t most)
     return s;
 }
 
+// The edition's letters of the menu fonts by character code (FUN_004a8870:
+// three tables of 256 i16 in alone4.exe, each the letter of the font a code
+// draws, -1 none; the game takes the second for fonts of more than 91
+// letters, but in the English and French executables that one draws the
+// letters with accents without them, so the third, the same in the other
+// editions). The Russian one has the Cyrillic letters of Windows-1251 after
+// the Latin ones. Found by its contents (codes 0x21..0x7E the letters
+// 0..93): the last such table. Read once per data folder; empty if none
+const std::vector<int>& executableFontTable(const std::string& dataFolder)
+{
+    static std::string folder;
+    static std::vector<int> table;
+    static bool read = false;
+    if (read && folder == dataFolder)
+        return table;
+    read = true;
+    folder = dataFolder;
+    table.clear();
+    std::vector<uint8_t> exe;
+    if (!readDataFile((std::filesystem::path(dataFolder) / "alone4.exe").string(), exe))
+        return table;
+    uint8_t pattern[94 * 2];
+    for (int k = 0; k < 94; k++) {
+        pattern[2 * k] = uint8_t(k);
+        pattern[2 * k + 1] = 0;
+    }
+    size_t last = 0;
+    auto it = std::search(exe.begin(), exe.end(), pattern, pattern + sizeof(pattern));
+    while (it != exe.end()) {
+        const size_t at = size_t(it - exe.begin());
+        if (at >= 0x21 * 2 && (at - 0x21 * 2) % 2 == 0 && at - 0x21 * 2 + 512 <= exe.size())
+            last = at - 0x21 * 2;
+        it = std::search(it + 1, exe.end(), pattern, pattern + sizeof(pattern));
+    }
+    if (last != 0)
+        for (int c = 0; c < 256; c++)
+            table.push_back(int16_t(u16(exe, last + 2 * size_t(c))));
+    return table;
+}
+
 // The Latin-1 codes of the letters of the menu fonts, in the order they are
-// drawn on their pictures: the 161 both fonts share (from '!' up, the
+// drawn on their pictures (without the executable's table): the 161 both fonts share (from '!' up, the
 // letters with accents of Western Europe), then a few of their own
 // (BMP_COURIER7: ¡ © ®, an arrow and the buttons of a pad, °; BMP_OLDBOOK:
 // three like ¡, © ® ÿ)
@@ -97,7 +137,8 @@ bool readPictures(const std::vector<uint8_t>& d, size_t at, std::vector<MenuPict
 }
 
 // The fonts and texts of the DRAM block (block: where it starts, size)
-void readFontsAndTexts(const std::vector<uint8_t>& d, size_t block, size_t size, MenuFile& out)
+void readFontsAndTexts(const std::vector<uint8_t>& d, size_t block, size_t size, const std::vector<int>& fontTable,
+                       MenuFile& out)
 {
     const int fonts = int16_t(u16(d, block + 0x12));
     const uint32_t fontList = u32(d, block + 0x48);
@@ -111,6 +152,8 @@ void readFontsAndTexts(const std::vector<uint8_t>& d, size_t block, size_t size,
         font.picture = textAt(d, entry + 4, 32);
         const size_t count = u16(d, block + letters + 4);
         const std::vector<int> codes = fontCodes(count);
+        MenuGlyph byLetter[256];
+        int rowTopOf[256];
         int left = 0;
         std::vector<int> row;  // the codes of the row so far
         int rowTop = 0x7FFF;
@@ -120,20 +163,34 @@ void readFontsAndTexts(const std::vector<uint8_t>& d, size_t block, size_t size,
                 break;
             const int top = int16_t(u16(d, e)), right = int16_t(u16(d, e + 2));
             const int bottom = int16_t(u16(d, e + 4)), next = int16_t(u16(d, e + 6));
-            if (codes[k] >= 0) {
-                font.glyphs[codes[k]] = { left, top, right, bottom, 0 };
-                row.push_back(codes[k]);
+            if (k < 256) {
+                byLetter[k] = { left, top, right, bottom, 0 };
+                row.push_back(int(k));
             }
             rowTop = std::min(rowTop, top);
             font.height = std::max(font.height, bottom - top);
-            left = next;  // 0: the next one starts a row
-            if (next == 0 || k + 1 == count) {
-                for (int c : row)
-                    font.glyphs[c].rowTop = rowTop;
+            // The next one back to the left starts a row (0 in GOG's fonts, 1
+            // in the Russian edition's)
+            const bool rowEnds = next <= left || k + 1 == count;
+            left = next;
+            if (rowEnds) {
+                for (int letter : row)
+                    rowTopOf[letter] = rowTop;
                 row.clear();
                 rowTop = 0x7FFF;
             }
         }
+        const size_t drawn = std::min<size_t>(count, 256);
+        for (size_t k = 0; k < drawn; k++)
+            byLetter[k].rowTop = rowTopOf[k];
+        if (fontTable.size() == 256) {
+            for (int c = 0; c < 256; c++)
+                if (fontTable[size_t(c)] >= 0 && size_t(fontTable[size_t(c)]) < drawn)
+                    font.glyphs[c] = byLetter[fontTable[size_t(c)]];
+        } else
+            for (size_t k = 0; k < drawn; k++)
+                if (codes[k] >= 0)
+                    font.glyphs[codes[k]] = byLetter[k];
         out.fonts.push_back(font);
     }
     // The texts (+0x50): 0, how many, where their list of places is
@@ -169,7 +226,7 @@ bool loadMenuFile(const std::string& dataFolder, const std::string& relativePath
     const size_t size = u32(d, 4), pointers = u32(d, 8);
     if (12 + size > d.size())
         return false;
-    readFontsAndTexts(d, 12, size, out);
+    readFontsAndTexts(d, 12, size, executableFontTable(dataFolder), out);
     out.block.assign(d.begin() + 12, d.begin() + std::ptrdiff_t(12 + size));
     // The edition's own texts (translated ones), then the PC version's
     localizeTexts(dataFolder, relativePath, out.texts);

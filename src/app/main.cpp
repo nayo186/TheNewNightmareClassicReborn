@@ -69,6 +69,7 @@
 #include "puzzleView.h"
 #include "bookReader.h"
 #include "itemFile.h"
+#include "discSet.h"
 #include "languagePack.h"
 #include "saveGame.h"
 #include "settings.h"
@@ -8019,7 +8020,7 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     v.toolsMouseHeld = held;
     int hovered = -1, clicked = -1;
     const GameLanguage language = v.menu.language;
-    const auto text = [&](OwnText t) { return latin1ToUtf8(ownText(language, t)); };
+    const auto text = [&](OwnText t) { return ownTextUtf8(language, t); };
     ToolsMenuView view;
     view.title = text(OwnText::Tools);
     view.subtitle = "Alone in the Dark: The New Nightmare \xE2\x80\x93 Classic Reborn";
@@ -8149,7 +8150,7 @@ void touchFrame(Viewer& v, TouchMode mode)
     const std::vector<TouchControl> controls = touchControlsLayout(width, height);
     std::vector<std::string> labels;
     for (const TouchControl& c : controls) {
-        const auto own = [&](OwnText t) { return latin1ToUtf8(ownText(v.menu.language, t)); };
+        const auto own = [&](OwnText t) { return ownTextUtf8(v.menu.language, t); };
         switch (c.id) {
         case TouchControl::Id::A: labels.push_back("A"); break;
         case TouchControl::Id::B: labels.push_back("B"); break;
@@ -8828,6 +8829,14 @@ int main(int argc, char* argv[])
             viewer.settings.gameFolder = viewer.data;
             saveSettings(viewer.settings);
         }
+    }
+    // The game's CDs as images (.iso, .bin and .cue) in its folder: their
+    // files are read straight from them
+    if (!viewer.data.empty() && openDiscSet(viewer.data)) {
+        std::string labels;
+        for (const std::string& label : discSetLabels())
+            labels += " " + label;
+        playLogLine("game CD images:" + labels + " (" + std::to_string(discSetFileCount()) + " files)");
     }
     // Another edition's language (UserData\Languages\<language>.language):
     // its files are read instead of the game's

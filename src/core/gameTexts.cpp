@@ -173,6 +173,11 @@ EditionTexts& edition(const std::string& dataFolder)
     if (!exe.good())
         return e;
     e.exeTexts = readExeTexts(d, exe);
+    // The Russian edition's alone4.exe has the English one's size: its
+    // texts are in Windows-1251 (the first, "Exit", all Cyrillic letters)
+    if (e.language == GameLanguage::English && !e.exeTexts.empty() && !e.exeTexts[0].empty()
+        && std::all_of(e.exeTexts[0].begin(), e.exeTexts[0].end(), [](char c) { return uint8_t(c) >= 0xC0; }))
+        e.language = GameLanguage::Russian;
     // Only an executable that reads Provider\locale shows its texts
     const char kLocale[] = "Provider\\locale";
     if (std::search(d.begin(), d.end(), kLocale, kLocale + sizeof(kLocale) - 1) != d.end()) {

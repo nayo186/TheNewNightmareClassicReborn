@@ -7,6 +7,7 @@
 #include <filesystem>
 
 #include "dataFile.h"
+#include "discSet.h"
 
 namespace {
 
@@ -97,11 +98,19 @@ std::vector<int> levelNumbers(const std::string& dataFolder)
 {
     std::vector<int> levels;
     std::error_code error;
+    const auto isNumber = [](const std::string& name) {
+        return !name.empty() && name.size() < 6
+               && std::all_of(name.begin(), name.end(), [](char c) { return std::isdigit((unsigned char)c) != 0; });
+    };
     for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(dataFolder) / "levels", error)) {
         const std::string name = entry.path().filename().string();
-        if (entry.is_directory() && !name.empty() && std::all_of(name.begin(), name.end(), [](char c) { return std::isdigit((unsigned char)c) != 0; }))
+        if (entry.is_directory() && isNumber(name))
             levels.push_back(std::stoi(name));
     }
+    // From the game's CD images
+    for (const std::string& name : discSetFolderEntries(dataFolder + "/levels"))
+        if (isNumber(name) && std::find(levels.begin(), levels.end(), std::stoi(name)) == levels.end())
+            levels.push_back(std::stoi(name));
     std::sort(levels.begin(), levels.end());
     return levels;
 }
@@ -110,13 +119,16 @@ std::vector<int> cameraNumbers(const std::string& dataFolder, int level)
 {
     std::vector<int> cameras;
     std::error_code error;
-    for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(dataFolder) / "levels" / std::to_string(level), error)) {
-        std::string name = entry.path().filename().string();
+    std::vector<std::string> names = discSetFolderEntries(dataFolder + "/levels/" + std::to_string(level));
+    for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(dataFolder) / "levels" / std::to_string(level), error))
+        names.push_back(entry.path().filename().string());
+    for (std::string name : names) {
         std::transform(name.begin(), name.end(), name.begin(), [](char c) { return char(std::tolower((unsigned char)c)); });
         if (name.size() == 8 && name.compare(0, 5, "view_") == 0 && name[7] == 's'
             && std::isdigit((unsigned char)name[5]) && std::isdigit((unsigned char)name[6]))
             cameras.push_back((name[5] - '0') * 10 + (name[6] - '0'));
     }
     std::sort(cameras.begin(), cameras.end());
+    cameras.erase(std::unique(cameras.begin(), cameras.end()), cameras.end());
     return cameras;
 }

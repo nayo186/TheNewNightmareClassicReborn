@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "gamePath.h"
+#include "discSet.h"
 #include "languagePack.h"
 
 #if NEWNIGHTMARE_VIDEO
@@ -49,10 +50,12 @@ bool s_ended = false;            // no more packets
 
 constexpr int kRate = 44100;
 
-// A video read straight from the language pack: its bytes, from start to
-// start + size of the pack's file, given to FFmpeg as if they were a file
+// A video read straight from the language pack (its bytes, from start to
+// start + size of the pack's file) or from the game's CD images (discPath),
+// given to FFmpeg as if they were a file
 struct PackedVideo {
     std::ifstream file;
+    std::string discPath;
     int64_t start = 0, size = 0, at = 0;
 };
 std::unique_ptr<PackedVideo> s_packed;
@@ -65,6 +68,14 @@ int readPacked(void* opaque, uint8_t* buffer, int wanted)
     if (left <= 0)
         return AVERROR_EOF;
     const int count = int(std::min<int64_t>(wanted, left));
+    if (!v.discPath.empty()) {
+        std::vector<uint8_t> bytes;
+        if (!readDiscSetPart(v.discPath, uint64_t(v.at), size_t(count), bytes) || bytes.empty())
+            return AVERROR_EOF;
+        std::copy(bytes.begin(), bytes.end(), buffer);
+        v.at += int64_t(bytes.size());
+        return int(bytes.size());
+    }
     v.file.clear();
     v.file.seekg(std::streamoff(v.start + v.at));
     v.file.read(reinterpret_cast<char*>(buffer), count);
@@ -90,23 +101,28 @@ int64_t seekPacked(void* opaque, int64_t offset, int whence)
     return offset;
 }
 
-// Opens the video of the pack's file for FFmpeg; false if the pack does not
-// have it (it is read from the game's folder then)
+// Opens the video of the pack's file or of the CD images for FFmpeg; false
+// if neither has it (it is read from the game's folder then)
 bool openPackedVideo(const std::string& path)
 {
     std::filesystem::path pack;
     uint64_t start = 0, size = 0;
-    if (!languagePackPlace(path, pack, start, size))
-        return false;
     s_packed = std::make_unique<PackedVideo>();
-    s_packed->file.open(pack, std::ios::binary);
+    if (languagePackPlace(path, pack, start, size))
+        s_packed->file.open(pack, std::ios::binary);
+    else if (discSetFileSize(path, size))
+        s_packed->discPath = path;
+    else {
+        s_packed.reset();
+        return false;
+    }
     s_packed->start = int64_t(start);
     s_packed->size = int64_t(size);
     constexpr int kBuffer = 65536;
     uint8_t* buffer = static_cast<uint8_t*>(av_malloc(kBuffer));
     s_io = buffer ? avio_alloc_context(buffer, kBuffer, 0, s_packed.get(), readPacked, nullptr, seekPacked) : nullptr;
     s_format = s_io ? avformat_alloc_context() : nullptr;
-    if (!s_packed->file || !s_format) {
+    if ((s_packed->discPath.empty() && !s_packed->file) || !s_format) {
         if (!s_io)
             av_free(buffer);
         return false;
@@ -217,7 +233,7 @@ AVCodecContext* openDecoder(int stream)
 bool openVideo(const std::string& path)
 {
     closeVideo();
-    if (languagePackHas(path)) {
+    if (languagePackHas(path) || discSetHas(path)) {
         if (!openPackedVideo(path)) {
             closeVideo();
             return false;

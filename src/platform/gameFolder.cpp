@@ -1,5 +1,6 @@
 #include "gameFolder.h"
 
+#include "discSet.h"
 #include "userData.h"
 
 #include <SDL3/SDL.h>
@@ -26,7 +27,9 @@ std::string portableGameFolder()
 bool hasGame(const std::string& folder)
 {
     std::error_code error;
-    return !folder.empty() && std::filesystem::is_directory(std::filesystem::u8path(folder) / "levels", error);
+    return !folder.empty()
+           && (std::filesystem::is_directory(std::filesystem::u8path(folder) / "levels", error)
+               || folderHasGameDiscs(folder));
 }
 
 std::string gogGameFolder()

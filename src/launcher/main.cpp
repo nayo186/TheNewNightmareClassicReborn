@@ -120,7 +120,7 @@ void loadSettings(Launcher& l)
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
         if (line.rfind("language=", 0) == 0)
-            l.language = LauncherLanguage(std::clamp(std::atoi(line.c_str() + 9), 0, 2));
+            l.language = LauncherLanguage(std::clamp(std::atoi(line.c_str() + 9), 0, 3));
         else if (line.rfind("game=", 0) == 0)
             l.folder = line.substr(5);
         else if (line.rfind("gameLanguage=", 0) == 0)
@@ -197,7 +197,8 @@ ImFont* addFont(const char* name, float size)
         return nullptr;
     ImFontConfig config;
     config.FontDataOwnedByAtlas = false;  // compiled in
-    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x2013, 0x2014, 0x2026, 0x2026, 0 };
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0400, 0x045F, 0x2013, 0x2014, 0x2026, 0x2026,
+                                      0x2190, 0x2192, 0 };
     return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(asset.data), int(asset.size), size,
                                                       &config, ranges);
 }
@@ -208,7 +209,7 @@ ImFont* addGeorgia(float size, ImFont* otherwise)
     std::error_code error;
     if (!std::filesystem::exists(path, error))
         return otherwise;
-    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0 };
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0400, 0x045F, 0 };
     ImFont* font = ImGui::GetIO().Fonts->AddFontFromFileTTF(path, size, nullptr, ranges);
     return font ? font : otherwise;
 }
@@ -323,6 +324,7 @@ const char* languageOfGame(const Launcher& l, EditionLanguage language)
     case EditionLanguage::English: return text(l, LauncherText::LanguageEnglish);
     case EditionLanguage::Spanish: return text(l, LauncherText::LanguageSpanish);
     case EditionLanguage::French: return text(l, LauncherText::LanguageFrench);
+    case EditionLanguage::Russian: return text(l, LauncherText::LanguageRussian);
     default: return text(l, LauncherText::LanguageUnknown);
     }
 }
@@ -546,7 +548,7 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     ImGui::SetNextItemWidth(120 * s_scale);
     ImGui::BeginDisabled(busy);
     if (ImGui::BeginCombo("##language", languageName(l.language))) {
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < 4; k++)
             if (ImGui::Selectable(languageName(LauncherLanguage(k)), int(l.language) == k)) {
                 l.language = LauncherLanguage(k);
                 saveSettings(l);
@@ -703,7 +705,7 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         dot = kAmber;
         status = text(l, LauncherText::Checking);
     } else {
-        status = std::string(text(l, state.gog ? LauncherText::Gog : LauncherText::Copy)) + " \xC2\xB7 "
+        status = std::string(text(l, state.discs ? LauncherText::CdImages : state.gog ? LauncherText::Gog : LauncherText::Copy)) + " \xC2\xB7 "
                  + languageOfGame(l, state.language) + " \xC2\xB7 ";
         if (!hasProblems(state)) {
             dot = kGreen;

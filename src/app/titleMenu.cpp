@@ -138,24 +138,23 @@ std::string own(const TitleMenu& menu, OwnText text)
     return ownText(menu.language, text);
 }
 
-// The card of a hero (0 Carnby, 1 Aline) in the texts of select2: one text
-// starting with its name in capitals, its lines split by line breaks
+// The card of a hero (0 Carnby, 1 Aline) in the texts of select2: by its
+// place, as "Choose a character" (text 2): 0 Aline's, 1 Carnby's, each
+// starting with the name in capitals (in the edition's language), its lines
+// split by line breaks
 std::vector<std::string> heroCard(const MenuFile& file, int hero)
 {
-    const std::string name = hero == 0 ? "EDWARD CARNBY" : "ALINE CEDRAC";
     std::vector<std::string> card;
-    for (const std::string& t : file.texts) {
-        if (t.compare(0, name.size(), name) != 0)
-            continue;
+    const size_t place = hero == 0 ? 1 : 0;
+    if (file.texts.size() > 2 && !file.texts[place].empty()) {
         std::string line;
-        for (char c : t + "\n") {
+        for (char c : file.texts[place] + "\n") {
             if (c == '\n') {
                 card.push_back(line);
                 line.clear();
-            } else
+            } else if (c != '\r')
                 line += c;
         }
-        break;
     }
     if (card.empty())
         card.push_back(hero == 0 ? "Edward Carnby" : "Aline Cedrac");

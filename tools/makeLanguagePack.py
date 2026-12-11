@@ -5,9 +5,11 @@ compression, so the game reads each one straight from it. With the pack in
 UserData\\Languages, any other edition plays in that language.
 
 Which files go in comes from src/launcher/knownFiles.inc (made by
-tools/makeKnownFiles.py): every file of the installation whose name, size
-and CRC are in the table for some editions but not all of them. A file not
-in the table (or changed) is left out.
+tools/makeKnownFiles.py): every file of the installation that the game has
+(its name is in the table) and that is not the version every GOG edition
+shares: one of some editions only, or one of none (an edition not in the
+table, such as the Russian one of the CDs, made from its files gathered in
+a folder). A file whose name is not in the table is left out.
 
 These are the game's own files: share a pack only with whoever owns that
 edition of the game, never publicly.
@@ -23,7 +25,7 @@ import zipfile
 import zlib
 
 ALL_EDITIONS = {'kEnglish', 'kSpanish', 'kFrench'}
-NAMES = {'kEnglish': 'English', 'kSpanish': 'Spanish', 'kFrench': 'French'}
+NAMES = {'kEnglish': 'English', 'kSpanish': 'Spanish', 'kFrench': 'French', 'another': 'not-GOG'}
 
 
 def known_files():
@@ -64,17 +66,14 @@ def main():
             versions = known.get(relative.lower())
             if not versions:
                 continue
-            size = os.path.getsize(path)
-            if not any(s == size for s, _ in versions):
-                continue
-            editions = versions.get((size, crc_of(path)))
-            if editions is None or editions == ALL_EDITIONS:
+            editions = versions.get((os.path.getsize(path), crc_of(path)))
+            if editions == ALL_EDITIONS:
                 continue
             if relative.lower() == 'alone4.exe':
-                edition = next(iter(editions))
+                edition = next(iter(editions)) if editions else 'another'
             chosen.append((relative, path))
     if edition is None:
-        sys.exit('no alone4.exe of a known edition in ' + folder)
+        sys.exit('no alone4.exe in ' + folder)
     chosen.sort()
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_STORED, allowZip64=False) as pack:
         for relative, path in chosen:

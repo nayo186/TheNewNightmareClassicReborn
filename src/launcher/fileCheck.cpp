@@ -1,11 +1,13 @@
 #include "fileCheck.h"
 
+#include "discSet.h"
 #include "gamePath.h"
 #include "knownFiles.h"
 #include "userData.h"
 
 #include <zlib.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
@@ -101,16 +103,72 @@ bool gogLanguage(const fs::path& folder, EditionLanguage& language)
     return true;
 }
 
+// The Russian edition's alone4.exe (the English one's size): its first
+// text after "\MENU\MENU2" in Cyrillic letters (Windows-1251)
+bool russianExecutable(const std::vector<uint8_t>& exe)
+{
+    static const char kMark[] = "\\MENU\\MENU2";
+    const auto at = std::search(exe.begin(), exe.end(), kMark, kMark + sizeof(kMark) - 1);
+    if (at == exe.end())
+        return false;
+    auto letter = at + (sizeof(kMark) - 1);
+    while (letter != exe.end() && *letter == 0)
+        letter++;
+    return letter != exe.end() && *letter >= 0xC0;
+}
+
+// The game's CD images: their language by their alone4.exe, and only that
+// the files the same in every edition are there (nothing to compare with)
+void checkDiscs(const std::string& folderName)
+{
+    FileCheckState result;
+    result.discs = true;
+    std::vector<uint8_t> exe;
+    readDiscSetFile(folderName + "/alone4.exe", exe);
+    result.language = russianExecutable(exe)   ? EditionLanguage::Russian
+                      : exe.size() == 1007616 ? EditionLanguage::English
+                      : exe.size() == 1036288 ? EditionLanguage::Spanish
+                      : exe.size() == 1011712 ? EditionLanguage::French
+                                              : EditionLanguage::Unknown;
+    size_t count = 0;
+    const KnownFile* files = knownFiles(count);
+    std::set<std::string> names;
+    for (size_t k = 0; k < count; k++)
+        if (files[k].editions == (kEnglish | kSpanish | kFrench))
+            names.insert(files[k].name);
+    s_total = int(names.size());
+    for (const std::string& name : names) {
+        if (s_stop)
+            return;
+        if (!discSetHas(folderName + "/" + name))
+            result.missing.push_back(name);
+        s_done++;
+    }
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_result = result;
+    s_finished = true;
+}
+
 void check(const std::string& folderName)
 {
     const fs::path folder = fs::u8path(folderName);
+    std::error_code error;
+    if (!fs::exists(fs::u8path(gamePath(folderName + "/alone4.exe")), error) && openDiscSet(folderName)) {
+        checkDiscs(folderName);
+        return;
+    }
     FileCheckState result;
     result.gog = gogLanguage(folder, result.language);
-    std::error_code error;
     if (result.language == EditionLanguage::Unknown) {
         // Not GOG (or a language it does not say): by its alone4.exe
         const uintmax_t size = fs::file_size(fs::u8path(gamePath(folderName + "/alone4.exe")), error);
+        std::vector<uint8_t> exe;
+        if (!error && size == 1007616) {
+            std::ifstream in(fs::u8path(gamePath(folderName + "/alone4.exe")), std::ios::binary);
+            exe.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
         result.language = error ? EditionLanguage::Unknown
+                          : russianExecutable(exe) ? EditionLanguage::Russian
                           : size == 1007616 ? EditionLanguage::English
                           : size == 1036288 ? EditionLanguage::Spanish
                           : size == 1011712 ? EditionLanguage::French

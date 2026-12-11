@@ -12,7 +12,9 @@
 //   how many fonts and at +0x48 where (0x28 bytes each, FUN_0046de3b): where
 //   its letters are, its picture's name. The letters ("SPC\0", a count, 0,
 //   then 8 bytes a letter: top, right end of its ink, height, where the next
-//   one starts) go in the order of the Latin-1 codes they draw; and at +0x50
+//   one starts, back to the left at a new row) are drawn for the codes
+//   alone4.exe's table gives them (Latin-1 in GOG's editions, Windows-1251
+//   in the Russian one); and at +0x50
 //   the menu's texts (pointers to English texts: "New Game"...); at +0x58
 //   a list of tables, texts of numbers (the inventory's, INT\inventN).
 
@@ -34,7 +36,7 @@ struct MenuGlyph {
     int rowTop = 0;  // the highest top of its row: the letters line up by it
 };
 
-// A font of a menu: its picture's name and its letters by Latin-1 code
+// A font of a menu: its picture's name and its letters by character code
 // (right == left: none)
 struct MenuFont {
     std::string picture;

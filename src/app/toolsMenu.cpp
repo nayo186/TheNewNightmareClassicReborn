@@ -45,7 +45,8 @@ ImFont* addFont(const char* name, float size)
         return nullptr;
     ImFontConfig config;
     config.FontDataOwnedByAtlas = false;  // compiled in
-    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x2013, 0x2014, 0x2022, 0x2022, 0x2026, 0x2026, 0 };
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0400, 0x045F, 0x2013, 0x2014, 0x2022, 0x2022,
+                                      0x2026, 0x2026, 0 };
     return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(asset.data), int(asset.size), size,
                                                       &config, ranges);
 }
@@ -113,21 +114,6 @@ void giveDrawData()
 }
 
 } // namespace
-
-std::string latin1ToUtf8(const std::string& text)
-{
-    std::string out;
-    for (char c : text) {
-        const unsigned char u = static_cast<unsigned char>(c);
-        if (u < 0x80)
-            out += c;
-        else {
-            out += char(0xC0 | (u >> 6));
-            out += char(0x80 | (u & 0x3F));
-        }
-    }
-    return out;
-}
 
 void hideToolsMenu()
 {

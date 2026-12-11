@@ -14,7 +14,8 @@ std::string programFolder();
 // program (it may not exist)
 std::string portableGameFolder();
 
-// Whether the game is in that folder (UTF-8): its levels folder
+// Whether the game is in that folder (UTF-8): its levels folder, or the
+// images of its CDs (discSet.h)
 bool hasGame(const std::string& folder);
 
 // Where GOG installed Alone in the Dark: The New Nightmare (its game number

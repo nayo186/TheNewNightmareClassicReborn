@@ -183,7 +183,8 @@ target_compile_definitions(NewNightmare PRIVATE NEWNIGHTMARE_VERSION="${NEWNIGHT
 if(NOT ANDROID)
     set(IMGUI_DIR "${THIRD_PARTY}/imgui")
     add_executable(Launcher ${LAUNCHER_SOURCES} "${LAUNCHER_DIR}/knownFiles.inc" "${LAUNCHER_ASSET_CODE}"
-        platform/gameFolder.cpp platform/userData.cpp util/gamePath.cpp
+        platform/gameFolder.cpp platform/userData.cpp util/gamePath.cpp util/cdImage.cpp util/discSet.cpp
+        util/installShieldCab.cpp
         "${IMGUI_DIR}/imgui.cpp" "${IMGUI_DIR}/imgui_draw.cpp" "${IMGUI_DIR}/imgui_tables.cpp"
         "${IMGUI_DIR}/imgui_widgets.cpp" "${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp"
         "${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
