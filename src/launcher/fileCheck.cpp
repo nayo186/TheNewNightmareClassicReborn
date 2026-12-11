@@ -8,6 +8,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
@@ -134,7 +135,7 @@ void checkDiscs(const std::string& folderName)
     const KnownFile* files = knownFiles(count);
     std::set<std::string> names;
     for (size_t k = 0; k < count; k++)
-        if (files[k].editions == (kEnglish | kSpanish | kFrench))
+        if (files[k].editions == kEveryEdition)
             names.insert(files[k].name);
     s_total = int(names.size());
     for (const std::string& name : names) {
@@ -149,6 +150,19 @@ void checkDiscs(const std::string& folderName)
     s_finished = true;
 }
 
+// Steam's installation: the file its installer leaves (259190 is the game's
+// number on Steam), or a folder inside a Steam library
+bool steamFolder(const std::string& folderName)
+{
+    std::error_code error;
+    if (fs::exists(fs::u8path(folderName) / "259190c_install.vdf", error))
+        return true;
+    std::string path = folderName;
+    for (char& c : path)
+        c = c == '\\' ? '/' : char(std::tolower(static_cast<unsigned char>(c)));
+    return path.find("/steamapps/common/") != std::string::npos;
+}
+
 void check(const std::string& folderName)
 {
     const fs::path folder = fs::u8path(folderName);
@@ -159,6 +173,7 @@ void check(const std::string& folderName)
     }
     FileCheckState result;
     result.gog = gogLanguage(folder, result.language);
+    result.steam = !result.gog && steamFolder(folderName);
     if (result.language == EditionLanguage::Unknown) {
         // Not GOG (or a language it does not say): by its alone4.exe
         const uintmax_t size = fs::file_size(fs::u8path(gamePath(folderName + "/alone4.exe")), error);
@@ -174,7 +189,8 @@ void check(const std::string& folderName)
                           : size == 1011712 ? EditionLanguage::French
                                             : EditionLanguage::Unknown;
     }
-    const int edition = result.language == EditionLanguage::English   ? kEnglish
+    const int edition = result.steam                                  ? kSteam
+                        : result.language == EditionLanguage::English ? kEnglish
                         : result.language == EditionLanguage::Spanish ? kSpanish
                         : result.language == EditionLanguage::French  ? kFrench
                                                                    : 0;
@@ -186,7 +202,7 @@ void check(const std::string& folderName)
     std::set<std::string> onlyThere;
     for (size_t k = 0; k < count; k++) {
         const KnownFile& file = files[k];
-        if (edition != 0 ? (file.editions & edition) != 0 : file.editions == (kEnglish | kSpanish | kFrench))
+        if (edition != 0 ? (file.editions & edition) != 0 : file.editions == kEveryEdition)
             toRead.push_back(&file);
         else if (edition == 0)
             onlyThere.insert(file.name);

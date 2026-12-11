@@ -1,14 +1,18 @@
 #pragma once
 
-// The game files of each GOG edition we know (made by
+// The game files of each edition we know, GOG's and Steam's (made by
 // tools/makeKnownFiles.py into knownFiles.inc): only their names, sizes and
 // CRC-32, never the files
 
 #include <cstddef>
 #include <cstdint>
 
-// The editions (bits): GOG's English, Spanish and French ones
-enum KnownEdition : uint8_t { kEnglish = 1, kSpanish = 2, kFrench = 4 };
+// The editions (bits): GOG's English, Spanish and French ones and Steam's
+// (English: GOG's English one without GOG's fix in alone4.exe and without
+// Provider\locale, which the English game does not read)
+enum KnownEdition : uint8_t { kEnglish = 1, kSpanish = 2, kFrench = 4, kSteam = 8 };
+// Every edition: the files the same in all of them
+constexpr uint8_t kEveryEdition = kEnglish | kSpanish | kFrench | kSteam;
 
 struct KnownFile {
     const char* name;  // from the game's folder, with '/'

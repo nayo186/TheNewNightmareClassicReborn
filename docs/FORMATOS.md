@@ -430,6 +430,13 @@ Se estudió primero con la **versión española de GOG**; desde el 2026-11-23 el
   - CD2 y CD3: `LEVELS\` y `MOVIES\` sueltos. Algunos niveles están en dos sitios: si los dos son iguales, da igual; **el CD3 trae 12 archivos de nivel en inglés** (con gzip; el 8, 42, 45, 59 y 63) que el instalador tiene en ruso. Gana siempre la primera copia: el instalador, luego los CD por su orden.
 - **InstallShield 5** (`DATA1.HDR`, lectura propia; `util/installShieldCab`): "ISc(" y la versión (0x01005201: la 5 en los bits 12..15); en +0x0C la posición del descriptor. En el descriptor: +0x0C la posición de la tabla de archivos (respecto al descriptor), +0x1C el número de carpetas, +0x28 el de archivos. La tabla: un u32 por carpeta (posición de su nombre) y luego uno por archivo (posición de su ficha). La ficha: nombre u32, carpeta u32, marcas u16 (4 comprimido, 8 no es un archivo), tamaño u32, tamaño comprimido u32, 0x14 bytes, posición en el `.cab` u32 y el MD5 del archivo (16 bytes). Un archivo comprimido es una fila de trozos: u16 tamaño y datos *deflate* sin cabecera (zlib con −15). Los 4.067 MD5 coinciden.
 
+**La versión de Steam** (número 259190; revisada el 2026-12-11 con la del usuario): solo en inglés, y es **la edición inglesa de GOG** empaquetada para Steam (trae hasta el `goggame.dll` de GOG y el desinstalador de Inno Setup): 8.106 de sus archivos son idénticos a los de la inglesa de GOG. Cambian dos cosas:
+
+- `alone4.exe`, del mismo tamaño (1.007.616 bytes), difiere en **17 bytes** del código (`0x4968CC`): GOG cambió ahí la cuenta de los controladores de la tarjeta gráfica (el texto "Got %i drivers") por dos valores fijos (0x1000), un arreglo para que el original arranque en equipos modernos. Steam trae el código sin ese arreglo. Al motor no le afecta (solo lee las tablas y los textos del ejecutable).
+- No trae `Provider\locale` (la inglesa no lo lee).
+- Sobran `259190c_install.vdf` (lo deja el instalador de Steam), `goggame.dll`, `gfw_high.ico` e `innosetup_license.txt`.
+- Steam apunta el juego en `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 259190` (`InstallLocation`) y en `steamapps\appmanifest_259190.acf` (`installdir`) de una de sus bibliotecas (`steamapps\libraryfolders.vdf`).
+
 ## Pendientes
 
 `DRAM` (salvo la entrada al nivel, el mapa de choques y el de disparadores: las listas de objetos, las funciones de los scripts, los grupos de piezas que se activan), `HAND`, `WEAP`, `weapon\*\lists`, la sombra de los modelos, qué hacen los eventos de las animaciones y la mezcla entre una animación y la siguiente (`FUN_00427030`), los archivos de `doc\` y `book\` que no son `VRM` de 640×480, `AFS` (`xa\`), `cs\`, `.def` de `midi\`, `PVRT` (`font8.pvr`), `DCG`.

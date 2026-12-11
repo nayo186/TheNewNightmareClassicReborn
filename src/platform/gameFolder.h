@@ -22,6 +22,11 @@ bool hasGame(const std::string& folder);
 // 1207658874), from the registry; "" if it is not installed
 std::string gogGameFolder();
 
+// Where Steam installed it (its game number 259190): Steam's uninstall entry
+// on Windows, or the libraries of Steam (libraryfolders.vdf) and the game's
+// appmanifest_259190.acf; "" if it is not installed
+std::string steamGameFolder();
+
 // Asks for the game's folder with the system's window (after the program's
 // window is open). "" if the player closes it without choosing
 std::string askForGameFolder(const std::string& title);

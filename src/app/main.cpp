@@ -8806,12 +8806,13 @@ int main(int argc, char* argv[])
     openGamepads();
     openTouchControls();  // Android: the pad on the screen
     // The game's folder: the one given (--data), the one found before, the
-    // portable package's (UserData\Game), the program's, GOG's; else the
+    // portable package's (UserData\Game), the program's, GOG's, Steam's; else the
     // player chooses it once. It is kept
     viewer.settings = loadSettings();
     s_padActions = viewer.settings.padActions;
     if (viewer.data.empty()) {
-        for (const std::string& folder : { viewer.settings.gameFolder, portableGameFolder(), programFolder(), gogGameFolder() })
+        for (const std::string& folder :
+             { viewer.settings.gameFolder, portableGameFolder(), programFolder(), gogGameFolder(), steamGameFolder() })
             if (!folder.empty() && hasGame(folder)) {
                 viewer.data = folder;
                 break;

@@ -24,8 +24,9 @@ import sys
 import zipfile
 import zlib
 
-ALL_EDITIONS = {'kEnglish', 'kSpanish', 'kFrench'}
-NAMES = {'kEnglish': 'English', 'kSpanish': 'Spanish', 'kFrench': 'French', 'another': 'not-GOG'}
+ALL_EDITIONS = {'kEnglish', 'kSpanish', 'kFrench', 'kSteam'}
+NAMES = {'kEnglish': 'English', 'kSpanish': 'Spanish', 'kFrench': 'French', 'kSteam': 'Steam',
+         'another': 'not-GOG'}
 
 
 def known_files():
@@ -70,7 +71,7 @@ def main():
             if editions == ALL_EDITIONS:
                 continue
             if relative.lower() == 'alone4.exe':
-                edition = next(iter(editions)) if editions else 'another'
+                edition = sorted(editions)[0] if editions else 'another'
             chosen.append((relative, path))
     if edition is None:
         sys.exit('no alone4.exe in ' + folder)

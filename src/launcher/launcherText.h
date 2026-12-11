@@ -8,7 +8,7 @@ enum class LauncherLanguage { English, Spanish, French, Russian };
 enum class LauncherText {
     Interface, Story, Play, OptionsInGame, GameData, Browse, About, Exit,
     NotFound, NotTheGame, ChooseFolder, Checking, FilesOf, AllFilesOk, FilesMissing, FilesDifferent,
-    Gog, Copy, CdImages, LanguageEnglish, LanguageSpanish, LanguageFrench, LanguageRussian, LanguageUnknown,
+    Gog, Steam, Copy, CdImages, LanguageEnglish, LanguageSpanish, LanguageFrench, LanguageRussian, LanguageUnknown,
     WarningTitle, WarningText, PlayAnyway, Cancel, AboutText, Close, NotStarted,
     Update, UpdateTitle, UpdateChecking, UpdateLatest, UpdateCheckFailed, UpdateAvailable, UpdateInstall,
     UpdateLater, UpdateInstalling, UpdateDone, UpdateFailed,

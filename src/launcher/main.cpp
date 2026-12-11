@@ -705,7 +705,10 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         dot = kAmber;
         status = text(l, LauncherText::Checking);
     } else {
-        status = std::string(text(l, state.discs ? LauncherText::CdImages : state.gog ? LauncherText::Gog : LauncherText::Copy)) + " \xC2\xB7 "
+        status = std::string(text(l, state.discs   ? LauncherText::CdImages
+                                      : state.gog   ? LauncherText::Gog
+                                      : state.steam ? LauncherText::Steam
+                                                    : LauncherText::Copy)) + " \xC2\xB7 "
                  + languageOfGame(l, state.language) + " \xC2\xB7 ";
         if (!hasProblems(state)) {
             dot = kGreen;
@@ -810,7 +813,7 @@ int main(int argc, char* argv[])
     Launcher l;
     loadSettings(l);
     // The game's folder: the one chosen before, the portable package's,
-    // the one given (--data, from Visual Studio), GOG's
+    // the one given (--data, from Visual Studio), GOG's, Steam's
     std::string given;
     for (int k = 1; k + 1 < argc; k++)
         if (std::strcmp(argv[k], "--data") == 0)
@@ -818,7 +821,7 @@ int main(int argc, char* argv[])
 #endif
     if (!hasGame(l.folder)) {
         l.folder.clear();
-        for (const std::string& folder : { portableGameFolder(), given, gogGameFolder() })
+        for (const std::string& folder : { portableGameFolder(), given, gogGameFolder(), steamGameFolder() })
             if (hasGame(folder)) {
                 l.folder = folder;
                 break;

@@ -19,6 +19,7 @@ struct FileCheckState {
     bool reading = false;  // some file not known before is being read
     // Once finished:
     bool gog = false;      // a GOG installation (its goggame-*.info)
+    bool steam = false;    // a Steam installation (its 259190c_install.vdf, or a folder of steamapps)
     bool discs = false;    // the images of the game's CDs (discSet.h): only that its files are there
     EditionLanguage language = EditionLanguage::Unknown;
     std::vector<std::string> missing;    // needed and not there

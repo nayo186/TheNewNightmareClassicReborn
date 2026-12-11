@@ -726,3 +726,10 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Varias copias del mismo archivo en distintos CD pueden **no ser iguales** (aquí el CD3 traía niveles en inglés que el instalador tiene en ruso): comparar antes de decidir cuál gana, en vez de suponer que el último disco es el bueno.
 - El tamaño del ejecutable no basta para saber la edición (la rusa mide lo mismo que la inglesa): mirar algo de su contenido, como el primer texto de una tabla conocida.
 - La correspondencia entre códigos de letra y letras de una fuente puede estar en el ejecutable, no en la fuente: buscarla por su contenido (la parte ASCII es la misma en todas las ediciones) en lugar de suponer Latin-1.
+
+## Otra tienda, casi la misma edición (2026-12-11)
+
+- Antes de decir si una versión de otra tienda (Steam) es compatible, compararla archivo a archivo con una conocida: aquí era la misma de GOG salvo 17 bytes del ejecutable y un archivo que esa edición no lee. Mirar qué hacen los bytes distintos (aquí, un arreglo de la tienda para el renderizador original) dice enseguida si importan para un motor propio, que solo lee datos.
+- Una tabla de archivos conocidos tratada como "ediciones" (bits) admite una edición nueva sin tocar el resto: los archivos comunes pasan a llevar también su bit, y "igual en todas" se compara con una constante (`kEveryEdition`), no con la lista escrita a mano en cada sitio.
+- Al regenerar una tabla así, compararla con la anterior quitando lo nuevo: debe salir idéntica. Aquí destapó que la instalación de una edición había cambiado de idioma desde la última vez.
+- Steam deja dicho dónde instaló cada juego en la entrada de desinstalación de Windows (`Steam App <número>`); como reserva, sus bibliotecas (`libraryfolders.vdf`) y el `appmanifest_<número>.acf` de cada una. La detección automática solo debe elegir carpeta si el jugador no tiene una; elegirla a mano tiene que seguir funcionando.
