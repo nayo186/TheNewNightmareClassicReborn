@@ -748,3 +748,8 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 
 - Dos traducciones pueden tener ejecutables del mismo tamaño (la española y la portuguesa): reconocer la edición por un texto propio del ejecutable (el primero de una tabla conocida), no por el tamaño.
 - Una traducción puede renombrar o quitar archivos de voz: la tabla de archivos conocidos debe admitir archivos que solo tiene una edición, y para una edición desconocida comprobar solo los de la edición base.
+
+## Paquetes descargables con versiones (2026-12-11)
+
+- Al publicar una versión nueva de un paquete opcional (los fondos mejorados), no darlo por "no instalado" si el jugador tiene la anterior: avisar (un punto en el botón) y dejarle elegir entre actualizar o quitarlo; la vieja sigue funcionando mientras tanto y solo se borra cuando la nueva llegó entera.
+- Antes de cambiar el enlace, comprobar que el servidor da el archivo y no una página de aviso: pedir los primeros bytes (`curl -r 0-3`) y mirar la firma (`PK` en un ZIP) y el tamaño total de `Content-Range`.

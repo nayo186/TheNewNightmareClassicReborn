@@ -5,11 +5,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -18,10 +20,10 @@ namespace fs = std::filesystem;
 // The pack published: its file name (game and version), where it is and its
 // exact size. A new version: change these three; the old file is removed when
 // the new one arrives (every file of the same prefix, "nayo_NewNightmare*.texture")
-const char* const kPackName = "nayo_NewNightmareV1.texture";
+const char* const kPackName = "nayo_NewNightmareV2.texture";
 const char* const kPackPrefix = "nayo_NewNightmare";
-const char* const kPackUrl = "https://drive.usercontent.google.com/download?id=1H0gHAAmy7uJdaviCNVXQNfA__T5GIogH&export=download&confirm=t";
-const uint64_t kPackSize = 337768101;
+const char* const kPackUrl = "https://drive.usercontent.google.com/download?id=1IjC495KO9tQCq0iNyQsiff_5lFsAGZqx&export=download&confirm=t";
+const uint64_t kPackSize = 486185810;
 
 std::atomic<int> s_state{ -1 };  // -1: look at UserData
 std::atomic<bool> s_running{ false };
@@ -54,6 +56,19 @@ bool wholePack(const fs::path& path)
     return file && magic[0] == 'P' && magic[1] == 'K' && magic[2] == 3 && magic[3] == 4;
 }
 
+// The older versions of the pack in UserData
+std::vector<fs::path> olderPacks()
+{
+    std::vector<fs::path> found;
+    std::error_code error;
+    for (fs::directory_iterator it(userData(), error), end; !error && it != end; it.increment(error)) {
+        const std::string name = it->path().filename().u8string();
+        if (name != kPackName && name.rfind(kPackPrefix, 0) == 0 && it->path().extension() == ".texture")
+            found.push_back(it->path());
+    }
+    return found;
+}
+
 void finish(PackState state)
 {
     s_state = int(state);
@@ -76,13 +91,8 @@ void downloadThread()
         return;
     }
     // Older versions of the pack
-    for (fs::directory_iterator it(userData(), error), end; !error && it != end; it.increment(error)) {
-        const std::string name = it->path().filename().u8string();
-        if (name != kPackName && name.rfind(kPackPrefix, 0) == 0 && it->path().extension() == ".texture") {
-            std::error_code removeError;
-            fs::remove(it->path(), removeError);
-        }
-    }
+    for (const fs::path& older : olderPacks())
+        fs::remove(older, error);
     finish(PackState::Installed);
 }
 
@@ -95,7 +105,17 @@ PackState texturePackState()
     if (s_state == int(PackState::Failed))
         return PackState::Failed;
     std::error_code error;
-    return fs::exists(packPath(), error) ? PackState::Installed : PackState::Missing;
+    if (fs::exists(packPath(), error))
+        return PackState::Installed;
+    // Looked at again only now and then: the panel asks every frame
+    static auto lastLook = std::chrono::steady_clock::time_point();
+    static bool older = false;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastLook > std::chrono::seconds(1)) {
+        lastLook = now;
+        older = !olderPacks().empty();
+    }
+    return older ? PackState::Older : PackState::Missing;
 }
 
 int texturePackProgress()
@@ -127,6 +147,8 @@ void texturePackRemove()
         return;
     std::error_code error;
     fs::remove(packPath(), error);
+    for (const fs::path& older : olderPacks())
+        fs::remove(older, error);
     s_state = -1;
 }
 

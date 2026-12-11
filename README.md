@@ -202,7 +202,7 @@ UserData/
 ├── play.log                      the log of the last session (play.prev.log: the one before)
 ├── quick.sav                     the quick save (F5)
 ├── save00.sav ... save15.sav     the talisman's slots
-├── nayo_NewNightmareV1.texture   the improved backgrounds, if downloaded
+├── nayo_NewNightmareV2.texture   the improved backgrounds, if downloaded
 ├── Languages/                    language packs (French.language...)
 ├── Backgrounds/ Masks/
 │   Textures/ Menus/              your own pictures (see the modding guide)
@@ -214,7 +214,7 @@ Updates are downloaded to an `Update` folder next to the launcher, removed the n
 
 ## Improved backgrounds and modding
 
-**Improved backgrounds in one click**: in the launcher, **HD backgrounds** → **Download**. The game's backgrounds redrawn at 2560×1920 come in one file (`nayo_NewNightmareV1.texture`, about 340 MB) that goes to `UserData`; **Remove** deletes it. It is a work in progress: the cameras not done yet look as in the original. In the game, **F1** → **HD backgrounds** turns them on and off, to compare.
+**Improved backgrounds in one click**: in the launcher, **HD backgrounds** → **Download**. The game's backgrounds redrawn at 2560×1920 come in one file (`nayo_NewNightmareV2.texture`, about 490 MB) that goes to `UserData`; **Remove** deletes it. It is a work in progress: the cameras not done yet look as in the original. In the game, **F1** → **HD backgrounds** turns them on and off, to compare.
 
 **Making your own**:
 

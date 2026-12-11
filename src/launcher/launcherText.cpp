@@ -121,6 +121,9 @@ const char* const kTexts[][3] = {
       "L'installateur d'Android vous demandera de confirmer la mise à jour vers la %s." },
     { "Game language", "Idioma del juego", "Langue du jeu" },
     { "%s (the game's)", "%s (el del juego)", "%s (celle du jeu)" },
+    { "An older version is installed (the game uses it). The new one has more backgrounds: %d MB.",
+      "Tienes una versión anterior (el juego la usa). La nueva trae más fondos: %d MB.",
+      "Une version plus ancienne est installée (le jeu l'utilise). La nouvelle a plus de décors : %d Mo." },
 };
 
 // Russian, in the same order
@@ -187,6 +190,7 @@ const char* const kRussian[] = {
     "Установщик Android попросит подтвердить обновление до %s.",
     "Язык игры",
     "%s (язык игры)",
+    "Установлена старая версия (игра её использует). В новой больше фонов: %d МБ.",
 };
 static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == sizeof(kTexts) / sizeof(kTexts[0]),
               "a Russian text for each text");
@@ -255,6 +259,7 @@ const char* const kPortuguese[] = {
     "O instalador do Android vai pedir para confirmar a atualização para a %s.",
     "Idioma do jogo",
     "%s (o do jogo)",
+    "Você tem uma versão anterior (o jogo a usa). A nova traz mais cenários: %d MB.",
 };
 static_assert(sizeof(kPortuguese) / sizeof(kPortuguese[0]) == sizeof(kTexts) / sizeof(kTexts[0]),
               "a Portuguese text for each text");

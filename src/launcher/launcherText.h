@@ -17,6 +17,8 @@ enum class LauncherText {
     Import, ImportNotFound, ImportTitle, ImportPicking, ImportCopying, ImportFailed, UpdateConfirm,
     // The game's language: the edition's own or a language pack (.language)
     GameLanguage, EditionLanguage,
+    // An older version of the improved backgrounds is in UserData
+    PackOlder,
 };
 
 // The text in that language (UTF-8); some have a %d to fill

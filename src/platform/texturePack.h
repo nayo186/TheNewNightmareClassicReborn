@@ -3,7 +3,7 @@
 // The player's pictures (backgrounds, masks, textures of the models, menus):
 // loose files in the folders of UserData, or texture packs, as in the other
 // Classic Reborn games. A texture pack is a ZIP with the extension .texture
-// in UserData itself (UserData\nayo_NewNightmareV1.texture), holding the same
+// in UserData itself (UserData\nayo_NewNightmareV2.texture), holding the same
 // folders: Backgrounds/L001_C01_D.jpg, Masks/..., Textures/T128_....png,
 // Menus/... (tools/makeTexturePack.py makes one). Its pictures are read
 // straight from it, nothing is extracted. A loose file comes before a pack's,

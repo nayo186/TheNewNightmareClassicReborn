@@ -19,7 +19,7 @@ This guide is for anyone who wants to change how *Alone in the Dark: The New Nig
 
 ```
 UserData/
-├── nayo_NewNightmareV1.texture   texture packs (one file with pictures), any name
+├── nayo_NewNightmareV2.texture   texture packs (one file with pictures), any name
 ├── Backgrounds/                  backgrounds (PNG, JPG, BMP or TGA)
 ├── Masks/                        masks (PNG)
 ├── Textures/                     textures of the 3D models
@@ -90,7 +90,7 @@ A texture pack is your backgrounds, masks, textures and menu pictures in **one f
 
 It is an ordinary ZIP file with another extension, its files kept **without compression** (the pictures are already compressed), so 7-Zip or any ZIP program can open it to see what it holds. The game reads each picture straight from it; nothing is extracted.
 
-- **Where:** in `UserData` itself, e.g. `UserData\nayo_NewNightmareV1.texture`. Any name; putting the game and a version in it helps.
+- **Where:** in `UserData` itself, e.g. `UserData\nayo_NewNightmareV2.texture`. Any name; putting the game and a version in it helps.
 - **Inside:** the same folders as `UserData`, with the same file names:
 
   ```

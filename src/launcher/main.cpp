@@ -449,6 +449,10 @@ void drawPackPanel(Launcher& l, const Fonts& f)
         std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::PackInstalled));
         colour = kGreen;
         break;
+    case PackState::Older:
+        std::snprintf(line, sizeof(line), text(l, LauncherText::PackOlder), texturePackMegabytes());
+        colour = kAmber;
+        break;
     case PackState::Failed:
         std::snprintf(line, sizeof(line), "%s", text(l, LauncherText::PackFailed));
         colour = kRed;
@@ -463,6 +467,12 @@ void drawPackPanel(Launcher& l, const Fonts& f)
         d->AddRectFilled(U(290, 425), U(810, 437), IM_COL32(50, 54, 66, 255), 6 * s_scale);
         d->AddRectFilled(U(290, 425), U(290 + 520 * texturePackProgress() / 100.0f, 437), kAmber, 6 * s_scale);
     } else if (state == PackState::Installed) {
+        if (button("packRemove", 470, 450, 640, 486, f.normal, text(l, LauncherText::Remove), false))
+            texturePackRemove();
+    } else if (state == PackState::Older) {
+        // The player chooses: the new one (the older goes when it arrives), or none
+        if (button("packUpdate", 290, 450, 460, 486, f.normal, text(l, LauncherText::Update), false))
+            texturePackStartDownload();
         if (button("packRemove", 470, 450, 640, 486, f.normal, text(l, LauncherText::Remove), false))
             texturePackRemove();
     } else if (button("packDownload", 470, 450, 640, 486, f.normal, text(l, LauncherText::Download), false))
@@ -647,9 +657,10 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
         if (updaterState() == UpdateState::Available)
             d->AddCircleFilled(U(left + 8, buttonsY + 6), 4 * s_scale, kAmber);
     }
-    // The improved backgrounds, with a dot while they are downloading
+    // The improved backgrounds, with a dot while they are downloading or when
+    // there is a newer version than the one installed
     left = barButton("pack", left - 10, buttonsY, f.normal, text(l, LauncherText::HdBackgrounds), packPressed);
-    if (texturePackState() == PackState::Downloading)
+    if (texturePackState() == PackState::Downloading || texturePackState() == PackState::Older)
         d->AddCircleFilled(U(left + 8, buttonsY + 6), 4 * s_scale, kAmber);
 #if defined(__ANDROID__)
     left = barButton("browse", left - 10, buttonsY, f.normal, text(l, LauncherText::Import), browsePressed);
