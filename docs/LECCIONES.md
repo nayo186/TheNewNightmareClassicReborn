@@ -726,7 +726,7 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Varias copias del mismo archivo en distintos CD pueden **no ser iguales** (aquí el CD3 traía niveles en inglés que el instalador tiene en ruso): comparar antes de decidir cuál gana, en vez de suponer que el último disco es el bueno.
 - El tamaño del ejecutable no basta para saber la edición (la rusa mide lo mismo que la inglesa): mirar algo de su contenido, como el primer texto de una tabla conocida.
 - La correspondencia entre códigos de letra y letras de una fuente puede estar en el ejecutable, no en la fuente: buscarla por su contenido (la parte ASCII es la misma en todas las ediciones) en lugar de suponer Latin-1.
-
+
 ## Otra tienda, casi la misma edición (2026-12-11)
 
 - Antes de decir si una versión de otra tienda (Steam) es compatible, compararla archivo a archivo con una conocida: aquí era la misma de GOG salvo 17 bytes del ejecutable y un archivo que esa edición no lee. Mirar qué hacen los bytes distintos (aquí, un arreglo de la tienda para el renderizador original) dice enseguida si importan para un motor propio, que solo lee datos.

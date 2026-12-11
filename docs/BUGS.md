@@ -935,7 +935,7 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **El ruso en lo nuestro**: el launcher tiene ruso (y lo elige solo si Windows está en ruso), con las letras cirílicas de Inter; los textos que añadimos al juego (Video, F1, Controller Setup) también, en Windows-1251 para las fuentes del juego y en UTF-8 para el menú F1.
 - **Paquete de idioma ruso**: `tools/makeLanguagePack.py` solo metía archivos de versiones que estuvieran en la tabla de GOG; ahora mete también los de una edición que no está (todo lo que no sea la versión común a todas). `Russian.language`, hecho de los archivos reunidos de los CD, pone el ruso encima de cualquier edición de GOG (comprobado encima de la francesa: título, ficha, pausa e inventario).
 - **Cómo se comprobó**: con la carpeta de las tres ISO, el juego arranca con los vídeos (del CD y del instalador) y el título en ruso; el nivel 1 con la pausa y el inventario en cirílico. Con el CD1 convertido en `.bin` MODE1 y el CD2 en `.bin` MODE2 (con sus `.cue`), el nivel 18 (solo en el CD2) carga y la pausa sale en ruso. Los menús de la edición inglesa siguen igual.
-
+
 ## La versión de Steam salía en rojo en el launcher (2026-12-11)
 
 - **Qué pasaba**: con la carpeta de la versión de Steam, el juego funcionaba entero, pero el launcher decía «Copia · Inglés · faltan 1 archivos, 1 archivos distintos a los de GOG» y avisaba al pulsar Jugar. Además, no la encontraba solo: el jugador de Steam tenía que buscarla con «Examinar…».
