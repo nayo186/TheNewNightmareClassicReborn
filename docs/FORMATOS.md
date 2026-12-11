@@ -441,7 +441,7 @@ Se estudió primero con la **versión española de GOG**; desde el 2026-11-23 el
 - **Repartida como la española**: el juego suelto en `Setup\` del CD1, `LEVELS\` y `MOVIES\` en el CD2 y el CD3 (iguales donde se repiten), nombres largos en la lista Joliet. 8.139 archivos.
 - **Niveles, objetos, libros y menús como el inglés o el francés**; propios: las 1.440 voces de `Dialog\`, 8 vídeos, `Provider\locale` y `alone4.exe`. Algunas voces tienen **otros nombres** (`AL_ING_23.wav` en lugar de `AL_ING_23A`/`B`; 44 de sobra, `EXT_*` e `INT_*`, que el ejecutable no nombra) y faltan 18 que su ejecutable sí nombra (`0086_1`, `CAVEAU`, `TR_0700`...): esas frases no suenan, tampoco en el original.
 - **`alone4.exe` del tamaño del español** (1.036.288 bytes): se distingue por sus textos (el primero tras `\\MENU\\MENU2` es `Sair`, en español `Salir`). Textos en Latin-1, como los demás.
-- En la tabla del launcher es la edición `kPortuguese` (sus archivos sueltos, reunidos con sus nombres en una carpeta, `D:\decompilados\aitd4-data-pt`, son el quinto argumento de `makeKnownFiles.py`).
+- En la tabla del launcher es la edición `kPortuguese` (sus archivos sueltos, reunidos con sus nombres en una carpeta, son el quinto argumento de `makeKnownFiles.py`).
 
 **La versión de Steam** (número 259190; revisada el 2026-12-11 con la del usuario): solo en inglés, y es **la edición inglesa de GOG** empaquetada para Steam (trae hasta el `goggame.dll` de GOG y el desinstalador de Inno Setup): 8.106 de sus archivos son idénticos a los de la inglesa de GOG. Cambian dos cosas:
 
