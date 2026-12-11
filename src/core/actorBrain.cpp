@@ -316,9 +316,10 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
         // level gave it a time, removeAfter)
         if (actor.animationOver) {
             actor.presence = ActorPresence::Done;
-            // The OPHTALMICIDE is hidden once its death has played (FUN_00457ca3:
-            // +0x30 with 0): only its light stays a moment (deathFlash)
-            if (actor.kind == 4)
+            // Most classes hide the body once its death has played (their
+            // +0x68 calls +0x30 with 0): only its light stays a moment
+            // (deathFlash) and its effects
+            if (classHidesBody(actor))
                 actor.shown = false;
         }
     } else if (actor.presence != ActorPresence::Leaving)
@@ -345,8 +346,10 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
                 std::vector<int>* sounds, bool inLight, float heroHeading, bool otherAttacks,
                 const std::vector<LevelWay>* ways, bool heroHit)
 {
-    if (actor.life < 0)
+    if (!actor.lifeGiven) {
         actor.life = npc && !npc->name.empty() ? npc->life() : 1;
+        actor.lifeGiven = true;
+    }
     ActorClass c = actorClass(actor.kind);
     if (actor.sight >= 0)
         c.sight = actor.sight;  // set by the scripts (function 102)
@@ -542,8 +545,10 @@ bool hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc, flo
 {
     if (actor.presence != ActorPresence::Here)
         return false;
-    if (actor.life < 0)
+    if (!actor.lifeGiven) {
         actor.life = npc && !npc->name.empty() ? npc->life() : 1;
+        actor.lifeGiven = true;
+    }
     if (hasClassBrain(actor.kind)) {
         classHurt(actor, damage, distance, weapon, npc);
         return true;
@@ -592,7 +597,7 @@ void orderActor(LevelActor& a, int order, int behaviour)
              // behaviour if given (FUN_00452586: fresh, shots hurt it, no way)
         if (a.presence == ActorPresence::Done) {
             a.presence = ActorPresence::Away;
-            a.life = -1;  // its kind's, on its next turn (NpcCarac.csv, as 0x507B62)
+            a.lifeGiven = false;  // its kind's, on its next turn (NpcCarac.csv, as 0x507B62)
             if (behaviour >= 0) {
                 a.behaviour = behaviour;
                 a.behaviourFresh = true;
@@ -649,7 +654,7 @@ int actorPlaces(LevelActor& a, const float hero[3], float milliseconds)
             for (size_t i = 0; i < a.places.size(); i++)
                 if (withinPlace(a.places[i], hero)) {
                     putAtPlace(a, int(i));
-                    a.life = -1;
+                    a.lifeGiven = false;
                     a.behaviour = 2;
                     a.behaviourFresh = true;
                     a.invulnerable = false;

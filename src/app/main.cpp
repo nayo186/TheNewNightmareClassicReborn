@@ -280,6 +280,8 @@ struct Viewer {
     // The models of the level's bank (of the file the logic came from): the
     // things of the level are drawn with them
     std::vector<SkeletonModel> levelModels;
+    // The bank's table the effects ask their models by (loadEffectModels)
+    std::vector<int> effectModels;
     // Its scripts, and where the character's last step ended (at the height
     // of the trigger walls) to see which walls the next one crosses
     LevelScripts scripts;
@@ -581,10 +583,12 @@ struct Viewer {
         PropertyPlayer player;
         ModelLook look;
         ActorPresence was = ActorPresence::Away;  // the frame before: dying starts its group 4
-        // The light an OPHTALMICIDE leaves as it dies (FUN_00459347,
-        // FUN_00459405): model 5 of the level's bank at its bone 1, its
-        // animation 0 once, with a property animation; then hidden
+        // The light a PHOTOSAURE, OPHTALMICIDE, ALAN or OBED leaves as it
+        // dies (FUN_00459347, FUN_00459405): the effects' model 5 or 6 of the
+        // level's bank (effectModel) at its bone 1, its animation 0 once, with a property animation;
+        // then hidden
         bool flashShown = false;
+        int flashModel = 5;
         float flashTime = 0;
         float flashPlace[3] = {}, flashHeading = 0;
         PropertyPlayer flashPlayer;
@@ -595,7 +599,18 @@ struct Viewer {
         LightLook lightLook;
         // A PHOCOMELE's splashes where its bones meet the water (FUN_0045c8d4,
         // FUN_0045ca7f): the level's +0x3F3, and +0x3F5 as it thrashes
+        // (the HYBRIDEs too, two of them, in a level with splashes:
+        // FUN_00441216, FUN_00441381)
         ParticleEmitter splashes[3], thrashes[3];
+        // HOWARD's eyes (FUN_0043c356, FUN_0043f51c)
+        ParticleEmitter eyes[2];
+        // The TRICERAPTOR's ray while its sound goes round (+0x2B1;
+        // FUN_00467f03, FUN_00468004): the effects' model 7 of the bank stretched
+        // from its mouth to the hero (the game's drawn thing of type 0xC,
+        // FUN_00429028), its animation 0 going on
+        bool rayShown = false;
+        float rayTime = 0;
+        float rayFrom[3] = {}, rayTo[3] = {};
     };
     // A light a weapon's animation drives (the holder of kind 3 that
     // GE_Weapon makes at +0x10, FUN_00416a87(3)): the one at the muzzle as it
@@ -700,6 +715,16 @@ int currentLevel(const Viewer& v)
 
 // A line of the play log (UserData\play.log) with the time, the level, the
 // camera and where the hero is, to know where something happened
+// The model of the level's bank an effect asks by its number (FUN_00421c0b:
+// the bank's table of effects' models); null if none
+const SkeletonModel* effectModel(const Viewer& v, int number)
+{
+    if (number < 0 || size_t(number) >= v.effectModels.size())
+        return nullptr;
+    const int model = v.effectModels[size_t(number)];
+    return model >= 0 && size_t(model) < v.levelModels.size() ? &v.levelModels[size_t(model)] : nullptr;
+}
+
 void playLog(const Viewer& v, const std::string& what)
 {
     char line[256];
@@ -2058,6 +2083,11 @@ void updateActors(Viewer& v, float frameMilliseconds)
         bool otherAttacks = false;
         for (const LevelActor& other : v.logic.actors)
             otherAttacks = otherAttacks || (&other != &actor && other.presence == ActorPresence::Here && other.behaviour == 2);
+        // Another lets the hero go (FUN_00452504 with 0xE or 0x12: the HYBRIDE's)
+        actor.othersLetGo = false;
+        for (const LevelActor& other : v.logic.actors)
+            actor.othersLetGo = actor.othersLetGo
+                                || (&other != &actor && (other.behaviour == 0xE || other.behaviour == 0x12));
         const int damage = updateActor(actor, v.levelModels[size_t(actor.model)], heroAt, heroAlive, frameMilliseconds,
                                        v.logic.hasCollision ? &v.logic.collision : nullptr, npc, &sounds, inLight,
                                        v.mover.heading, otherAttacks, &v.logic.ways, heroHit);
@@ -2106,6 +2136,12 @@ void updateActors(Viewer& v, float frameMilliseconds)
             if (actor.goalScript >= 0)
                 v.scripts.startEvent(actor.goalScript);
             actor.goalScript = -1;
+        }
+        // Its class's brain starts a numbered script (the end of a fight)
+        if (actor.startsScript >= 0) {
+            playLog(v, "actor kind " + std::to_string(actor.kind) + " starts script " + std::to_string(actor.startsScript));
+            v.scripts.startEvent(actor.startsScript);
+            actor.startsScript = -1;
         }
         const float at[3] = { actor.body.x, actor.body.y, actor.body.z + 100 };
         if (actor.shakesScreen) {
@@ -2214,11 +2250,12 @@ void poseLevelActors(const Viewer& v, std::vector<PosedPiece>& out)
         }
         out.push_back(std::move(piece));
     }
-    // The lights the OPHTALMICIDES leave as they die: model 5 of the bank
+    // The lights the actors leave as they die: the effects' model 5 or 6
     for (const Viewer::ActorEffects& effects : v.actorEffects) {
-        if (!effects.flashShown || v.levelModels.size() <= 5 || !effects.flashLook.shown)
+        const SkeletonModel* flash = effectModel(v, effects.flashModel);
+        if (!effects.flashShown || !flash || !effects.flashLook.shown)
             continue;
-        const SkeletonModel& model = v.levelModels[5];
+        const SkeletonModel& model = *flash;
         std::vector<BoneMatrix> bones;
         poseSkeleton(model, 0, effects.flashTime, bones);
         PosedPiece piece{ &model, {} };
@@ -2227,6 +2264,51 @@ void poseLevelActors(const Viewer& v, std::vector<PosedPiece>& out)
         std::memcpy(piece.place, effects.flashPlace, sizeof(piece.place));
         piece.firstTexture = firstTextureOf(v, &model);
         piece.look = effects.flashLook;
+        out.push_back(std::move(piece));
+    }
+    // The TRICERAPTORS' rays (FUN_00429028): the effects' model 7 with its z
+    // along the ray, stretched by the ray's length / 200 (its +0x24); hidden
+    // with that times 4096 not between 1 and 32768
+    for (const Viewer::ActorEffects& effects : v.actorEffects) {
+        const SkeletonModel* ray = effectModel(v, 7);
+        if (!effects.rayShown || !ray)
+            continue;
+        float dir[3];
+        for (int i = 0; i < 3; i++)
+            dir[i] = effects.rayTo[i] - effects.rayFrom[i];
+        const float length = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        const float stretch = length / 200.0f;
+        if (stretch * 4096.0f >= 32768.0f || stretch * 4096.0f <= 1.0f)
+            continue;
+        for (float& d : dir)
+            d /= length;
+        // FUN_00429240: its x the ray across (0, 0, -1), its y x across the ray
+        float side[3] = { -dir[1], dir[0], 0 };
+        const float sideLength = std::sqrt(side[0] * side[0] + side[1] * side[1]);
+        if (sideLength < 1e-4f) {
+            side[0] = 1;
+            side[1] = 0;
+        } else {
+            side[0] /= sideLength;
+            side[1] /= sideLength;
+        }
+        const float up[3] = { side[1] * dir[2] - side[2] * dir[1], side[2] * dir[0] - side[0] * dir[2],
+                              side[0] * dir[1] - side[1] * dir[0] };
+        const SkeletonModel& model = *ray;
+        float time = effects.rayTime;
+        if (!model.animations.empty() && model.animations[0].length > 0)
+            time = std::fmod(time, float(model.animations[0].length));
+        std::vector<BoneMatrix> bones;
+        poseSkeleton(model, 0, time, bones);
+        PosedPiece piece{ &model, {} };
+        skinVertices(model, bones, piece.vertices);
+        for (int i = 0; i < 3; i++) {
+            piece.turn[3 * i] = side[i];
+            piece.turn[3 * i + 1] = up[i];
+            piece.turn[3 * i + 2] = dir[i] * stretch;
+        }
+        std::memcpy(piece.place, effects.rayFrom, sizeof(piece.place));
+        piece.firstTexture = firstTextureOf(v, &model);
         out.push_back(std::move(piece));
     }
 }
@@ -2588,16 +2670,20 @@ void loadLevelParticles(Viewer& v, const char* file)
             const bool system = kind == 1 && (e & 3) != 3 && number >= 0 && size_t(number) < v.particleSystems.size();
             effects.emitters.emplace_back(system ? &v.particleSystems[size_t(number)] : nullptr);
         }
-        if (actor.kind == 5) {
-            const auto systemOf = [&](int number) {
-                return number >= 0 && size_t(number) < v.particleSystems.size() ? &v.particleSystems[size_t(number)]
-                                                                                 : nullptr;
-            };
+        const auto systemOf = [&](int number) {
+            return number >= 0 && size_t(number) < v.particleSystems.size() ? &v.particleSystems[size_t(number)]
+                                                                             : nullptr;
+        };
+        if (actor.kind == 5)
             for (int k = 0; k < 3; k++) {
                 effects.splashes[k] = ParticleEmitter(systemOf(v.logic.splashSystem));
                 effects.thrashes[k] = ParticleEmitter(systemOf(v.logic.thrashSystem));
             }
-        }
+        if ((actor.kind == 10 || actor.kind == 15) && (v.logic.flags & 8))
+            for (int k = 0; k < 2; k++)
+                effects.splashes[k] = ParticleEmitter(systemOf(v.logic.splashSystem));
+        for (ParticleEmitter& e : effects.eyes)
+            e = ParticleEmitter(systemOf(actor.eyeSystem));
         v.actorEffects.push_back(std::move(effects));
     }
     const int rain = v.logic.rainSystem;
@@ -2635,6 +2721,7 @@ void loadLogic(Viewer& v)
     files.push_back("Aline01");
     v.logicLoaded = false;
     v.levelModels.clear();
+    v.effectModels.clear();
     v.jaws.clear();
     // The zones of the level before are gone: the hero is in none of these
     v.inZone.clear();
@@ -2643,6 +2730,7 @@ void loadLogic(Viewer& v)
     for (const char* file : files)
         if ((v.logicLoaded = loadLevelLogic(v.data, currentLevel(v), file, v.logic))) {
             loadSkeletonModels(v.data, currentLevel(v), file, v.levelModels);
+            v.effectModels = loadEffectModels(v.data, currentLevel(v), file);
             // The hero as this level's file has it (its clothes): the model of
             // +0x38C of its bank (loadLevelData -> initHero), if it is the
             // hero's own file and has the same skeleton
@@ -2661,8 +2749,16 @@ void loadLogic(Viewer& v)
     // The actors' life from the start (FUN_00450c42: NpcCarac.csv), for the
     // scripts that ask it (function 81)
     for (LevelActor& actor : v.logic.actors)
-        if (actor.kind >= 0 && actor.kind < kNpcKinds && !v.npcs[size_t(actor.kind)].name.empty())
+        if (actor.kind >= 0 && actor.kind < kNpcKinds && !v.npcs[size_t(actor.kind)].name.empty()) {
             actor.life = v.npcs[size_t(actor.kind)].life();
+            actor.lifeGiven = true;
+        }
+    if (!v.logic.actors.empty()) {
+        std::string kinds = "level actors (kinds):";
+        for (const LevelActor& actor : v.logic.actors)
+            kinds += " " + std::to_string(actor.kind);
+        playLog(v, kinds);
+    }
     v.scripts.setLevel(v.logicLoaded ? &v.logic : nullptr, currentLevel(v));
     v.scripts.setWeapons(v.character < v.characters.size() ? &v.characters[v.character].weapons : nullptr);
     v.stepKnown = false;
@@ -2723,7 +2819,7 @@ void rememberActors(Viewer& v)
         }
         // Ours: a life not given yet (its class gives it on its first turn)
         // as 0x3FF, so it comes back not given
-        const uint32_t life = a.life < 0 ? 0x3FFu : uint32_t(std::min(a.life, 0x3FE));
+        const uint32_t life = !a.lifeGiven ? 0x3FFu : uint32_t(std::clamp(a.life, 0, 0x3FE));
         const uint32_t first = 1u | (uint32_t(a.behaviour) & 0xFF) << 1 | life << 9 | (a.shown ? 1u : 0u) << 20
                                | (a.invulnerable ? 1u : 0u) << 21 | (uint32_t(a.goalMarker) & 0xFF) << 22;
         const uint32_t second = 0xFFu | (uint32_t(int(a.presence)) & 3) << 12;
@@ -2749,7 +2845,8 @@ void recallActors(Viewer& v)
         a.behaviour = int(first >> 1 & 0xFF);
         a.behaviourFresh = true;
         const int life = int(first >> 9 & 0x3FF);
-        a.life = life == 0x3FF ? -1 : life;
+        a.lifeGiven = life != 0x3FF;
+        a.life = a.lifeGiven ? life : -1;
         a.shown = (first >> 20 & 1) != 0;
         // Ours: saves of older versions kept one that was going away shown
         if (a.presence == ActorPresence::Away)
@@ -3726,13 +3823,15 @@ int bonesAtWater(const ShadowMesh& mesh, const std::vector<BoneMatrix>& bones, f
 // A PHOCOMELE in the water (FUN_0045ca7f), while shown: up to three of its
 // bones at the water's height each a splash there, every so often by chance
 // (up to 400 x their number ms); as it thrashes (+0x344) the bigger ones,
-// every 200 x their number ms
+// every 200 x their number ms. A HYBRIDE (FUN_00441381): up to two, 700
 void actorSplashes(Viewer& v, const LevelActor& actor, Viewer::ActorEffects& effects, int milliseconds)
 {
     for (int k = 0; k < 3; k++) {
         effects.splashes[k].step(milliseconds);
         effects.thrashes[k].step(milliseconds);
     }
+    for (ParticleEmitter& e : effects.eyes)
+        e.step(milliseconds);
     if (!effects.splashes[0].system() || !actor.shown || actor.presence != ActorPresence::Here || actor.model < 0
         || size_t(actor.model) >= v.levelModels.size() || actor.body.pose.place.empty())
         return;
@@ -3741,14 +3840,78 @@ void actorSplashes(Viewer& v, const LevelActor& actor, Viewer::ActorEffects& eff
     buildSkeleton(model, actor.body.pose, bones);
     const float feet[3] = { actor.body.x, actor.body.y, actor.body.z };
     float at[3][3];
-    const int found = bonesAtWater(model.shadow, bones, actor.body.heading, feet, v.waterHeight, at, 3);
-    ParticleEmitter* emitters = actor.thrashing ? effects.thrashes : effects.splashes;
+    const bool hybride = actor.kind != 5;
+    const int found = bonesAtWater(model.shadow, bones, actor.body.heading, feet, v.waterHeight, at, hybride ? 2 : 3);
+    const bool thrashing = actor.thrashing && !hybride;
+    ParticleEmitter* emitters = thrashing ? effects.thrashes : effects.splashes;
     for (int k = 0; k < found; k++) {
         if (!emitters[k].system())
             continue;
         std::copy(at[k], at[k] + 3, emitters[k].place);
         emitters[k].keepEmitting();
-        emitters[k].setInterval(actor.thrashing ? 400 * found / 2 : std::rand() % (400 * found));
+        emitters[k].setInterval(thrashing ? 400 * found / 2 : std::rand() % ((hybride ? 700 : 400) * found));
+    }
+}
+
+// The TRICERAPTOR's ray (FUN_00468004): while its sound goes round, from its
+// bone 0x13, 42 cm ahead and 17 down of it turned as the bone is, to 100 cm
+// over the hero's feet
+void actorRay(Viewer& v, const LevelActor& actor, Viewer::ActorEffects& effects, int milliseconds)
+{
+    effects.rayShown = false;
+    if (actor.kind != 13 || !actor.loopSound || !actor.shown || actor.presence == ActorPresence::Away
+        || actor.model < 0 || size_t(actor.model) >= v.levelModels.size() || actor.body.pose.place.empty())
+        return;
+    std::vector<BoneMatrix> bones;
+    buildSkeleton(v.levelModels[size_t(actor.model)], actor.body.pose, bones);
+    if (bones.size() <= 0x13)
+        return;
+    const BoneMatrix& b = bones[0x13];
+    const float off[3] = { 0, 42, -17 };
+    float local[3], turn[9];
+    for (int i = 0; i < 3; i++)
+        local[i] = b.m[3][i] + off[0] * b.m[0][i] + off[1] * b.m[1][i] + off[2] * b.m[2][i];
+    turnAboutZ(actor.body.heading, turn);
+    for (int i = 0; i < 3; i++)
+        effects.rayFrom[i] = turn[3 * i] * local[0] + turn[3 * i + 1] * local[1] + turn[3 * i + 2] * local[2];
+    effects.rayFrom[0] += actor.body.x;
+    effects.rayFrom[1] += actor.body.y;
+    effects.rayFrom[2] += actor.body.z;
+    effects.rayTo[0] = v.mover.x;
+    effects.rayTo[1] = v.mover.y;
+    effects.rayTo[2] = v.mover.z + 100;
+    effects.rayTime += float(milliseconds);
+    effects.rayShown = true;
+}
+
+// HOWARD's eyes while shown (FUN_0043c356, FUN_0043f51c): its two particle
+// systems let out every frame at its bone 10, 4 cm to each side, 23 ahead
+// and 13 up of it, turned as the bone is
+void actorEyes(Viewer& v, const LevelActor& actor, Viewer::ActorEffects& effects)
+{
+    if (!effects.eyes[0].system() || !actor.shown || actor.presence == ActorPresence::Away || actor.model < 0
+        || size_t(actor.model) >= v.levelModels.size() || actor.body.pose.place.empty())
+        return;
+    std::vector<BoneMatrix> bones;
+    buildSkeleton(v.levelModels[size_t(actor.model)], actor.body.pose, bones);
+    if (bones.size() <= 10)
+        return;
+    const BoneMatrix& b = bones[10];
+    float turn[9];
+    turnAboutZ(actor.body.heading, turn);
+    for (int k = 0; k < 2; k++) {
+        const float off[3] = { k == 0 ? -4.0f : 4.0f, 23, 13 };
+        float local[3];
+        for (int i = 0; i < 3; i++)
+            local[i] = b.m[3][i] + off[0] * b.m[0][i] + off[1] * b.m[1][i] + off[2] * b.m[2][i];
+        ParticleEmitter& e = effects.eyes[k];
+        for (int i = 0; i < 3; i++)
+            e.place[i] = turn[3 * i] * local[0] + turn[3 * i + 1] * local[1] + turn[3 * i + 2] * local[2];
+        e.place[0] += actor.body.x;
+        e.place[1] += actor.body.y;
+        e.place[2] += actor.body.z;
+        e.turn = actor.body.heading;
+        e.keepEmitting();
     }
 }
 
@@ -3777,11 +3940,14 @@ void stepActorEffects(Viewer& v, int milliseconds)
         if (effects.flashShown) {
             effects.flashTime += float(milliseconds);
             effects.flashPlayer.step(effects.flashLook, milliseconds);
-            const bool known = size_t(5) < v.levelModels.size() && !v.levelModels[5].animations.empty();
-            if (!known || effects.flashTime >= float(v.levelModels[5].animations[0].length))
+            const SkeletonModel* flash = effectModel(v, effects.flashModel);
+            const bool known = flash && !flash->animations.empty();
+            if (!known || effects.flashTime >= float(flash->animations[0].length))
                 effects.flashShown = false;
         }
         actorSplashes(v, actor, effects, milliseconds);
+        actorEyes(v, actor, effects);
+        actorRay(v, actor, effects, milliseconds);
         bool any = startsDying && actor.deathFlash >= 0;
         for (const ParticleEmitter& e : effects.emitters)
             any = any || e.system();
@@ -3806,9 +3972,10 @@ void stepActorEffects(Viewer& v, int milliseconds)
                 place[2] += actor.body.z;
             }
         }
-        // The OPHTALMICIDE's light as it dies, where its bone 1 is
+        // Its light as it dies, where its bone 1 is
         if (startsDying && actor.deathFlash >= 0) {
             effects.flashShown = true;
+            effects.flashModel = actor.deathFlashModel;
             effects.flashTime = 0;
             std::memcpy(effects.flashPlace, place, sizeof(place));
             effects.flashHeading = actor.body.heading;
@@ -5016,6 +5183,8 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
         for (int k = 0; k < 3; k++) {
             draw(effects.splashes[k]);
             draw(effects.thrashes[k]);
+            if (k < 2)
+                draw(effects.eyes[k]);
         }
     if (v.heroRing.system())
         draw(v.heroRing);
@@ -9095,6 +9264,12 @@ int main(int argc, char* argv[])
                     const size_t n = (left ? c.leftHands : c.rightHands).size();
                     size_t& chosen = left ? c.leftHand : c.rightHand;
                     chosen = chosen < n ? chosen + 1 : 0;  // n: none
+                    // The viewer's weapons come loaded, to try them on the monsters
+                    if (!left)
+                        for (const WeaponCharacteristics& w : c.weapons) {
+                            int& bullets = clipOf(viewer, w);
+                            bullets = std::max(bullets, 50);
+                        }
                     showViewerTextures(viewer);
                     showTitle(viewer);
                 }

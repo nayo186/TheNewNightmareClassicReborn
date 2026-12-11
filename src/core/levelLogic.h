@@ -200,7 +200,11 @@ struct LevelActor {
     bool shown = false;     // drawn (+0x27C)
     int behaviour = 0;      // +0x268 (function 66; 2 with start state 2)
     bool behaviourFresh = true;  // the behaviour has just started (+0x270)
-    int life = -1;          // life points (+0x252; -1: not given yet, from NpcCarac.csv)
+    int life = -1;          // life points (+0x252); below 0 too once hurt (dying at its brain's next look)
+    // Its life given (from NpcCarac.csv, on its first turn or as the level is
+    // made); a life below 0 is not "not given" (a spider hurt below 0 got its
+    // whole life back before its brain could kill it)
+    bool lifeGiven = false;
     int walkVariant = -1;   // added to its walking animation, chosen once by its class (+0x34C; -1: not yet)
     // What the scripts set (docs/SCRIPTS.md): the point of the map of ways it walks to
     // with behaviour 5 and the numbered script started once there (+0x274,
@@ -214,6 +218,10 @@ struct LevelActor {
     int value25A = 200;
     bool flag2B0 = false;
     bool goalReached = false;   // behaviour 5 got there this frame (its script to start)
+    // A numbered script its class's brain starts this frame (startNumberedScript:
+    // OBED_TRANSFORME's 30001 and 30002, HOWARD laser's 30003 and 30004); the
+    // viewer starts it and clears it (-1 none)
+    int startsScript = -1;
     // What the brains of the classes keep (core/monsterBrains): the
     // animation asked for the frame before (an identifier) and whether it
     // ended or looped then (what setModelAnimation answers), shots do not
@@ -236,6 +244,13 @@ struct LevelActor {
     float floorZ = 0;        // the floor it falls to (+0x34C)
     bool thrashing = false;  // the PHOCOMELE strikes or is hurt (+0x344): its bigger splashes
     bool started = false;    // its class's values were set (its constructor)
+    // Another actor of the level lets the hero go (behaviour 0xE or 0x12,
+    // FUN_00452504): set by the viewer each frame for the HYBRIDE, which
+    // steps aside (0x13)
+    bool othersLetGo = false;
+    // Where the hero looked at its brain's last turn (radians): the side a
+    // shot comes from (the HYBRIDE's FUN_004414ee)
+    float heroHeadingSeen = 0;
     bool wasHere = false;    // it was here the frame before
     bool comingIn = false;   // shown by order 2, with its effect (presence 3): its class's animation to appear (+0x60)
     bool appearing = false;  // playing its class's animation to appear (+0x60)
@@ -270,10 +285,15 @@ struct LevelActor {
     bool loopSound = false;
     int loopVoice = -1;
     bool letsHeroGo = false;
-    // The property animation of the light it leaves as it dies (the
-    // OPHTALMICIDE: model 5 of the level's bank at its bone 1, FUN_00459268;
-    // +0xAF of its record when +0xAE is not 0; -1 none)
+    // The property animation of the light it leaves as it dies (+0xAF of its
+    // record when +0xAE is not 0; -1 none) and its number in the table of the
+    // effects' models of the level's bank (loadEffectModels), at its bone 1: 5 for the PHOTOSAURE and the OPHTALMICIDE (FUN_0045e178,
+    // FUN_00459268), 6 for ALAN and OBED (FUN_0042ba44, FUN_00456759)
     int deathFlash = -1;
+    int deathFlashModel = 5;
+    // HOWARD's particle system at its eyes (+0xAF of its record; FUN_0043c185,
+    // FUN_0043f33b); -1 none
+    int eyeSystem = -1;
     // Where it goes to by itself (+0x274: the PHOTOSAURE backing away), and
     // for how long it has been going (milliseconds)
     float goal[3] = {};

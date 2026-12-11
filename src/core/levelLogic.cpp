@@ -341,8 +341,12 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
                 }
                 actor.places.push_back(place);
             }
-            if (actor.kind == 4 && p[0xAE] != 0)
+            if ((actor.kind == 0 || actor.kind == 4 || actor.kind == 9 || actor.kind == 12) && p[0xAE] != 0) {
                 actor.deathFlash = int8_t(p[0xAF]);
+                actor.deathFlashModel = actor.kind == 9 || actor.kind == 12 ? 6 : 5;
+            }
+            if (actor.kind == 1 || actor.kind == 7)
+                actor.eyeSystem = int8_t(p[0xAF]);
             actor.presence = start == 1 || start == 2 ? ActorPresence::Here : ActorPresence::Away;
             actor.shown = actor.presence == ActorPresence::Here;
             actor.behaviour = start == 2 ? 2 : 1;

@@ -46,6 +46,10 @@ int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundi
 // The animation the class dies with (its method +0x68: an identifier, -1 none)
 int classDeathAnimation(const LevelActor& a);
 
+// Whether the class hides the body once its death has played (its method
+// +0x68 calls its +0x30 with 0: all but the HOWARDs, OBED and the ROTWEILERs)
+bool classHidesBody(const LevelActor& a);
+
 // The animation the class appears or goes away with (+0x60, +0x64; -1 none)
 int classAppearAnimation(const LevelActor& a);
 int classLeaveAnimation(const LevelActor& a);

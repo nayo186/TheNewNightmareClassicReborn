@@ -684,6 +684,33 @@ bool loadSkeletonModels(const std::string& dataFolder, int level, const std::str
     return file.ok && readBank(data, bank, out);
 }
 
+std::vector<int> loadEffectModels(const std::string& dataFolder, int level, const std::string& fileName)
+{
+    std::vector<int> out;
+    const std::filesystem::path path = std::filesystem::path(dataFolder) / "levels" / std::to_string(level) / fileName;
+    std::vector<uint8_t> data;
+    if (!readDataFile(path.string(), data) || data.size() < 12 || std::memcmp(data.data(), "DRAM", 4) != 0)
+        return out;
+    Reader file{ data.data(), data.size() };
+    const size_t bank = 12 + size_t(file.u32(4)) + 4 * size_t(file.u32(8));
+    if (!file.ok || bank + 16 > data.size() || std::memcmp(&data[bank], "G3DB", 4) != 0)
+        return out;
+    const size_t blockSize = file.u32(bank + 8);
+    if (bank + 16 + blockSize > data.size())
+        return out;
+    Reader block{ &data[bank + 16], blockSize };
+    const uint32_t models = block.u32(0), count = block.u32(8), table = block.u32(0xC);
+    if (!block.ok || count > 1024 || table == 0)
+        return out;
+    for (uint32_t k = 0; k < count; k++) {
+        const int number = int16_t(uint16_t(block.u32(table + 4 * k) & 0xFFFF));
+        if (!block.ok)
+            break;
+        out.push_back(number >= 0 && uint32_t(number) < models ? number : -1);
+    }
+    return out;
+}
+
 bool loadWeaponSounds(const std::string& dataFolder, const std::string& relativePath, std::array<int, 7>& out)
 {
     out.fill(-1);

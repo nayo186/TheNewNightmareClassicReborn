@@ -232,7 +232,7 @@ Las paredes y suelos con los que choca el personaje, **en coordenadas del mundo*
 
 ### El banco de modelos (`G3DB` del nivel)
 
-Cabecera del bloque: en 0x00 el número de **modelos con esqueleto** y en 0x04 dónde están (0x70 bytes cada uno); 0x14/0x18, texturas de partículas (0x60 bytes cada una); 0x24/0x28, texturas sueltas con nombre (0x40 bytes: `COURIER7`, `BLINK`...). En el nivel 1, `Carnby01` trae 9 modelos y `Aline01` 4.
+Cabecera del bloque: en 0x00 el número de **modelos con esqueleto** y en 0x04 dónde están (0x70 bytes cada uno); 0x08/0x0C, la **tabla de los modelos de efectos** (64 huecos de 4 bytes: el número del modelo con esqueleto que usa cada efecto, −1 ninguno; `FUN_00421C0B`): la luz que deja un monstruo al morir y el rayo del Triceraptor piden su modelo por esta tabla, no por su número en el banco; 0x14/0x18, texturas de partículas (0x60 bytes cada una); 0x24/0x28, texturas sueltas con nombre (0x40 bytes: `COURIER7`, `BLINK`...). En el nivel 1, `Carnby01` trae 9 modelos y `Aline01` 4.
 
 **Modelo con esqueleto** (0x70 bytes; `FUN_004254d0`):
 

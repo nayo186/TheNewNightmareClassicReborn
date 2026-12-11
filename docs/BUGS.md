@@ -903,3 +903,25 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba**: el espíritu que habla desde el espejo estaba inclinado hacia delante y su mano salía por fuera del marco; su luz se veía rara.
 - **Por qué**: es un objeto del nivel girado en los tres ejes. El juego le da sus ángulos al hueso 0 de su modelo (`0x417B2A`) y `poseSkeleton` (`0x426AB0`) gira primero en z, luego en y, luego en x. Nosotros lo girábamos en el orden contrario (el de la matriz `0x476EA9`, que el juego usa para mover el objeto con su animación). Con un giro solo en z, como casi todos los objetos, da lo mismo.
 - **Arreglo**: `turnLikeBone` en `main.cpp` para dibujar los objetos con modelo y soltar sus partículas.
+
+## Las arañas (ARACHNOCIDE) no morían por muchas balas que recibieran (2026-12-10)
+
+- **Qué pasaba**: en el nivel 9, una araña recibía disparo tras disparo del arma más fuerte y seguía viva; `play.log` decía siempre "its life -4".
+- **Por qué**: la araña tiene **1 punto de vida** (`NpcCarac.csv`) y una bala la deja por debajo de 0. No muere en el momento del disparo: su cerebro (`0x42E5FB` y el comportamiento 7/8) la mata al acabar la animación de herida. Pero nuestro motor usaba la vida −1 (cualquier vida negativa) como "aún sin dar", y en cada turno del actor (y en cada disparo) le volvía a dar su vida entera: 1 − 5 = −4, una y otra vez, y el cerebro nunca la veía por debajo de 1.
+- **Arreglo**: una marca aparte, `lifeGiven` (`levelLogic.h`), dice si ya tiene su vida; la vida negativa es solo vida. Las partidas la siguen guardando como 0x3FF ("sin dar").
+- **Daño que hace la araña** (tabla del juego): 5 por mordisco; agarrado, 5 por ciclo durante 3 ciclos como mucho, y se suelta con 1 pulsación de acción. El ejecutable usa siempre el daño del primer ataque (`+0x254` solo se pone a 0, `0x450B32`).
+
+## Repaso de todos los monstruos contra el ejecutable (2026-12-10)
+
+- **Qué pasaba**: tras lo de la araña, se compararon uno a uno los cerebros, las heridas, las muertes y los efectos de las 13 clases de monstruo con el ejecutable. Faltaban o estaban mal:
+  - **HOWARD**: corría cerca y andaba lejos (al revés), y elegía el golpe siguiente por la distancia en vez de por si el golpe anterior había dado (`+0x250`). Sin las partículas rojas de los ojos.
+  - **HOWARD con láser** (nivel 60, Aline): perdía vida con los disparos (su método de herida `0x43F441` no la resta) y faltaba toda su lógica del punto del láser (comportamientos 0xF a 0x13, los scripts 30003/30004).
+  - **HYBRIDE**: faltaba casi todo (girar en el sitio, agarrar de frente y por detrás, apartarse, las heridas según el lado del disparo, el aparecer y morir de los scripts) y sus salpicaduras en el agua.
+  - **TRICERAPTOR**: no iba por el mapa de caminos, golpeaba sin esperar, no paraba su sonido, moría en el momento del disparo y no al acabar la herida, le faltaba el 0 y el 0xF y el aturdido de 5 s.
+  - **OBED**: sus contadores y los scripts 30001/30002 (no sale en ningún nivel).
+  - **PHOCOMELE**: el comportamiento 3 (volver a esperar).
+  - **Cuerpos**: solo el Ophtalmicide escondía su cuerpo al acabar de morir; casi todos lo hacen (no Howard, el Howard láser ni Obed; de los perros solo el Tyndalos, al momento).
+  - **Luz al morir**: solo la tenía el Ophtalmicide; Alan, Obed y el Photosaure tienen la misma (modelo 6 o 5 del nivel en su hueso 1).
+- **Arreglo**: cada cosa copiada del ejecutable en `monsterBrains.cpp` (`howardBrain`, `howardLaserBrain`, `hybrideBrain`, `triceraptorBrain`, `obedBrain`, `classHidesBody`), `actorBrain.cpp` (esconder el cuerpo), `levelLogic` (`deathFlashModel`, `eyeSystem`, `startsScript`, `othersLetGo`, `heroHeadingSeen`) y `main.cpp` (los scripts que arranca un cerebro, la luz al morir por modelo, `actorEyes` y las salpicaduras del Híbrido). En modo de desarrollo, G carga además las armas (50 balas) para poder probar los disparos.
+- **El rayo del Triceraptor** (`0x468004`, `0x429028`): mientras suena su sonido, el modelo de efectos 7 del nivel estirado de su hueso 0x13 al héroe. Hecho en `actorRay` y en el dibujo de `main.cpp`.
+- **La luz del Ophtalmicide usaba un modelo equivocado**: los modelos de efectos no son el modelo N del banco, sino el que dice la tabla `+0x0C` del banco (`0x421C0B`); en el nivel 3 el 5 es el modelo 0 del banco (una luz pequeña) y nosotros dibujábamos el modelo 5 (otro objeto del nivel). Ahora `loadEffectModels` lee esa tabla y `effectModel` la usa para la luz al morir y el rayo.

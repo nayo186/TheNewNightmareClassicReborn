@@ -236,6 +236,13 @@ int wristBone(const SkeletonModel& model, bool left);
 bool loadSkeletonModels(const std::string& dataFolder, int level, const std::string& fileName,
                         std::vector<SkeletonModel>& out);
 
+// The table of the level's bank that the effects' models are asked by
+// (FUN_00416cc0 -> FUN_00421c0b: +0x0C of the bank, +0x08 entries of 4
+// bytes, each the number of its model in the bank, -1 none): the light an
+// OPHTALMICIDE leaves as it dies is its 5, not the bank's model 5. Empty if
+// the file is missing
+std::vector<int> loadEffectModels(const std::string& dataFolder, int level, const std::string& fileName);
+
 // The table of actions of a weapon (weapon\<character>\righthd, weaponN):
 // in its WEAP chunk, after 0x28 bytes, rows of 10 animation identifiers, one
 // row per action ("base") of the character's brain (FUN_00436236) and one

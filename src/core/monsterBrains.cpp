@@ -1364,11 +1364,39 @@ void hurtThen(Brain& b, int id, int then)
 
 // ---------------------------------------------------------------------------
 // HYBRIDE and HYBRIDE_2 (FUN_0043f710, FUN_0043f8cf): walks with 2 or 27
-// (chosen once, +0x34C), turns on the spot to face the hero (0x1C, 0x1D:
-// 0x1E), strikes nearer than 70 cm ahead (0x1E: 10) and grabs it from 70 to
-// 100 (0xB: 6, set 13 cm from it, it holds it, 7, and lets go, 8). Hurt from the
-// front or the back (0x14, 0x15: 0x11..0x14), hurt twice running it reels
-// (0x16..0x19: 0xB, 0x19, 0xC, 0x1A)
+// (+0x34C, own[4]: 0 or 25, chosen once and again as it is hurt). With the
+// hero to a side ahead (60 to 90 degrees) it turns on the spot (0x1C left,
+// 0x1D right: 0x1E). Nearer than 100 cm (+0x33C) with the hero ahead and in
+// line with it: face to face it grabs the hero from the front (0xB: 6, set
+// 13 cm from it, +0x340: 4, it holds it, 7, and lets go, 8), the hero turned
+// away from behind (0xF: 0xE, set 55 cm, +0x342: 9, holds, 0xF, lets go,
+// 0x10); not in line, nearer than 70 (+0x344) it strikes (0x1E: 10). With the
+// hero hurt or held by another that lets it go, nearer than 120 it steps
+// aside (0x13: 0x1C or 0x1D). Hurt from the front or the back (0x14, 0x15:
+// 0x11/0x12, 0x13/0x14), hurt twice running it reels (0x16..0x19: 0xB, 0x19,
+// 0xC, 0x1A). The scripts' 0x80 (0x17, held), 0x81 (0x18) and 0x82 (0xD,
+// then hidden)
+
+// The hero against where it looks (FUN_0043f8cf): `along` the cosine of the
+// angle to the hero (both on the floor), `left` above 0 with the hero to its left
+bool hybrideSees(const Brain& b, float& along, float& left)
+{
+    const float dx = b.s.hero[0] - b.body.x, dy = b.s.hero[1] - b.body.y, dz = b.s.hero[2] - b.body.z;
+    const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (l < 0.01f)
+        return false;
+    const float fx = -std::sin(b.body.heading), fy = std::cos(b.body.heading);
+    along = (fx * dx + fy * dy) / l;
+    left = fx * dy - fy * dx;
+    return true;
+}
+
+// Its heading against the hero's (both forward vectors: above 0 the same way)
+float hybrideWithHero(const Brain& b)
+{
+    return std::cos(b.body.heading - b.s.heroHeading);
+}
+
 void hybrideBrain(Brain& b)
 {
     LevelActor& a = b.a;
@@ -1377,78 +1405,92 @@ void hybrideBrain(Brain& b)
         a.own[4] = (std::rand() & 1) ? 25 : 0;  // +0x34C
     }
     const int walk = 2 + a.own[4];
+    float along = 0, left = 0;
     switch (a.behaviour) {
     case 1:
         b.anim(1);
         if (b.sees())
             b.behave(2);
         break;
-    case 2: {
-        b.anim(walk);
+    case 2:
         b.turnToHero();
-        // The hero behind it or to a side: it turns on the spot first
-        const float dx = b.s.hero[0] - b.body.x, dy = b.s.hero[1] - b.body.y;
-        const float off = std::remainder(std::atan2(-dx, dy) - b.body.heading, 2 * kPi);
-        if (std::fabs(off) > kPi / 2) {
-            b.behave(off > 0 ? 0x1D : 0x1C);
+        b.anim(walk);
+        if (hybrideSees(b, along, left) && along > 0 && along < 0.5f) {
+            b.behave(left > 0 ? 0x1C : 0x1D);
             break;
         }
-        if (!b.lineFreeToHero()) {
+        if (!b.lineFreeToHero())
             b.behave(4);
-            break;
-        }
-        if (b.heroFree() && b.ahead()) {
-            if (b.d < 70)
-                b.behave(0x1E);
-            else if (b.d < 100)
-                b.behave(0xB);
-        }
+        else if (!b.s.heroHit && b.heroFree()) {
+            if (b.ahead() && b.d < 100) {
+                const float with = hybrideWithHero(b);
+                if (with * 4096.0f > 3000.0f || with * 4096.0f < -3000.0f)
+                    b.behave(with > 0 ? 0xF : 0xB);
+                else if (b.d < 70)
+                    b.behave(0x1E);
+            }
+        } else if (b.d < 120 && a.othersLetGo)
+            b.behave(0x13);
         break;
-    }
     case 3:
         wander(b, walk);
         break;
     case 4:
-        hunt(b, walk, false);
+        if (b.d < 120 && a.othersLetGo) {
+            b.anim(walk);
+            b.behave(0x13);
+        } else
+            hunt(b, walk, false);
         break;
     case 5:
         b.goToScriptsPlace(walk);
         break;
     case 0xB:
+    case 0xF: {
+        // Grabbing the hero from the front (6) or from behind (0xE)
+        const bool front = a.behaviour == 0xB;
         b.turnToHero();
         if (!b.fresh()) {
-            if (b.anim(6)) {
+            if (b.anim(front ? 6 : 0xE)) {
                 a.invulnerable = true;
-                b.behave(0xC);
+                b.behave(front ? 0xC : 0x10);
             }
         } else if (!b.heroFree()) {
             b.anim(walk);
             b.behave(2);
         } else {
-            b.anim(6);
+            b.anim(front ? 6 : 0xE);
             b.settle();
         }
         break;
+    }
     case 0xC:
+    case 0x10: {
+        // Set face to face with it (its method +0x2C: 13 or 55 cm)
+        const bool front = a.behaviour == 0xC;
         if (!b.fresh()) {
-            if (b.anim(4))
-                b.behave(0xD);
+            if (b.anim(front ? 4 : 9))
+                b.behave(front ? 0xD : 0x11);
         } else {
-            b.placeAt = 13;
-            b.anim(4);
+            b.placeAt = front ? 13 : 55;
+            b.anim(front ? 4 : 9);
             b.settle();
         }
         break;
+    }
     case 0xD:
-        // Holding the hero (7) until it breaks free, then letting it go (8)
+    case 0x11:
+        // Holding the hero (7, 0xF) until it breaks free, then letting it
+        // go (8, 0x10)
         if (!b.fresh()) {
-            b.anim(8);
-            b.behave(0xE);
+            b.anim(a.behaviour == 0xD ? 8 : 0x10);
+            b.behave(a.behaviour == 0xD ? 0xE : 0x12);
         } else
-            b.anim(7);
+            b.anim(a.behaviour == 0xD ? 7 : 0xF);
         break;
     case 0xE:
-        if (b.anim(8)) {
+    case 0x12:
+        if (b.anim(a.behaviour == 0xE ? 8 : 0x10)) {
             a.invulnerable = false;
             if (a.life < 1)
                 b.die();
@@ -1456,17 +1498,33 @@ void hybrideBrain(Brain& b)
                 b.behave(2);
         }
         break;
+    case 0x13:
+        // Steps aside: to its left with the hero ahead (0x1C), else right (0x1D)
+        if (b.fresh()) {
+            a.own[5] = hybrideSees(b, along, left) && along > 0 ? 0x1C : 0x1D;  // +0x348
+            b.settle();
+            b.turnToHero();
+            b.anim(a.own[5]);
+        } else if (b.anim(a.own[5]))
+            b.behave(4);
+        break;
     case 0x14:
-    case 0x15:
+    case 0x15: {
+        // Hurt from the front (0x11, 0x12) or the back (0x13, 0x14): one of
+        // the two at random, and with the second it walks with 27 from now
+        const int first = a.behaviour == 0x14 ? 0x11 : 0x13;
         if (!b.fresh()) {
-            if (b.anim(a.own[5] + (a.behaviour == 0x14 ? 0x11 : 0x13)))
+            if (b.anim(a.own[5] + first))
                 b.behave(2);
         } else {
             b.settle();
             a.own[5] = std::rand() & 1;
-            b.anim(a.own[5] + (a.behaviour == 0x14 ? 0x11 : 0x13));
+            if (a.own[5] != 0)
+                a.own[4] = 25;
+            b.anim(a.own[5] + first);
         }
         break;
+    }
     case 0x16:
         hurtThen(b, 0xB, 2);
         break;
@@ -1481,19 +1539,166 @@ void hybrideBrain(Brain& b)
         break;
     case 0x1C:
     case 0x1D: {
-        // Turning on the spot until it faces the hero
+        // Turning on the spot (0x21 of 4096 a frame) while the hero is to a
+        // side ahead; to the other way if the hero went over to that side
         b.anim(0x1E);
-        const float dx = b.s.hero[0] - b.body.x, dy = b.s.hero[1] - b.body.y;
-        const float off = std::remainder(std::atan2(-dx, dy) - b.body.heading, 2 * kPi);
         const float most = 0x21 * 2 * kPi / 4096.0f * b.s.milliseconds * kFramesPerMillisecond;
-        b.turnBy = std::fmax(-most, std::fmin(most, off));
-        if (std::fabs(off) < 0.1f)
+        b.turnBy = a.behaviour == 0x1C ? most : -most;
+        if (hybrideSees(b, along, left) && along > 0 && along < 0.5f) {
+            if (a.behaviour == 0x1C && left < 0)
+                b.behave(0x1D);
+            else if (a.behaviour == 0x1D && left > 0)
+                b.behave(0x1C);
+        } else
             b.behave(2);
         break;
     }
     case 0x1E:
-        b.turnToHero();
         playThen(b, 10, 2);
+        break;
+    case 0x80:
+    case 0x81:
+    case 0x82:
+        // The scripts': 0x80 held in 0x17; 0x81 0x18 and on walking; 0x82
+        // 0xD and hidden (its method +0x30)
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = true;
+        }
+        if (a.behaviour == 0x80)
+            b.anim(0x17);
+        else if (b.anim(a.behaviour == 0x81 ? 0x18 : 0xD)) {
+            a.invulnerable = false;
+            if (a.behaviour == 0x81)
+                b.behave(2);
+            else {
+                a.shown = false;
+                b.behave(0);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// HOWARD_TRANFORME (FUN_0043ad20, FUN_0043ae5d): sees 30 m; walks (2) near
+// the hero, runs (3) from 280 cm (+0x342) on; from 280 to 300 cm (+0x340)
+// ahead it strikes from afar (0xC: 0xD), nearer than 140 (+0x33C) it strikes
+// (0xB: 9); a blow that reached the hero (+0x250) goes on with a second one
+// (0xD: 0xC); hurt twice running it reels (0xE: 10)
+
+// After a blow, a hurt or a reel (the same in both brains): the next blow,
+// or on walking; HOWARD_TRANFORME walks on if it does not see the hero
+void howardChooses(Brain& b, bool mustSee)
+{
+    if (mustSee && !b.sees())
+        b.behave(2);
+    else if (b.d < 300 && b.d > 280 && b.ahead())
+        b.behave(0xC);
+    else
+        b.behave(b.d < 140 ? 0xB : 2);
+}
+
+// The blows and the hurts both HOWARDs share (0xB to 0xE, 7, 8)
+bool howardFights(Brain& b, bool mustSee)
+{
+    LevelActor& a = b.a;
+    switch (a.behaviour) {
+    case 7:
+    case 8:
+        if (b.fresh()) {
+            b.settle();
+            b.anim(5);
+        } else if (b.anim(5)) {
+            if (a.life < 1)
+                b.die();
+            else
+                howardChooses(b, mustSee);
+        }
+        return true;
+    case 0xB:
+        b.turnToHero();
+        b.anim(9);
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = true;
+        } else if (b.anim(9)) {
+            a.invulnerable = false;
+            if (a.blowLanded)
+                b.behave(0xD);
+            else
+                howardChooses(b, mustSee);
+        }
+        return true;
+    case 0xC:
+        if (b.anim(0xD))
+            b.behave(a.blowLanded ? 0xD : 2);
+        return true;
+    case 0xD:
+        if (b.anim(0xC))
+            howardChooses(b, mustSee);
+        return true;
+    case 0xE:
+        a.invulnerable = true;
+        if (b.anim(10)) {
+            a.invulnerable = false;
+            howardChooses(b, mustSee);
+        }
+        return true;
+    case 0x80:
+    case 0x81: {
+        // Set by the scripts: an animation, then on walking
+        const int id = a.behaviour == 0x80 ? 0xF : 0x15;
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = true;
+            b.anim(id);
+        } else if (b.anim(id)) {
+            a.invulnerable = false;
+            b.behave(2);
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+void howardBrain(Brain& b)
+{
+    LevelActor& a = b.a;
+    if (howardFights(b, true))
+        return;
+    switch (a.behaviour) {
+    case 1:
+        if (b.anim(1) && b.sees())
+            b.behave(2);
+        break;
+    case 2:
+        b.turnToHero();
+        if (b.d < 300 && b.d > 280 && b.ahead()) {
+            b.anim(3);
+            b.behave(0xC);
+            break;
+        }
+        b.anim(b.d < 280 ? 2 : 3);
+        if (!b.lineFreeToHero() || !b.sees())
+            b.behave(4);
+        else if (b.s.heroHit)
+            b.behave(1);
+        else if (b.ahead() && b.d < 140)
+            b.behave(0xB);
+        break;
+    case 3:
+        wander(b, 2);
+        break;
+    case 4:
+        hunt(b, 3, false);
+        break;
+    case 5:
+        b.goToScriptsPlace(3);
         break;
     default:
         b.anim(1);
@@ -1502,106 +1707,154 @@ void hybrideBrain(Brain& b)
 }
 
 // ---------------------------------------------------------------------------
-// HOWARD_TRANFORME (FUN_0043ad20, FUN_0043ae5d) and HOWARD_TRANFORME_LASER
-// (FUN_0043d7b0, FUN_0043d950: walks with 0x14): sees 30 m; from 280 to 300
-// cm ahead it strikes from afar (0xC: 0xD), nearer than 140 it strikes (0xB:
-// 9), then a second blow (0xD: 0xC); hurt twice running it reels (0xE: 10)
-void howardChooses(Brain& b)
+// HOWARD_TRANFORME_LASER (FUN_0043d7b0, FUN_0043d950): walks with 0x14, fights
+// as HOWARD_TRANFORME (without looking whether it sees the hero), but bullets
+// do not hurt it. With the hero between it and its point (0, 100, 37 of the
+// world, FUN_0043d903: the line to the point and the one to the hero less
+// than about 31 degrees apart, 0xDAC of 4096) and the scripts' +0x2B0 not
+// set (function 184) it goes to that point (0xF); once within 230 cm it
+// stays there, its walls off (+0x68), and turns to it; then it ends there,
+// within 30 cm with +0x2B0 set, as the scripts take it (0x11: 6, and the
+// level's numbered script 30003), else it comes back (0x10: 0x11). After
+// its 0x11 it rises (0x12: 0x13) and starts the script 30004; the third
+// time it dies
+constexpr float kLaserPoint[3] = { 0, 100, 37 };
+
+// The hero between it and its point (FUN_0043d950: both lines normalised)
+bool heroBeforeLaserPoint(const Brain& b)
 {
-    if (b.sees() && b.d < 300 && b.d > 280 && b.ahead())
-        b.behave(0xC);
-    else if (b.sees() && b.ahead() && b.d <= 140)
-        b.behave(0xB);
-    else
-        b.behave(2);
+    const float toPoint[3] = { kLaserPoint[0] - b.body.x, kLaserPoint[1] - b.body.y, kLaserPoint[2] - b.body.z };
+    const float toHero[3] = { b.s.hero[0] - b.body.x, b.s.hero[1] - b.body.y, b.s.hero[2] - b.body.z };
+    const float lp = std::sqrt(toPoint[0] * toPoint[0] + toPoint[1] * toPoint[1] + toPoint[2] * toPoint[2]);
+    const float lh = std::sqrt(toHero[0] * toHero[0] + toHero[1] * toHero[1] + toHero[2] * toHero[2]);
+    if (lp < 0.01f || lh < 0.01f)
+        return false;
+    const float dot = (toPoint[0] * toHero[0] + toPoint[1] * toHero[1] + toPoint[2] * toHero[2]) / (lp * lh);
+    return dot * 4096.0f > float(0xDAC);
 }
 
-void howardBrain(Brain& b, int walk, int run)
+void howardLaserBrain(Brain& b)
 {
     LevelActor& a = b.a;
+    const bool toPoint = heroBeforeLaserPoint(b) && !a.flag2B0;
+    if (howardFights(b, false))
+        return;
     switch (a.behaviour) {
     case 1:
-        if (b.anim(1) && b.sees())
-            b.behave(2);
+        playThen(b, 1, 2);
         break;
     case 2:
         b.turnToHero();
-        b.anim(b.d <= 280 ? run : walk);
-        if (!b.lineFreeToHero() || !b.sees())
-            b.behave(4);
-        else if (b.d < 300 && b.d > 280 && b.ahead())
+        if (toPoint) {
+            b.behave(0xF);
+            break;
+        }
+        b.anim(0x14);
+        if (b.d < 300 && b.d > 280 && b.ahead()) {
             b.behave(0xC);
+            break;
+        }
+        if (!b.lineFreeToHero())
+            b.behave(4);
+        else if (b.s.heroHit)
+            b.behave(1);
         else if (b.ahead() && b.d < 140)
             b.behave(0xB);
         break;
     case 3:
-        wander(b, walk);
+        // From one point of the map of ways to another at random
+        b.anim(0x14);
+        if (b.fresh()) {
+            b.goToRandomWay();
+            b.settle();
+        } else if (b.followWay() || b.stuck())
+            b.unsettle();
         break;
     case 4:
-        hunt(b, run, false);
+        b.anim(0x14);
+        if (toPoint)
+            b.behave(0xF);
+        else if (b.fresh()) {
+            b.goTo(b.s.hero);
+            b.settle();
+        } else if (b.stuck())
+            b.unsettle();
+        else if (b.followWay())
+            b.behave(2);
         break;
     case 5:
-        b.goToScriptsPlace(run);
+        b.goToScriptsPlace(0x14);
         break;
-    case 7:
-    case 8:
-        if (!b.fresh()) {
-            if (b.anim(5)) {
-                if (a.life < 1)
-                    b.die();
-                else
-                    howardChooses(b);
+    case 0xF: {
+        b.turnTo(kLaserPoint);
+        const float dx = kLaserPoint[0] - b.body.x, dy = kLaserPoint[1] - b.body.y, dz = kLaserPoint[2] - b.body.z;
+        if (b.fresh()) {
+            // Going to its point
+            b.anim(0x14);
+            if (std::sqrt(dx * dx + dy * dy + dz * dz) < 230) {
+                if (heroBeforeLaserPoint(b)) {
+                    b.settle();
+                    a.invulnerable = true;
+                    a.offFloor = true;  // its walls off (+0x68 without 3; +0x24D 0)
+                } else {
+                    a.goalMarker = b.s.ways && !b.s.ways->empty() ? nearestWay(*b.s.ways, b.s.hero) : -1;
+                    b.behave(0x13);
+                }
             }
-        } else {
+        } else if (std::sqrt(dx * dx + dy * dy) < 30 && a.flag2B0) {
+            b.behave(0x11);
+            a.startsScript = 0x7533;
+        } else if (b.anim(0x10))
+            b.behave(0x10);
+        break;
+    }
+    case 0x10:
+        if (b.fresh()) {
             b.settle();
-            b.anim(5);
+            b.anim(0x11);
+        } else if (b.anim(0x11)) {
+            b.behave(2);
+            a.invulnerable = false;
+            a.offFloor = false;
         }
         break;
-    case 0xB:
-        b.turnToHero();
-        if (b.anim(9)) {
-            a.invulnerable = false;
-            if (b.ahead() && b.d <= 140)
-                b.behave(0xD);
-            else
-                howardChooses(b);
-        } else
-            a.invulnerable = true;
-        break;
-    case 0xC:
-        b.turnToHero();
-        if (b.anim(0xD))
-            b.behave(b.ahead() && b.d <= 140 ? 0xD : 2);
-        break;
-    case 0xD:
-        b.turnToHero();
-        if (b.anim(0xC))
-            howardChooses(b);
-        break;
-    case 0xE:
-        if (b.anim(10)) {
-            a.invulnerable = false;
-            howardChooses(b);
-        } else
-            a.invulnerable = true;
-        break;
-    case 0xF:
-        playThen(b, 0x10, 2);
-        break;
-    case 0x10:
-        playThen(b, 0x11, 2);
-        break;
     case 0x11:
-        playThen(b, 6, 2);
+        if (b.fresh()) {
+            b.settle();
+            b.anim(6);
+        } else if (b.anim(6)) {
+            b.behave(0x12);
+            a.own[9]++;  // +0x346
+        }
         break;
     case 0x12:
-        playThen(b, 0x13, 2);
+        if (b.fresh()) {
+            if (b.anim(0x13)) {
+                b.settle();
+                if (a.own[9] > 2) {
+                    a.own[9] = 0;
+                    a.life = 0;
+                    a.offFloor = false;
+                    b.die();
+                }
+                a.startsScript = 0x7534;
+            }
+        } else if (b.anim(0x12)) {
+            b.behave(2);
+            a.invulnerable = false;
+            a.offFloor = false;
+        }
         break;
-    case 0x80:
-        playThen(b, 0xF, 2);
-        break;
-    case 0x81:
-        playThen(b, 0x15, 2);
+    case 0x13:
+        // Back by the map of ways to the point nearest the hero
+        b.anim(0x14);
+        if (toPoint)
+            b.behave(0xF);
+        else if (b.fresh()) {
+            b.settle();
+            b.goToWayPoint(a.goalMarker);
+        } else if (b.followWay())
+            b.behave(2);
         break;
     default:
         b.anim(1);
@@ -1702,83 +1955,188 @@ void alanBrain(Brain& b)
 }
 
 // ---------------------------------------------------------------------------
-// TRICERAPTOR (FUN_00467290, FUN_004673ce): waits standing; the hero nearer
-// than 100 cm it strikes (0xB: 3), further it walks to it (4: 2). Hit twice
-// it charges (0xC: 8); hit while charging it is stunned (0xD: 6, 0xE: 7)
+// TRICERAPTOR (FUN_00467290, FUN_004673ce): goes by the map of ways only.
+// Standing (2: 1), at the point of the map nearest to the hero (+0x274) and
+// within 100 cm of it, after 1.5 s (DAT_00508270, shared by all of them) it
+// strikes (0xB: 3); else it walks to that point (4: 2). Hit twice it charges
+// (0xC: 8); hit while charging it loses three times the damage and is
+// stunned (0xD: 6, its walls off, then 0xE: 1 for 5 s and 7). Its sound
+// going round stops as it waits, goes, is hurt or stunned (+0x260, +0x2B1)
+float s_triceraptorWait = 0;  // DAT_00508270, ms
+
 void triceraptorBrain(Brain& b)
 {
     LevelActor& a = b.a;
+    const bool ways = b.s.ways && !b.s.ways->empty();
     switch (a.behaviour) {
+    case 0:
+        a.loopSound = false;
+        break;
     case 1:
+        if (b.fresh()) {
+            b.settle();
+            a.loopSound = false;
+        }
         b.anim(1);
         if (b.sees())
             b.behave(2);
         break;
-    case 2:
-        b.anim(1);
+    case 2: {
         b.turnToHero();
-        b.behave(b.d >= 100 ? 4 : 0xB);
+        b.anim(1);
+        s_triceraptorWait += b.s.milliseconds;
+        const float here[3] = { b.body.x, b.body.y, b.body.z };
+        const int mine = ways ? nearestWay(*b.s.ways, here) : -1;
+        a.goalMarker = ways ? nearestWay(*b.s.ways, b.s.hero) : -1;
+        if (mine >= 0 && mine == a.goalMarker) {
+            const float* p = (*b.s.ways)[size_t(mine)].place;
+            const float dx = p[0] - here[0], dy = p[1] - here[1], dz = p[2] - here[2];
+            if (std::sqrt(dx * dx + dy * dy + dz * dz) <= 100) {
+                if (s_triceraptorWait > 1500) {
+                    s_triceraptorWait = 0;
+                    b.behave(0xB);
+                }
+                break;
+            }
+        }
+        s_triceraptorWait = 0;
+        b.behave(4);
         break;
+    }
     case 3:
+        if (b.fresh())
+            a.loopSound = false;
         wander(b, 2);
         break;
     case 4:
-        b.anim(2);
-        b.turnToHero();
-        if (b.d < 100)
-            b.behave(2);
+    case 0xF:
+        // To the point of the map nearest to the hero (0xF: the one the
+        // scripts gave)
+        if (b.fresh()) {
+            if (a.behaviour == 4) {
+                b.turnToHero();
+                b.anim(1);
+            } else
+                b.anim(2);
+            // A way by the map from another point (FUN_004539ed answers
+            // whether it made one); at that point already, straight to it
+            const float here[3] = { b.body.x, b.body.y, b.body.z };
+            a.own[10] = ways && nearestWay(*b.s.ways, here) != a.goalMarker;
+            b.goToWayPoint(a.goalMarker);
+            a.loopSound = false;
+            b.settle();
+        } else {
+            b.anim(2);
+            bool there;
+            if (a.own[10] || !ways || a.goalMarker < 0 || size_t(a.goalMarker) >= b.s.ways->size())
+                there = b.followWay();
+            else {
+                // FUN_00453a6f with 1: straight to the point, there within
+                // its +0x25E
+                const float* p = (*b.s.ways)[size_t(a.goalMarker)].place;
+                b.turnTo(p);
+                there = std::hypot(p[0] - b.body.x, p[1] - b.body.y) < b.arrival();
+            }
+            if (there)
+                b.behave(2);
+        }
         break;
     case 5:
+        if (b.fresh())
+            a.loopSound = false;
         b.goToScriptsPlace(2);
         break;
     case 7:
     case 8:
-        hurtThen(b, 4, 2);
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = false;
+            a.loopSound = false;
+            b.anim(4);
+        } else if (b.anim(4)) {
+            if (a.life < 1)
+                b.die();
+            else
+                b.behave(2);
+        }
         break;
     case 0xB:
         b.turnToHero();
         playThen(b, 3, 2);
         break;
     case 0xC:
-        a.invulnerable = true;
         b.turnToHero();
-        if (b.anim(8)) {
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = true;
+            b.anim(8);
+        } else if (b.anim(8)) {
             a.invulnerable = false;
             b.behave(2);
         }
         break;
     case 0xD:
-        a.invulnerable = true;
-        if (b.anim(6)) {
+        // Stunned: its walls off (+0x68 without 3)
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = true;
+            b.turnToHero();
+            a.loopSound = false;
+            a.offFloor = true;
+            b.anim(6);
+        } else if (b.anim(6)) {
             a.invulnerable = false;
             b.behave(0xE);
+            a.own[9] = 0;  // +0x342
         }
         break;
     case 0xE:
-        playThen(b, 7, 2);
+        // Standing 5 s, then 7 and on
+        if (b.fresh()) {
+            b.anim(1);
+            b.turnToHero();
+            a.invulnerable = true;
+            if (a.own[9] > 5000)
+                b.settle();
+            a.own[9] = int16_t(std::min(a.own[9] + int(b.s.milliseconds), 30000));
+            a.loopSound = false;
+        } else if (b.anim(7)) {
+            a.invulnerable = false;
+            a.offFloor = false;
+            b.behave(2);
+        }
         break;
     default:
-        b.anim(1);
         break;
     }
 }
 
 // ---------------------------------------------------------------------------
-// OBED_TRANSFORME (FUN_00455ee0, FUN_00456014): walks with 2 and 3 in turn;
-// nearer than 200 cm ahead it strikes (0xB: 4). Bullets do not hurt it: hit
-// while it walks it reels (0xE: 10, 0xD: 0xB)
+// OBED_TRANSFORME (FUN_00455ee0, FUN_00456014): walks with 2 and 3 in turn
+// (+0x344, own[4]); nearer than 200 cm (+0x33C) ahead it strikes (0xB: 4).
+// Bullets do not hurt it: hit while it walks with 2 it reels (0xE: 10,
+// counted in +0x342, own[1]); with 3 the hit is counted in +0x340 (own[0])
+// for 0xD (11, set by the scripts). The eleventh reel ends the fight: it
+// stands (1) and starts the level's numbered script 30001 (0xD: 30002)
 void obedBrain(Brain& b)
 {
     LevelActor& a = b.a;
+    // After a reel or a stagger: the next blow, or on walking (FUN_00456014)
+    auto choose = [&]() { b.behave(b.d < 200 ? 0xB : 2); };
     switch (a.behaviour) {
     case 1:
-        a.invulnerable = false;
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = false;
+        }
         if (b.anim(1) && b.sees())
-            b.behave(b.d < 200 ? 0xB : 2);
+            choose();
         break;
     case 2:
     case 3:
     case 4:
+        if (b.fresh())
+            b.settle();
         if (b.anim(a.own[4] + 2))
             a.own[4] ^= 1;
         b.turnToHero();
@@ -1786,33 +2144,51 @@ void obedBrain(Brain& b)
             b.behave(0xB);
         break;
     case 5:
+        if (b.fresh())
+            a.own[4] = 0;
         if (b.anim(a.own[4] + 2))
             a.own[4] ^= 1;
         b.goToScriptsPlace(a.own[4] + 2);
         break;
     case 7:
-        if (b.anim(7)) {
+        if (b.fresh()) {
+            b.settle();
+            b.anim(7);
+        } else if (b.anim(7) && b.sees()) {
             if (a.life < 1)
                 b.die();
             else
-                b.behave(b.d < 200 ? 0xB : 2);
+                choose();
         }
         break;
     case 0xB:
-        a.invulnerable = false;
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = false;
+        }
         b.turnToHero();
         playThen(b, 4, 1);
         break;
     case 0xD:
-        a.invulnerable = true;
-        if (b.anim(0xB))
-            b.behave(b.d < 200 ? 0xB : 2);
+    case 0xE: {
+        const bool reel = a.behaviour == 0xE;
+        const int id = reel ? 10 : 0xB;
+        if (b.fresh()) {
+            b.settle();
+            a.invulnerable = true;
+            b.anim(id);
+        } else if (b.anim(id)) {
+            if ((reel ? a.own[1] : a.own[0]) < 11)
+                choose();
+            else {
+                b.behave(1);
+                a.startsScript = reel ? 0x7531 : 0x7532;
+            }
+            a.invulnerable = false;
+            a.own[4] = reel ? 1 : 0;
+        }
         break;
-    case 0xE:
-        a.invulnerable = true;
-        if (b.anim(10))
-            b.behave(b.d < 200 ? 0xB : 2);
-        break;
+    }
     default:
         b.anim(1);
         break;
@@ -1875,6 +2251,9 @@ void phocomeleBrain(Brain& b)
             }
         }
         break;
+    case 3:
+        b.behave(1);  // back to waiting hidden (FUN_0045c047)
+        break;
     case 5:
         b.goToScriptsPlace(5);
         break;
@@ -1936,6 +2315,7 @@ int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundi
     const MonsterClass c = classOf(a.kind);
     const float dx = s.hero[0] - a.body.x, dy = s.hero[1] - a.body.y, dz = s.hero[2] - a.body.z;
     Brain b{ a, model, s, a.body, std::sqrt(dx * dx + dy * dy + dz * dz), a.sight >= 0 ? a.sight : 2000.0f, 0x400 };
+    a.heroHeadingSeen = s.heroHeading;
     switch (c) {
     case MonsterClass::Photosaure:
         if (a.sight < 0)
@@ -1972,12 +2352,12 @@ int classBrain(LevelActor& a, const SkeletonModel& model, const MonsterSurroundi
     case MonsterClass::Howard:
         if (a.sight < 0)
             b.sight = 3000;
-        howardBrain(b, 2, 3);
+        howardBrain(b);
         break;
     case MonsterClass::HowardLaser:
         if (a.sight < 0)
             b.sight = 3000;
-        howardBrain(b, 0x14, 0x14);
+        howardLaserBrain(b);
         break;
     case MonsterClass::Alan:
         alanBrain(b);
@@ -2017,15 +2397,32 @@ int classDeathAnimation(const LevelActor& a)
     case MonsterClass::HowardLaser:
         return 7;  // FUN_0043ae2b, FUN_0043d8c7
     case MonsterClass::Hybride:
-        return a.own[6] ? 0xD - 8 : 0xD;  // FUN_0043f859: 5 hit from behind, else 0xD
+        return a.own[6] ? 0xD - 8 : 0xD;  // FUN_0043f859: 5 shot from the front, else 0xD
     case MonsterClass::Obed:
     case MonsterClass::Phocomele:
         return -1;  // FUN_00455ff7, FUN_0045c01d: done at once
     case MonsterClass::Dog:
-        // FUN_004612ac: lying (0xA3), or fallen while fleeing (0xAF, after 0xAE)
+        // FUN_004612ac: lying (0xA3), or fallen while fleeing (0xAF, after
+        // 0xAE); the TYNDALOS lying is hidden at once (+0x30 with 0)
+        if (a.own[0] == 0 && a.kind == 6)
+            return -1;
         return a.own[0] == 0 ? 0xA3 : 0xAF;
     default:
         return 5;
+    }
+}
+
+bool classHidesBody(const LevelActor& a)
+{
+    switch (classOf(a.kind)) {
+    case MonsterClass::Howard:
+    case MonsterClass::HowardLaser:
+    case MonsterClass::Obed:
+        return false;  // FUN_0043ae2b, FUN_0043d8c7, FUN_00455ff7
+    case MonsterClass::Dog:
+        return a.kind == 6;  // FUN_004612ac: only the TYNDALOS
+    default:
+        return true;
     }
 }
 
@@ -2089,8 +2486,10 @@ void classHurt(LevelActor& a, int damage, float distance, int weapon, const NpcC
         break;
     case MonsterClass::Howard:
     case MonsterClass::HowardLaser:
-        // FUN_0043c263, FUN_0043f441: hit twice running it reels (0xE)
-        a.life -= damage;
+        // FUN_0043c263, FUN_0043f441: hit twice running it reels (0xE); the
+        // laser one loses no life (it dies at its point, 0x12)
+        if (classOf(a.kind) == MonsterClass::Howard)
+            a.life -= damage;
         a.own[8] = (a.behaviour == 7 || a.behaviour == 8) ? a.own[8] + 1 : 0;
         if (a.life < 1)
             a.presence = ActorPresence::Dying;
@@ -2098,13 +2497,15 @@ void classHurt(LevelActor& a, int damage, float distance, int weapon, const NpcC
             hurtAs(a, a.own[8] < 2 ? 7 : 0xE);
         break;
     case MonsterClass::Hybride: {
-        // FUN_004414ee: from the front 0x14 (twice running 0x16/0x17), from
-        // behind 0x15 (0x18/0x19); not while grabbing or turning
+        // FUN_004414ee: not while grabbing; its life goes, and by where the
+        // hero looks (the hero turned to it: the front, +0x34E 1) it dies
+        // or is hurt (0x14 front, 0x15 back; hurt twice running, while still
+        // hurt, 0x16/0x17 or 0x18/0x19)
         if (a.behaviour == 0xB || a.behaviour == 0xF)
             break;
         a.life -= damage;
         a.own[7] = (a.behaviour >= 0x14 && a.behaviour <= 0x18) ? a.own[7] + 1 : 0;
-        const bool front = true;  // the side of the shot (the hero ahead of it): taken as the front
+        const bool front = std::cos(a.body.heading - a.heroHeadingSeen) <= 0;
         a.own[6] = front ? 1 : 0;
         if (a.life < 1)
             a.presence = ActorPresence::Dying;
@@ -2122,7 +2523,8 @@ void classHurt(LevelActor& a, int damage, float distance, int weapon, const NpcC
         break;
     case MonsterClass::Triceraptor:
         // FUN_0046811c: the first hit 7 (charging: three times the damage,
-        // stunned), the second makes it charge
+        // stunned), the second makes it charge; only a hit while charging
+        // takes life
         a.own[8]++;
         if (a.own[8] < 2) {
             if (a.behaviour == 0xC) {
@@ -2134,13 +2536,17 @@ void classHurt(LevelActor& a, int damage, float distance, int weapon, const NpcC
             hurtAs(a, 0xC);
             a.own[8] = 0;
         }
-        if (a.life < 1)
-            a.presence = ActorPresence::Dying;
-        break;
+        break;  // it dies at the end of its hurt (7, 8), not here
     case MonsterClass::Obed:
-        // FUN_004568f6: bullets do not hurt it; walking it reels
-        if (a.behaviour == 2)
-            hurtAs(a, 0xE);
+        // FUN_004568f6: bullets do not hurt it; walking with 2 (+0x344 0) it
+        // reels (0xE) and counts it (+0x342), with 3 it only counts (+0x340)
+        if (a.behaviour == 2) {
+            if (a.own[4] == 0) {
+                a.own[1]++;
+                hurtAs(a, 0xE);
+            } else
+                a.own[0]++;
+        }
         break;
     case MonsterClass::Ratlux:
     case MonsterClass::Phocomele:
