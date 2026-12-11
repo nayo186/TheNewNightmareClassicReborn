@@ -733,3 +733,9 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Una tabla de archivos conocidos tratada como "ediciones" (bits) admite una edición nueva sin tocar el resto: los archivos comunes pasan a llevar también su bit, y "igual en todas" se compara con una constante (`kEveryEdition`), no con la lista escrita a mano en cada sitio.
 - Al regenerar una tabla así, compararla con la anterior quitando lo nuevo: debe salir idéntica. Aquí destapó que la instalación de una edición había cambiado de idioma desde la última vez.
 - Steam deja dicho dónde instaló cada juego en la entrada de desinstalación de Windows (`Steam App <número>`); como reserva, sus bibliotecas (`libraryfolders.vdf`) y el `appmanifest_<número>.acf` de cada una. La detección automática solo debe elegir carpeta si el jugador no tiene una; elegirla a mano tiene que seguir funcionando.
+
+## Imágenes de CD de otra edición: los nombres recortados (2026-12-11)
+
+- Un lector de ISO 9660 que solo lea la lista principal puede ver nombres recortados a 8 letras con sufijos inventados (`VIE_001F.DCG`): muchos CD de la época llevan los nombres reales en la lista Joliet (descriptor suplementario con `%/@`, `%/C` o `%/E`, nombres en UTF-16 big endian). Leer Joliet cuando está y la lista principal si no.
+- Dos ediciones del mismo juego en CD pueden repartir los archivos de forma distinta (un instalador comprimido en una, los archivos sueltos en otra): mapear cada forma conocida a la carpeta del juego, en vez de suponer una sola.
+- Las versiones digitales suelen ser el CD con el ejecutable retocado (quitar la comprobación del CD, arreglos para tarjetas modernas): unos pocos bytes. Compararlas byte a byte y mirar qué hace el cambio dice si importa para un motor propio.

@@ -1,11 +1,12 @@
 #pragma once
 
-// The game's CDs as images in the game's folder (each an .iso, or a .bin
-// with its .cue: the player's own CDs, such as the Russian edition's three),
-// read straight from the images, nothing extracted. The first CD's
+// The game's CDs as images in the game's folder (each an .iso, or a .bin or
+// CloneCD .img with its .cue: the player's own CDs, such as the Russian and
+// Spanish editions' three),
+// read straight from the images, nothing extracted. The Russian first CD's
 // installer (DATA1.HDR and DATA1.CAB, InstallShield) holds most files, its
-// DATA folder the programs (alone4.exe...), the others the levels and
-// videos (LEVELS, MOVIES). Each file is taken from the first place that has
+// DATA folder the programs (alone4.exe...); the Spanish one has them all
+// loose in SETUP; the others the levels and videos (LEVELS, MOVIES). Each file is taken from the first place that has
 // it: the installer, then the CDs in their order (their labels: ALONE4_CD1,
 // ALONE4_CD2...); a later CD's copy of a file can be an older one (the
 // Russian CD3 has English levels the installer has in Russian).

@@ -942,3 +942,10 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Por qué**: la tabla de archivos solo conocía las ediciones de GOG; la de Steam es la inglesa de GOG sin el arreglo de GOG en `alone4.exe` (17 bytes) y sin `Provider\locale`.
 - **Arreglo**: `tools/makeKnownFiles.py` añade la carpeta de Steam como otra edición (`kSteam` en `knownFiles.inc`, con su `alone4.exe`); el launcher reconoce una instalación de Steam (por su `259190c_install.vdf` o por estar en `steamapps\common`), la compara con esa edición y dice «Steam». `steamGameFolder` (`platform/gameFolder`) la busca sola después de la de GOG, en el launcher y en el juego: la entrada de desinstalación de Steam y, si no, las bibliotecas de Steam y el `appmanifest_259190.acf`. «Examinar…» sigue sirviendo si no la encuentra.
 - **Cómo se comprobó**: el juego entero con la carpeta de Steam (vídeos, título, elegir personaje, el comienzo y la pausa); el launcher con ella: «Steam · Inglés · todos los archivos bien»; la búsqueda por las bibliotecas, aparte (sin la entrada de desinstalación), da la carpeta. La tabla nueva es igual a la anterior más lo de Steam.
+
+## Los CD españoles no se reconocían como juego (2026-12-11)
+
+- **Qué pasaba**: con la carpeta de las imágenes de los CD españoles (CloneCD: `.img`, `.ccd`, `.cue`, `.sub`), el juego decía que no estaba el juego.
+- **Por qué**: el CD1 español no trae un instalador comprimido como el ruso, sino el juego suelto en `SETUP\`, que el lector de CD no tomaba como la carpeta del juego; y los nombres del ISO 9660 vienen recortados a 8 letras (`VIE_001F.DCG` en lugar de `viewerobj.DCG`).
+- **Arreglo**: `util/cdImage` lee la lista Joliet (los nombres largos) cuando el CD la tiene; `util/discSet` toma `SETUP\` del CD1 como la raíz del juego y acepta también `.img` (CloneCD) y `.mdf` (Alcohol) sin `.cue`.
+- **Cómo se comprobó**: con la carpeta de las tres imágenes, el juego entero en español (vídeos, título, ficha de Carnby, el comienzo y la pausa); el launcher dice «Imágenes de CD · Español · todos los archivos bien». Comparados uno a uno, los archivos son los de la edición española de GOG salvo 3 bytes del ejecutable.

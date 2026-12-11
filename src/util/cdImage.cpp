@@ -76,8 +76,29 @@ struct Reader {
     }
 };
 
-// The ISO 9660 records of a folder ("." and ".." skipped, names without ";1")
-void forEachRecord(const std::vector<uint8_t>& data,
+// A Joliet name (UTF-16, big end first) in UTF-8
+std::string fromJoliet(const uint8_t* name, size_t length)
+{
+    std::string out;
+    for (size_t k = 0; k + 1 < length; k += 2) {
+        const unsigned code = unsigned(name[k]) << 8 | name[k + 1];
+        if (code < 0x80)
+            out += char(code);
+        else if (code < 0x800) {
+            out += char(0xC0 | (code >> 6));
+            out += char(0x80 | (code & 0x3F));
+        } else {
+            out += char(0xE0 | (code >> 12));
+            out += char(0x80 | ((code >> 6) & 0x3F));
+            out += char(0x80 | (code & 0x3F));
+        }
+    }
+    return out;
+}
+
+// The ISO 9660 records of a folder ("." and ".." skipped, names without ";1";
+// Joliet names turned into UTF-8)
+void forEachRecord(const std::vector<uint8_t>& data, bool joliet,
                    const std::function<void(const uint8_t*, const std::string&, bool)>& visit)
 {
     size_t at = 0;
@@ -94,7 +115,8 @@ void forEachRecord(const std::vector<uint8_t>& data,
         const uint8_t nameLength = record[32];
         if (nameLength == 0 || (nameLength == 1 && record[33] <= 1) || 33 + size_t(nameLength) > length)
             continue;
-        const std::string name(reinterpret_cast<const char*>(record) + 33, nameLength);
+        const std::string name = joliet ? fromJoliet(record + 33, nameLength)
+                                        : std::string(reinterpret_cast<const char*>(record) + 33, nameLength);
         visit(record, upper(name.substr(0, name.find(';'))), (record[25] & 2) != 0);
     }
 }
@@ -134,13 +156,24 @@ bool CdImage::open(const std::filesystem::path& image)
     label_ = std::string(reinterpret_cast<const char*>(descriptor) + 40, 32);
     label_.erase(label_.find_last_not_of(' ') + 1);
     const Reader reader{ file, sectorSize_, dataOffset_ };
+    // The Joliet list (a supplementary descriptor with the escape %/@, %/C or
+    // %/E), with the long names, if the CD has one
+    bool joliet = false;
+    uint8_t other[kDataSize];
+    for (uint64_t sector = 17; sector < 32 && reader.sector(sector, other) && other[0] != 255; sector++)
+        if (other[0] == 2 && std::memcmp(other + 1, "CD001", 5) == 0 && other[88] == '%' && other[89] == '/'
+            && (other[90] == '@' || other[90] == 'C' || other[90] == 'E')) {
+            std::memcpy(descriptor + 156, other + 156, 34);  // its root folder
+            joliet = true;
+            break;
+        }
     // The folders from the root, to any depth (at most 16, against loops)
     std::function<void(uint32_t, uint32_t, const std::string&, int)> walk = [&](uint32_t sector, uint32_t size,
                                                                                 const std::string& prefix, int depth) {
         std::vector<uint8_t> data;
         if (depth > 16 || size > (16u << 20) || !reader.part(sector, 0, size, data))
             return;
-        forEachRecord(data, [&](const uint8_t* record, const std::string& name, bool folder) {
+        forEachRecord(data, joliet, [&](const uint8_t* record, const std::string& name, bool folder) {
             if (folder)
                 walk(get32(record + 2), get32(record + 10), prefix + name + "/", depth + 1);
             else

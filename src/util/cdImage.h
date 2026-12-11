@@ -2,9 +2,11 @@
 
 // A CD image, only read: an .iso (2048-byte sectors) or a .bin (raw
 // 2352-byte sectors, MODE1 or MODE2: the kind is found from the image
-// itself), or the .cue that names the .bin. Its files are those of its ISO
-// 9660 file system, in folders of any depth ("LEVELS/8/CARNBY01"); the
-// names are kept in upper case as the CD has them. Reading opens the image
+// itself, also a CloneCD .img), or the .cue that names the .bin. Its files
+// are those of its ISO 9660 file system, in folders of any depth
+// ("LEVELS/8/CARNBY01"), with their long names when the CD has them (its
+// Joliet list: "VIEWEROBJ.DCG" rather than "VIE_001F.DCG"); the names are
+// kept in upper case. Reading opens the image
 // each time: safe from several threads.
 
 #include <cstdint>

@@ -79,7 +79,8 @@ std::string utf8(const std::filesystem::path& path)
     return std::string(text.begin(), text.end());
 }
 
-// The images of a folder: each .iso and .cue, and each .bin no .cue names
+// The images of a folder: each .iso and .cue, and each raw image no .cue names
+// (.bin, CloneCD's .img, Alcohol's .mdf)
 std::vector<std::filesystem::path> imagesIn(const std::string& folder)
 {
     namespace fs = std::filesystem;
@@ -97,7 +98,7 @@ std::vector<std::filesystem::path> imagesIn(const std::string& folder)
             const fs::path bin = CdImage::cueImageFile(entry.path());
             if (!bin.empty())
                 named.insert(lower(utf8(bin.filename())));
-        } else if (extension == ".bin")
+        } else if (extension == ".bin" || extension == ".img" || extension == ".mdf")
             bins.push_back(entry.path());
     }
     for (const fs::path& bin : bins)
@@ -176,6 +177,8 @@ bool openDiscSet(const std::string& dataFolder)
                 continue;
             const std::string top = name.substr(0, slash);
             if (top == "data" && name.find('/', slash + 1) == std::string::npos)
+                addFile(name.substr(slash + 1), { int(k), file.second, -1 });
+            else if (top == "setup")  // the Spanish CD1: the whole game, loose
                 addFile(name.substr(slash + 1), { int(k), file.second, -1 });
             else if (isGameFolder(top))
                 addFile(name, { int(k), file.second, -1 });
