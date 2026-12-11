@@ -118,6 +118,14 @@ bool russianExecutable(const std::vector<uint8_t>& exe)
     return letter != exe.end() && *letter >= 0xC0;
 }
 
+// The Portuguese edition's alone4.exe (the Spanish one's size): its first text
+// after "\\MENU\\MENU2" is "Sair" ("Salir" in the Spanish one)
+bool portugueseExecutable(const std::vector<uint8_t>& exe)
+{
+    static const char kMark[] = "\\MENU\\MENU2\0Sair\0";
+    return std::search(exe.begin(), exe.end(), kMark, kMark + sizeof(kMark) - 1) != exe.end();
+}
+
 // The game's CD images: their language by their alone4.exe, and only that
 // the files the same in every edition are there (nothing to compare with)
 void checkDiscs(const std::string& folderName)
@@ -126,7 +134,8 @@ void checkDiscs(const std::string& folderName)
     result.discs = true;
     std::vector<uint8_t> exe;
     readDiscSetFile(folderName + "/alone4.exe", exe);
-    result.language = russianExecutable(exe)   ? EditionLanguage::Russian
+    result.language = russianExecutable(exe)      ? EditionLanguage::Russian
+                      : portugueseExecutable(exe) ? EditionLanguage::Portuguese
                       : exe.size() == 1007616 ? EditionLanguage::English
                       : exe.size() == 1036288 ? EditionLanguage::Spanish
                       : exe.size() == 1011712 ? EditionLanguage::French
@@ -178,12 +187,13 @@ void check(const std::string& folderName)
         // Not GOG (or a language it does not say): by its alone4.exe
         const uintmax_t size = fs::file_size(fs::u8path(gamePath(folderName + "/alone4.exe")), error);
         std::vector<uint8_t> exe;
-        if (!error && size == 1007616) {
+        if (!error && (size == 1007616 || size == 1036288)) {
             std::ifstream in(fs::u8path(gamePath(folderName + "/alone4.exe")), std::ios::binary);
             exe.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
         }
         result.language = error ? EditionLanguage::Unknown
                           : russianExecutable(exe) ? EditionLanguage::Russian
+                          : portugueseExecutable(exe) ? EditionLanguage::Portuguese
                           : size == 1007616 ? EditionLanguage::English
                           : size == 1036288 ? EditionLanguage::Spanish
                           : size == 1011712 ? EditionLanguage::French
@@ -193,6 +203,7 @@ void check(const std::string& folderName)
                         : result.language == EditionLanguage::English ? kEnglish
                         : result.language == EditionLanguage::Spanish ? kSpanish
                         : result.language == EditionLanguage::French  ? kFrench
+                        : result.language == EditionLanguage::Portuguese ? kPortuguese
                                                                    : 0;
     // What to read: the edition's files; for one not known, the files that
     // are the same in every edition, and only that the others are there
@@ -204,8 +215,8 @@ void check(const std::string& folderName)
         const KnownFile& file = files[k];
         if (edition != 0 ? (file.editions & edition) != 0 : file.editions == kEveryEdition)
             toRead.push_back(&file);
-        else if (edition == 0)
-            onlyThere.insert(file.name);
+        else if (edition == 0 && (file.editions & kEnglish))
+            onlyThere.insert(file.name);  // (not the Portuguese voices' own names)
     }
     s_total = int(toRead.size() + onlyThere.size());
     std::map<std::string, CacheEntry> cache = loadCache(folderName);

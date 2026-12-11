@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "gamepad.h"
+#include "playLog.h"
 #include "touchControls.h"
 
 #include <SDL3/SDL.h>
@@ -372,6 +373,13 @@ std::string lastWindowError()
 
 void showErrorMessage(const std::string& title, const std::string& message)
 {
+    // A test must not stop the player with a window: only the play log says it
+    if (s_testing) {
+        std::string line = message;
+        std::replace(line.begin(), line.end(), '\n', ' ');
+        playLogLine("error: " + line);
+        return;
+    }
     // Not over the window while it is still hidden
     SDL_Window* over = s_window && !(SDL_GetWindowFlags(s_window) & SDL_WINDOW_HIDDEN) ? s_window : nullptr;
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), message.c_str(), over);

@@ -110,6 +110,55 @@ const char* const kRussian[int(OwnText::Count)] = {
 };
 static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == 44, "a Russian text for each text");
 
+// Portuguese (Latin-1, of Brazil, as the CD edition's own texts), in the same order
+const char* const kPortuguese[int(OwnText::Count)] = {
+    "Retornar ao jogo",
+    "V\xED" "deo",
+    "Tela",
+    "Tela cheia",
+    "Janela",
+    "Resolu\xE7\xE3o",
+    "Tela",
+    "Antisserrilhado",
+    "N\xE3o",
+    "Sim",
+    "Quadros",
+    "Ilimitado",
+    "Sincronia vertical",
+    "Sombras",
+    "Suaves",
+    "Originais",
+    "API gr\xE1" "fica",
+    "Ferramentas",
+    "Cen\xE1rios HD",
+    "Texturas HD",
+    "Sincronia labial",
+    "Lanterna precisa",
+    "Filtragem anisotr\xF3pica",
+    "Granula\xE7\xE3o",
+    "Exportar cen\xE1rios e m\xE1scaras",
+    "Exportar texturas dos modelos",
+    "Fechar",
+    "Exportando",
+    "Conclu\xED" "do",
+    "Exportados para",
+    "Imagens pr\xF3prias em",
+    "Cen\xE1rios",
+    "Salva todos os cen\xE1rios do jogo e suas m\xE1scaras como imagens PNG. Imagens com o mesmo nome em Backgrounds e Masks aparecem no lugar das do jogo, em qualquer tamanho.",
+    "Cima/Baixo: escolher     Enter, Usar ou A: aceitar     F1, Esc, B ou Back: fechar",
+    "Mirar",
+    "R\xE1" "dio",
+    "Mapa",
+    "Pausa",
+    "Recuar duas vezes r\xE1pido: meia-volta",
+    "Teclado",
+    "Controle",
+    "Mover-se",
+    "Andar/girar",
+    "Ferramentas",
+};
+static_assert(sizeof(kPortuguese) / sizeof(kPortuguese[0]) == 44, "a Portuguese text for each text");
+
 } // namespace
 
 std::string ownText(GameLanguage language, OwnText text)
@@ -119,6 +168,8 @@ std::string ownText(GameLanguage language, OwnText text)
         return {};
     if (language == GameLanguage::Russian)
         return kRussian[k];
+    if (language == GameLanguage::Portuguese)
+        return kPortuguese[k];
     return kTexts[k][language == GameLanguage::Spanish ? 1 : language == GameLanguage::French ? 2 : 0];
 }
 

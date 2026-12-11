@@ -949,3 +949,15 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Por qué**: el CD1 español no trae un instalador comprimido como el ruso, sino el juego suelto en `SETUP\`, que el lector de CD no tomaba como la carpeta del juego; y los nombres del ISO 9660 vienen recortados a 8 letras (`VIE_001F.DCG` en lugar de `viewerobj.DCG`).
 - **Arreglo**: `util/cdImage` lee la lista Joliet (los nombres largos) cuando el CD la tiene; `util/discSet` toma `SETUP\` del CD1 como la raíz del juego y acepta también `.img` (CloneCD) y `.mdf` (Alcohol) sin `.cue`.
 - **Cómo se comprobó**: con la carpeta de las tres imágenes, el juego entero en español (vídeos, título, ficha de Carnby, el comienzo y la pausa); el launcher dice «Imágenes de CD · Español · todos los archivos bien». Comparados uno a uno, los archivos son los de la edición española de GOG salvo 3 bytes del ejecutable.
+
+## Las pruebas automáticas abrían ventanas de error (2026-12-11)
+
+- **Qué pasaba**: si una prueba con `--test-steps` daba un error (por ejemplo, el juego no encontrado), salía una ventana de Windows encima de lo que estuviera haciendo el usuario y la prueba se quedaba esperando a que alguien la cerrara.
+- **Arreglo**: en el modo de pruebas, `showErrorMessage` escribe el error en `play.log` (`error: ...`) y no abre ninguna ventana.
+- **Cómo se comprobó**: con una carpeta vacía, la prueba termina al momento sin ventana y `play.log` dice `error: The game was not found in: ...`.
+
+## La edición portuguesa en CD (2026-12-11)
+
+- **Qué faltaba**: las imágenes de los CD portugueses (Alcohol 120%, `.mdf`) se leían, pero el launcher la tomaba por la española (mismo tamaño de `alone4.exe`) y nuestros textos (launcher, Vídeo, F1) no tenían portugués.
+- **Arreglo**: la edición se reconoce por el primer texto de su ejecutable (`Sair`); el launcher y nuestros textos del juego tienen portugués (de Brasil); la tabla de archivos del launcher tiene la edición portuguesa (`kPortuguese`), con sus voces de nombres propios. En una edición desconocida, el launcher solo comprueba que estén los archivos de la inglesa (no los nombres propios de las voces portuguesas).
+- **Cómo se comprobó**: con la carpeta de las tres imágenes, el juego entero en portugués (título, ficha, pausa, Opções → Vídeo y F1 «Ferramentas»); el launcher en portugués dice «Imagens de CD · Português · todos os arquivos OK». La tabla nueva es la de antes más la edición portuguesa.

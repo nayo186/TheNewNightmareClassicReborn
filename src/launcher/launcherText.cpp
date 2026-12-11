@@ -40,6 +40,7 @@ const char* const kTexts[][3] = {
     { "Spanish", "Español", "Espagnol" },
     { "French", "Francés", "Français" },
     { "Russian", "Ruso", "Russe" },
+    { "Portuguese", "Portugués", "Portugais" },
     { "language not known", "idioma desconocido", "langue inconnue" },
     { "Some game files are missing or differ", "Faltan archivos del juego o son distintos",
       "Des fichiers du jeu manquent ou sont différents" },
@@ -148,6 +149,7 @@ const char* const kRussian[] = {
     "Испанский",
     "Французский",
     "Русский",
+    "Португальский",
     "язык неизвестен",
     "Некоторых файлов игры нет или они отличаются",
     "Игра может не работать, зависать или закрываться. Переустановка из GOG это исправляет.",
@@ -189,12 +191,82 @@ const char* const kRussian[] = {
 static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == sizeof(kTexts) / sizeof(kTexts[0]),
               "a Russian text for each text");
 
+// Portuguese (of Brazil, as its CD edition), in the same order
+const char* const kPortuguese[] = {
+    "Interface",
+    "Shadow Island, 2001. Edward Carnby e Aline Cedrac procuram três tábuas antigas, e a ilha não está vazia.",
+    "JOGAR",
+    "Vídeo, som e controles: Opções dentro do jogo",
+    "Dados do jogo",
+    "Procurar...",
+    "Sobre",
+    "Sair",
+    "Jogo não encontrado: escolha a pasta dele com Procurar...",
+    "Alone in the Dark: The New Nightmare não está nessa pasta",
+    "Escolha a pasta de Alone in the Dark: The New Nightmare",
+    "Verificando os arquivos do jogo...",
+    "%d de %d arquivos",
+    "todos os arquivos OK",
+    "faltam %d arquivos",
+    "%d arquivos diferentes dos da GOG",
+    "GOG",
+    "Steam",
+    "Cópia",
+    "Imagens de CD",
+    "Inglês",
+    "Espanhol",
+    "Francês",
+    "Russo",
+    "Português",
+    "idioma desconhecido",
+    "Faltam arquivos do jogo ou são diferentes",
+    "O jogo pode não funcionar, travar ou fechar. Reinstalá-lo pela GOG resolve.",
+    "Jogar assim mesmo",
+    "Cancelar",
+    "Um novo motor para Alone in the Dark: The New Nightmare (Darkworks, 2001), para jogá-lo bem nos computadores de hoje. Precisa da sua própria cópia do jogo (GOG, Steam ou CD).\n\nFeito por nayo186.\n\nUsa SDL, bgfx, Dear ImGui, zlib, FFmpeg e a fonte Inter (SIL Open Font License). A capa e as imagens pertencem aos seus donos.",
+    "Fechar",
+    "Não foi possível abrir o NewNightmare.exe",
+    "Atualizar",
+    "Atualizações",
+    "Procurando uma versão nova...",
+    "Você tem a versão mais recente (%s).",
+    "Não foi possível procurar atualizações (sem conexão?).",
+    "Há uma versão nova: %s (você tem a %s). Instalar agora? Suas opções, jogos salvos e cópia do jogo são mantidos.",
+    "Instalar",
+    "Agora não",
+    "Baixando e instalando a %s...",
+    "Atualizado para a %s. O launcher vai fechar: abra-o de novo.",
+    "Não foi possível instalar a atualização; nada foi alterado.",
+    "Cenários HD",
+    "Cenários melhorados",
+    "Os cenários do jogo redesenhados em 2560 x 1920, em um só arquivo (um pacote de texturas) guardado em UserData. Ainda em andamento: nem todas as câmeras estão prontas, as outras ficam como no original. No jogo, F1 \xE2\x86\x92" " Cenários HD os liga e desliga.",
+    "Não instalado (%d MB).",
+    "Instalado: o jogo os usa.",
+    "Baixando... %d%%",
+    "O download falhou (sem conexão?); nada foi guardado.",
+    "Baixar",
+    "Remover",
+    "Importar jogo...",
+    "Jogo não encontrado: copie a pasta do jogo da GOG para o celular e escolha-a com Importar jogo...",
+    "Importando o jogo",
+    "Escolha a pasta do jogo (ou a pasta UserData da versão de PC) na janela do Android.",
+    "Copiando para o app... %d de %d MB",
+    "Essa pasta não tem o jogo (a pasta levels), ou não foi possível copiá-la (há espaço?).",
+    "O instalador do Android vai pedir para confirmar a atualização para a %s.",
+    "Idioma do jogo",
+    "%s (o do jogo)",
+};
+static_assert(sizeof(kPortuguese) / sizeof(kPortuguese[0]) == sizeof(kTexts) / sizeof(kTexts[0]),
+              "a Portuguese text for each text");
+
 }  // namespace
 
 const char* launcherText(LauncherLanguage language, LauncherText text)
 {
     if (language == LauncherLanguage::Russian)
         return kRussian[int(text)];
+    if (language == LauncherLanguage::Portuguese)
+        return kPortuguese[int(text)];
     return kTexts[int(text)][int(language)];
 }
 
@@ -204,6 +276,7 @@ const char* languageName(LauncherLanguage language)
     case LauncherLanguage::Spanish: return "Español";
     case LauncherLanguage::French: return "Français";
     case LauncherLanguage::Russian: return "Русский";
+    case LauncherLanguage::Portuguese: return "Português";
     default: return "English";
     }
 }
@@ -220,6 +293,8 @@ LauncherLanguage systemLanguage()
             language = LauncherLanguage::French;
         else if (std::strcmp(locales[0]->language, "ru") == 0)
             language = LauncherLanguage::Russian;
+        else if (std::strcmp(locales[0]->language, "pt") == 0)
+            language = LauncherLanguage::Portuguese;
     }
     SDL_free(locales);
     return language;

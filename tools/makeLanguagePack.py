@@ -24,8 +24,8 @@ import sys
 import zipfile
 import zlib
 
-ALL_EDITIONS = {'kEnglish', 'kSpanish', 'kFrench', 'kSteam'}
-NAMES = {'kEnglish': 'English', 'kSpanish': 'Spanish', 'kFrench': 'French', 'kSteam': 'Steam',
+ALL_EDITIONS = {'kEnglish', 'kSpanish', 'kFrench', 'kSteam', 'kPortuguese'}
+NAMES = {'kEnglish': 'English', 'kSpanish': 'Spanish', 'kFrench': 'French', 'kSteam': 'Steam', 'kPortuguese': 'Portuguese',
          'another': 'not-GOG'}
 
 

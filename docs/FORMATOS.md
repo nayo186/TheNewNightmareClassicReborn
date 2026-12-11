@@ -436,6 +436,13 @@ Se estudió primero con la **versión española de GOG**; desde el 2026-11-23 el
 - Sin instalador comprimido: el CD1 trae el juego **suelto en `SETUP\`** (con sus carpetas, como la instalación) y el instalador de InstallShield aparte (`SETUP.EXE`, `_SYS1.CAB`, `_USER1.CAB`, `DATA1.CAB` de 220 KB con el desinstalador: no son archivos del juego), más DirectX 8 y GLSetup en `REDIST\`. CD2 y CD3: `LEVELS\` y `MOVIES\` sueltos; los niveles que están en los dos son iguales.
 - **Los nombres de 8 letras del ISO 9660 están recortados** (`viewerobj.DCG` sale como `VIE_001F.DCG`, los `.url` como `ALO_0002.URL`): los nombres de verdad están en la **lista Joliet** (descriptor suplementario del sector 17, con `%/@`; nombres en UTF-16 big endian). `util/cdImage` usa la lista Joliet si el CD la tiene.
 
+**La edición portuguesa (de Brasil) en CD** (tres CD de Infogrames, 2001; revisada el 2026-12-11 con imágenes de Alcohol 120% del usuario: `.mdf` de 2352 bytes por sector MODE1 con su `.mds`; volúmenes `NOUVEAU`, `ALONE4_CD2`, `NOUVEAU`):
+
+- **Repartida como la española**: el juego suelto en `Setup\` del CD1, `LEVELS\` y `MOVIES\` en el CD2 y el CD3 (iguales donde se repiten), nombres largos en la lista Joliet. 8.139 archivos.
+- **Niveles, objetos, libros y menús como el inglés o el francés**; propios: las 1.440 voces de `Dialog\`, 8 vídeos, `Provider\locale` y `alone4.exe`. Algunas voces tienen **otros nombres** (`AL_ING_23.wav` en lugar de `AL_ING_23A`/`B`; 44 de sobra, `EXT_*` e `INT_*`, que el ejecutable no nombra) y faltan 18 que su ejecutable sí nombra (`0086_1`, `CAVEAU`, `TR_0700`...): esas frases no suenan, tampoco en el original.
+- **`alone4.exe` del tamaño del español** (1.036.288 bytes): se distingue por sus textos (el primero tras `\\MENU\\MENU2` es `Sair`, en español `Salir`). Textos en Latin-1, como los demás.
+- En la tabla del launcher es la edición `kPortuguese` (sus archivos sueltos, reunidos con sus nombres en una carpeta, `D:\decompilados\aitd4-data-pt`, son el quinto argumento de `makeKnownFiles.py`).
+
 **La versión de Steam** (número 259190; revisada el 2026-12-11 con la del usuario): solo en inglés, y es **la edición inglesa de GOG** empaquetada para Steam (trae hasta el `goggame.dll` de GOG y el desinstalador de Inno Setup): 8.106 de sus archivos son idénticos a los de la inglesa de GOG. Cambian dos cosas:
 
 - `alone4.exe`, del mismo tamaño (1.007.616 bytes), difiere en **17 bytes** del código (`0x4968CC`): GOG cambió ahí la cuenta de los controladores de la tarjeta gráfica (el texto "Got %i drivers") por dos valores fijos (0x1000), un arreglo para que el original arranque en equipos modernos. Steam trae el código sin ese arreglo. Al motor no le afecta (solo lee las tablas y los textos del ejecutable).

@@ -54,7 +54,8 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes);
 
 // A test that plays its own keys (development builds; before openWindow):
 // the player's keyboard, mouse and pad are left out and the window takes no
-// focus, so the player can go on using the computer meanwhile
+// focus, so the player can go on using the computer meanwhile; errors go to
+// the play log instead of a message box
 void setTestInput(bool on);
 
 // A key of the test pressed down or let go (DirectInput code), seen at the
@@ -109,7 +110,8 @@ NativeWindow nativeWindow();
 // Last error of SDL
 std::string lastWindowError();
 
-// Shows an error in a message box over the window
+// Shows an error in a message box over the window (in a test, setTestInput,
+// only in the play log: no window that would stop the player)
 void showErrorMessage(const std::string& title, const std::string& message);
 
 // The window on the whole screen (the desktop's size, without borders) or

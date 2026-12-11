@@ -9,8 +9,9 @@
 #include <vector>
 
 // The game's language: its GOG installation says it (goggame-*.info),
-// otherwise its alone4.exe (the Russian one: its texts in Windows-1251)
-enum class EditionLanguage { Unknown, English, Spanish, French, Russian };
+// otherwise its alone4.exe (the Russian one: its texts in Windows-1251; the
+// Portuguese one: the Spanish one's size, its first text "Sair")
+enum class EditionLanguage { Unknown, English, Spanish, French, Russian, Portuguese };
 
 struct FileCheckState {
     bool finished = true;  // ended (or none started)

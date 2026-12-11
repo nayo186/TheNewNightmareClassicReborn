@@ -739,3 +739,12 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Un lector de ISO 9660 que solo lea la lista principal puede ver nombres recortados a 8 letras con sufijos inventados (`VIE_001F.DCG`): muchos CD de la época llevan los nombres reales en la lista Joliet (descriptor suplementario con `%/@`, `%/C` o `%/E`, nombres en UTF-16 big endian). Leer Joliet cuando está y la lista principal si no.
 - Dos ediciones del mismo juego en CD pueden repartir los archivos de forma distinta (un instalador comprimido en una, los archivos sueltos en otra): mapear cada forma conocida a la carpeta del juego, en vez de suponer una sola.
 - Las versiones digitales suelen ser el CD con el ejecutable retocado (quitar la comprobación del CD, arreglos para tarjetas modernas): unos pocos bytes. Compararlas byte a byte y mirar qué hace el cambio dice si importa para un motor propio.
+
+## Pruebas automáticas: ninguna ventana (2026-12-11)
+
+- Un modo de pruebas que no roba el foco ni oye el teclado también debe evitar las ventanas modales (mensajes de error): una ventana así para la prueba hasta que alguien la cierra y molesta a quien usa el equipo. En ese modo, los errores van solo al registro.
+
+## Ediciones con el mismo ejecutable de tamaño (2026-12-11)
+
+- Dos traducciones pueden tener ejecutables del mismo tamaño (la española y la portuguesa): reconocer la edición por un texto propio del ejecutable (el primero de una tabla conocida), no por el tamaño.
+- Una traducción puede renombrar o quitar archivos de voz: la tabla de archivos conocidos debe admitir archivos que solo tiene una edición, y para una edición desconocida comprobar solo los de la edición base.

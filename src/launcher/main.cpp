@@ -120,7 +120,7 @@ void loadSettings(Launcher& l)
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
         if (line.rfind("language=", 0) == 0)
-            l.language = LauncherLanguage(std::clamp(std::atoi(line.c_str() + 9), 0, 3));
+            l.language = LauncherLanguage(std::clamp(std::atoi(line.c_str() + 9), 0, 4));
         else if (line.rfind("game=", 0) == 0)
             l.folder = line.substr(5);
         else if (line.rfind("gameLanguage=", 0) == 0)
@@ -325,6 +325,7 @@ const char* languageOfGame(const Launcher& l, EditionLanguage language)
     case EditionLanguage::Spanish: return text(l, LauncherText::LanguageSpanish);
     case EditionLanguage::French: return text(l, LauncherText::LanguageFrench);
     case EditionLanguage::Russian: return text(l, LauncherText::LanguageRussian);
+    case EditionLanguage::Portuguese: return text(l, LauncherText::LanguagePortuguese);
     default: return text(l, LauncherText::LanguageUnknown);
     }
 }
@@ -548,7 +549,7 @@ void drawScreen(Launcher& l, const Fonts& f, const Picture& cover, const Picture
     ImGui::SetNextItemWidth(120 * s_scale);
     ImGui::BeginDisabled(busy);
     if (ImGui::BeginCombo("##language", languageName(l.language))) {
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             if (ImGui::Selectable(languageName(LauncherLanguage(k)), int(l.language) == k)) {
                 l.language = LauncherLanguage(k);
                 saveSettings(l);

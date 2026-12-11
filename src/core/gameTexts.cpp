@@ -178,6 +178,9 @@ EditionTexts& edition(const std::string& dataFolder)
     if (e.language == GameLanguage::English && !e.exeTexts.empty() && !e.exeTexts[0].empty()
         && std::all_of(e.exeTexts[0].begin(), e.exeTexts[0].end(), [](char c) { return uint8_t(c) >= 0xC0; }))
         e.language = GameLanguage::Russian;
+    // The Portuguese one has the Spanish one's size: its first text is "Sair"
+    if (!e.exeTexts.empty() && e.exeTexts[0] == "Sair")
+        e.language = GameLanguage::Portuguese;
     // Only an executable that reads Provider\locale shows its texts
     const char kLocale[] = "Provider\\locale";
     if (std::search(d.begin(), d.end(), kLocale, kLocale + sizeof(kLocale) - 1) != d.end()) {
