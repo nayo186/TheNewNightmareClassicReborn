@@ -176,6 +176,7 @@ bgfx::UniformHandle s_grainUniform = BGFX_INVALID_HANDLE;
 // is drawn in (640 x 480, added over the scene), its program and numbers
 bool s_airBeam = false;
 bgfx::FrameBufferHandle s_air = BGFX_INVALID_HANDLE;
+uint16_t s_airScale = 1;  // how much finer than 640 x 480 it is
 bgfx::ProgramHandle s_airProgram = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle s_airUniform = BGFX_INVALID_HANDLE;
 bgfx::TextureHandle s_maskTexture = BGFX_INVALID_HANDLE;
@@ -590,18 +591,27 @@ void drawRects(const std::vector<OverlayRect>& rects, bool textured, bgfx::Textu
 constexpr float kHazeStrength = 0.8f;
 
 // Draws the beam's haze into the image of the air; it, or none (no beam
-// this frame)
-bgfx::TextureHandle drawAir(bgfx::TextureHandle beam)
+// this frame). From the big image of the light (its depth at a finer
+// grain), twice as fine: where a model cuts the haze its edge is not a
+// staircase of the 640 x 480 grid
+bgfx::TextureHandle drawAir(bgfx::TextureHandle beam, bool fine)
 {
     if (!s_airBeam || s_spotPlace[3] <= 0.0f || s_focal <= 0.0f || !bgfx::isValid(beam) || !bgfx::isValid(s_airProgram))
         return BGFX_INVALID_HANDLE;
+    const uint16_t scale = fine ? 2 : 1;
+    if (bgfx::isValid(s_air) && s_airScale != scale) {
+        bgfx::destroy(s_air);
+        s_air = BGFX_INVALID_HANDLE;
+    }
     if (!bgfx::isValid(s_air)) {
-        bgfx::TextureHandle image = bgfx::createTexture2D(kBeamWidth, kBeamHeight, false, 1, bgfx::TextureFormat::RGBA8,
+        bgfx::TextureHandle image = bgfx::createTexture2D(kBeamWidth * scale, kBeamHeight * scale, false, 1,
+                                                          bgfx::TextureFormat::RGBA8,
                                                           BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
         s_air = bgfx::createFrameBuffer(1, &image, true);
+        s_airScale = scale;
     }
     bgfx::setViewFrameBuffer(kAirView, s_air);
-    bgfx::setViewRect(kAirView, 0, 0, kBeamWidth, kBeamHeight);
+    bgfx::setViewRect(kAirView, 0, 0, kBeamWidth * scale, kBeamHeight * scale);
     bgfx::touch(kAirView);
     const uint32_t white = 0xFFFFFFFFu;
     const OverlayVertex c[4] = { { -1, 1, 0, 0, 0, white }, { 1, 1, 0, 1, 0, white },
@@ -609,7 +619,10 @@ bgfx::TextureHandle drawAir(bgfx::TextureHandle beam)
     const std::vector<OverlayVertex> whole = { c[0], c[1], c[2], c[2], c[1], c[3] };
     bgfx::TransientVertexBuffer buffer;
     if (copyPoints(whole, s_overlayLayout, buffer)) {
-        const float haze[4] = { s_focal, kHazeStrength, 0.0f, 0.0f };
+        // Its four depths a quarter of its pixel from its middle: the centres
+        // of the 2 x 2 texels of the big image of the light under it
+        const float apart = fine ? 0.25f / float(kBeamWidth * scale) : 0.0f;
+        const float haze[4] = { s_focal, kHazeStrength, 0.0f, apart };
         bgfx::setVertexBuffer(0, &buffer);
         bgfx::setTexture(2, s_beamSampler, beam);
         bgfx::setUniform(s_airUniform, haze);
@@ -1476,7 +1489,9 @@ void drawFrame(int windowWidth, int windowHeight)
         beam = bgfx::getTexture(target, 0);
     }
     // Ours: the beam seen in the air, from the image of the light (its depth)
-    const bgfx::TextureHandle air = drawAir(beam.idx != s_blackTexture.idx ? beam : bgfx::TextureHandle BGFX_INVALID_HANDLE);
+    const bool fineBeam = bgfx::isValid(s_bigBeam) && beam.idx == bgfx::getTexture(s_bigBeam, 0).idx;
+    const bgfx::TextureHandle air =
+        drawAir(beam.idx != s_blackTexture.idx ? beam : bgfx::TextureHandle BGFX_INVALID_HANDLE, fineBeam);
 
     // 16:9 outside play: the picture blurred and darkened over the whole
     // window, under it (its small copy spread by the sampler). The picture's

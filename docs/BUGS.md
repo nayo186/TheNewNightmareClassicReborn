@@ -980,3 +980,9 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Arreglo**: la nota − 12, como en el PC (comprobado con las muestras de ambiente, que son las mismas grabaciones en las dos versiones); la fuerza siempre recta.
 - **Cómo se comprobó**: duración de las muestras de `Sound2` frente a las de Dreamcast y la nota en que cada versión las toca a su velocidad propia; grabando la música con `--record-music` (altura y agudos medidos).
 
+## El borde de los personajes en escalones contra el haz de la linterna (2026-12-12)
+
+- **Qué pasaba**: con la linterna mejorada, el contorno de Carnby se veía en escalones donde el haz en el aire pasaba detrás de él (en el bosque, contra el árbol iluminado).
+- **Por qué**: el haz en el aire se calculaba en una imagen de 640 × 480 y se agrandaba a la pantalla; el haz es suave y no se nota, pero su corte contra el personaje (sacado de la profundidad) quedaba con los escalones de esa rejilla, tres píxeles a 1080.
+- **Arreglo**: con la linterna mejorada, el haz se calcula al doble (1280 × 960) leyendo la profundidad de la imagen grande de la luz, que ya existía. Con eso solo mejoró pero seguía dentado (el jugador tiene antialiasing 8x: el modelo tiene su borde suave y el haz lo cortaba de golpe); además, cada píxel del haz lee cuatro profundidades y cada paso de su recorrido cuenta solo la parte del píxel que ve hasta ahí: en el borde queda haz a medias, como el borde del modelo, sin más pasos.
+- **Cómo se comprobó**: capturas del nivel 30 antes y después; la prueba final, en el sitio de la captura del jugador.

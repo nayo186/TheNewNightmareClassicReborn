@@ -5,7 +5,7 @@ $input v_texcoord0, v_color0
 #include "drawnImage.sh"
 
 // Ours, the flashlight's beam seen in the air, into an image of its own
-// (640 x 480, as the picture) added over the scene: along the line of sight
+// (640 x 480, as the picture, or twice as fine) added over the scene: along the line of sight
 // of each pixel, from the camera up to the scene's mesh or a model (their
 // depth in the image of the light's alpha, beam_ps), how much of it is inside
 // the flashlight's cone, more near the lamp and fading to its reach.
@@ -14,7 +14,8 @@ $input v_texcoord0, v_color0
 SAMPLER2D(s_beam, 2);
 
 // x: the camera's focal (pixels of the 640 x 480), y: how strong the haze is,
-// z: a number for the steps' offset
+// z: a number for the steps' offset, w: how far apart (0..1 of the picture)
+// the four depths of a pixel are read (0: one depth)
 uniform vec4 u_air;
 
 // How far the image of the light's alpha reaches (beam_ps)
@@ -45,7 +46,15 @@ void main()
     }
     // The line of sight: points (x, y, z) = y * sight
     vec3 sight = vec3((v_texcoord0.x * 640.0 - 320.0) / u_air.x, 1.0, (240.0 - v_texcoord0.y * 480.0) / u_air.x);
-    float scene = texture2D(s_beam, drawnImagePlace(v_texcoord0)).a * AIR_FAR;
+    // Four depths in the pixel (the image of the light is finer than this
+    // one): where a model's edge crosses it, part of the haze is behind it,
+    // as the model's own edge is smoothed, not a staircase
+    vec2 apart = vec2(u_air.w, u_air.w * 4.0 / 3.0);
+    vec4 depths = vec4(texture2D(s_beam, drawnImagePlace(v_texcoord0 + vec2(-apart.x, -apart.y))).a,
+                       texture2D(s_beam, drawnImagePlace(v_texcoord0 + vec2(apart.x, -apart.y))).a,
+                       texture2D(s_beam, drawnImagePlace(v_texcoord0 + vec2(-apart.x, apart.y))).a,
+                       texture2D(s_beam, drawnImagePlace(v_texcoord0 + vec2(apart.x, apart.y))).a) * AIR_FAR;
+    float scene = max(max(depths.x, depths.y), max(depths.z, depths.w));
     // Only where the line passes within the beam's reach of the lamp (a
     // sphere around it): the steps there
     float a = dot(sight, sight);
@@ -68,8 +77,12 @@ void main()
     const int kSteps = 32;
     float stride = (last - first) / float(kSteps);
     float sum = 0.0;
-    for (int k = 0; k < kSteps; k++)
-        sum += hazeAt(sight * (first + (float(k) + jitter) * stride));
+    for (int k = 0; k < kSteps; k++) {
+        float along = first + (float(k) + jitter) * stride;
+        // How much of the pixel sees this far
+        vec4 beyond = step(vec4_splat(along), depths);
+        sum += hazeAt(sight * along) * dot(beyond, vec4_splat(0.25));
+    }
     // As a length of haze crossed (a 1 for about a metre of the brightest),
     // saturating softly: a long way through it (the beam toward the
     // camera) is no white veil
