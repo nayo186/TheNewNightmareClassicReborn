@@ -49,6 +49,7 @@ void startSequence(SequencePlayer& p, const MusicSequence& sequence, int left, i
     for (int c = 0; c < 16; c++) {
         p.volume[c] = 0x7F;
         p.pan[c] = 0x40;
+        p.bend[c] = 8192;
     }
     p.position = sequence.events;
     p.pace = int64_t(sequence.speed / kStepsPerSecond);
@@ -60,7 +61,9 @@ void startSequence(SequencePlayer& p, const MusicSequence& sequence, int left, i
 
 void chooseSection(SequencePlayer& p, int section, int repeats)
 {
-    if (section == p.section || p.section == p.sectionPlaying) {
+    // (the one playing asked for again: it stays, and what waited is
+    // dropped, as in the game, where the last asked for wins)
+    if (section == p.section || p.section == p.sectionPlaying || section == p.sectionPlaying) {
         p.section = section;
         p.repeats = repeats;
         p.queuedSection = -1;
@@ -127,11 +130,11 @@ void stepSequence(SequencePlayer& p, std::vector<MusicEvent>& out)
         size_t next = e + 1;
         switch (status & 0xF0) {
         case 0x80:  // the channel's note stops (FUN_00499d06)
-            out.push_back({ MusicEvent::NoteOff, channel });
+            out.push_back({ MusicEvent::NoteOff, channel, 60, 0, byte(1), 0 });
             next = e + 2;
             break;
         case 0x90:  // a note, an octave down (FUN_00499d46)
-            out.push_back({ MusicEvent::NoteOn, channel, byte(1) - 12, p.program[channel] });
+            out.push_back({ MusicEvent::NoteOn, channel, byte(1) - 12, p.program[channel], byte(1), byte(2) });
             next = e + 3;
             break;
         case 0xB0:
@@ -199,6 +202,8 @@ void stepSequence(SequencePlayer& p, std::vector<MusicEvent>& out)
             next = e + 2;
             break;
         case 0xE0:  // pitch bend: kept by the game but never heard (only a note's start sets its rate)
+            p.bend[channel] = byte(1) | byte(2) << 7;
+            out.push_back({ MusicEvent::Bend, channel });
             next = e + 3;
             break;
         default:

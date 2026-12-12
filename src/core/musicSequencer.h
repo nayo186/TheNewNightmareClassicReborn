@@ -21,10 +21,15 @@
 // script 32000 + number with the value (FUN_0044b6dc: the thunder of a storm
 // lights the scene)
 struct MusicEvent {
-    enum Kind { NoteOn, NoteOff, Volume, Pan, Stop, Signal } kind = NoteOn;
+    enum Kind { NoteOn, NoteOff, Volume, Pan, Stop, Signal, Bend } kind = NoteOn;
     int channel = 0;
     int note = 60;     // NoteOn: MIDI note (already an octave down); Signal: its number
     int program = 0;   // NoteOn: the channel's MIDI program; Signal: its value
+    // Ours (the Dreamcast's instruments: a note off ends its own note, and
+    // the velocity is heard): NoteOn and NoteOff, the note as written;
+    // NoteOn, its velocity
+    int written = 60;
+    int velocity = 127;
 };
 
 struct SequencePlayer {
@@ -51,6 +56,9 @@ struct SequencePlayer {
     int sectionPlaying = 0;
     int queuedSection = -1, queuedRepeats = 0;
     int volume[16] = {}, pan[16] = {}, program[16] = {};
+    // Ours: each channel's pitch bend (0..16383, 8192 none; the PC game
+    // keeps it but never hears it, the Dreamcast does)
+    int bend[16] = {};
 };
 
 // The milliseconds of one step of the game's music timer (200 a second)

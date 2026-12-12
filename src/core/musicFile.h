@@ -6,12 +6,14 @@
 // with a name ("pluie_f", "act_b1"), each a DSEQ: its tempo, its speed, its
 // marks (where its sections start and loop) and its MIDI events. The
 // instruments themselves are samples of SOUND2 by tables of the executable
-// (core/soundBanks); the block of instruments at the end of the file is not
-// used by them.
+// (core/soundBanks); the block of instruments at the end of the file (the
+// Dreamcast's, core/sampleBank) is not used by them: ours can play with it.
 
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "sampleBank.h"
 
 struct MusicSequence {
     std::string name;
@@ -27,6 +29,7 @@ struct MusicFile {
     int bank = 0;
     std::vector<std::vector<uint8_t>> tables;  // 128 bytes each
     std::vector<MusicSequence> sequences;
+    SampleBank dreamcast;  // its instruments on the Dreamcast (empty if none)
 };
 
 // Reads a file of midi\ by the name the scripts give ("\midi\carnby\jardind1").

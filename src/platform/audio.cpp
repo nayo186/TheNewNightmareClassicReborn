@@ -6,16 +6,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace {
 
 constexpr int kRate = 44100;
-constexpr int kVoices = 32;
+constexpr int kVoices = 64;  // (the Dreamcast's music plays whole chords)
 
 struct Sample {
     std::vector<float> frames;  // mono
+    size_t loopStart = 0;       // where a looping voice goes back to
 };
 
 struct Voice {
@@ -27,6 +30,18 @@ struct Voice {
     bool held = false;  // waits where it is (the game's pause)
     SoundGroup group = SoundGroup::Effects;
     int serial = 0;   // tells voices that reused a slot apart
+    // A shaped note (playShapedSound): its loudness (attenuation 0..1023)
+    // and filter (cutoff 0..8191) and where they are (0 rise, 1 and 2
+    // fall, 3 after the note), how far they move a frame, the filter's
+    // last two outputs and its coefficients for the cutoff they were
+    // worked out for
+    bool shaped = false;
+    VoiceShape shape;
+    int stage = 0, filterStage = 0;
+    double level = 0, cutoff = 0, attackFactor = 0;
+    double steps[3] = {}, filterSteps[4] = {};
+    double out1 = 0, out2 = 0, a0 = 0, b1 = 0, b2 = 0;
+    int coefficientsFor = -1;
 };
 
 SDL_AudioStream* s_stream = nullptr;
@@ -39,6 +54,9 @@ std::vector<float> s_mix;
 float s_groupVolume[3] = { 1, 1, 1 };  // effects, music, dialogue
 int s_stereo = 1;
 bool s_muted = false;  // a test: nothing heard
+// A test's record of the music (recordMusic): its file and what was mixed
+std::string s_recordPath;
+std::vector<float> s_record, s_recordFrame;
 
 // Mono, or the sides swapped, as the player chose (left, right in turn)
 void applyStereo(float* stereo, size_t frames)
@@ -61,6 +79,83 @@ void gains(float volume, float pan, float& left, float& right)
     right = volume * std::min(1.0f, 2.0f * pan);
 }
 
+// How far a level moves a frame to cross range in that many milliseconds
+// (negative: never; 0: at once)
+double stepFor(float milliseconds, double range)
+{
+    if (milliseconds < 0)
+        return 0;
+    if (milliseconds == 0)
+        return 1e9;
+    return range / (double(kRate) * double(milliseconds) / 1000.0);
+}
+
+// The AICA's low-pass filter's coefficients for a cutoff (0..8191) and a
+// resonance, as its emulators work them out (30 bits of fraction)
+void filterCoefficients(Voice& v, int cutoff)
+{
+    const uint64_t exponent = uint64_t(cutoff) >> 9, mantissa = (uint64_t(cutoff) & 0x1FF) | 0x200;
+    uint64_t a0 = (mantissa << 30) >> ((15 - exponent) * 2);
+    a0 *= (mantissa - 1) / 8;
+    a0 >>= 17;
+    int64_t f = int64_t(mantissa << exponent) << 5;
+    f += int64_t(v.shape.resonance) * f / 4096;
+    const double one = double(1 << 30);
+    v.a0 = double(a0) / one;
+    v.b1 = double((int64_t(1) << 31) - (f + int64_t(a0))) / one;
+    v.b2 = double((int64_t(1) << 30) - f) / one;
+    v.coefficientsFor = cutoff;
+}
+
+// A frame of a shaped note: its gain now (0 when it is over) and its
+// sample through its filter
+float shapeFrame(Voice& v, float& sample)
+{
+    switch (v.stage) {
+    case 0:  // rises: the attenuation falls exponentially from 640
+        v.level = v.level * v.attackFactor - 1.0 / 65536.0;
+        if (v.level <= 0) {
+            v.level = 0;
+            v.stage = 1;
+        }
+        break;
+    case 1:
+        v.level += v.steps[0];
+        if (v.level >= v.shape.decayLevel)
+            v.stage = 2;
+        break;
+    case 2:
+        v.level += v.steps[1];
+        break;
+    default:
+        v.level += v.steps[2];
+        break;
+    }
+    // Over at 1023 (96 dB down); ours: once it has risen, at 60 dB down,
+    // where it is not heard any more (a voice of the mixer is freed)
+    if (v.level >= 1023 || (v.stage > 0 && v.level >= 640))
+        return 0;
+    if (v.shape.filter) {
+        const int target = v.shape.filterLevels[std::min(v.filterStage + 1, 4)];
+        const double step = v.filterSteps[v.filterStage];
+        if (v.cutoff < target)
+            v.cutoff = std::min(v.cutoff + step, double(target));
+        else if (v.cutoff > target)
+            v.cutoff = std::max(v.cutoff - step, double(target));
+        else if (v.filterStage < 2)
+            v.filterStage++;
+        const int cutoff = std::clamp(int(v.cutoff), 0, 8191);
+        if (cutoff != v.coefficientsFor)
+            filterCoefficients(v, cutoff);
+        const double y = std::clamp(v.a0 * double(sample) + v.b1 * v.out1 - v.b2 * v.out2, -16.0, 16.0);
+        v.out2 = v.out1;
+        v.out1 = y;
+        sample = float(y);
+    }
+    // 1/16 of an octave of loudness a step of 4
+    return float(std::exp2(-v.level / 64.0));
+}
+
 // SDL asks for more sound: every voice is mixed into it (the stream is
 // locked meanwhile)
 void SDLCALL feed(void*, SDL_AudioStream* stream, int additional, int)
@@ -73,6 +168,9 @@ void SDLCALL feed(void*, SDL_AudioStream* stream, int additional, int)
         SDL_PutAudioStreamData(stream, s_mix.data(), int(s_mix.size() * sizeof(float)));
         return;
     }
+    const bool recording = !s_recordPath.empty();
+    if (recording)
+        s_recordFrame.assign(size_t(frames) * 2, 0.0f);
     for (Voice& v : s_voices) {
         if (v.held && v.sound >= 0)
             continue;
@@ -92,17 +190,35 @@ void SDLCALL feed(void*, SDL_AudioStream* stream, int additional, int)
                     v.sound = -1;
                     break;
                 }
-                v.place -= double(f.size());
+                const size_t from = std::min(s_sounds[size_t(v.sound)].loopStart, f.size() - 1);
+                v.place -= double(f.size() - from);
             }
             const size_t i = size_t(v.place);
             const float t = float(v.place - double(i));
-            const float a = f[i], b = i + 1 < f.size() ? f[i + 1] : (v.loop ? f[0] : 0.0f);
-            const float x = a + (b - a) * t;
+            const float a = f[i];
+            const float b = i + 1 < f.size() ? f[i + 1]
+                            : v.loop          ? f[std::min(s_sounds[size_t(v.sound)].loopStart, f.size() - 1)]
+                                              : 0.0f;
+            float x = a + (b - a) * t;
+            if (v.shaped) {
+                const float gain = shapeFrame(v, x);
+                if (gain <= 0) {
+                    v.sound = -1;
+                    break;
+                }
+                x *= gain;
+            }
             s_mix[2 * size_t(k)] += x * v.left * group;
             s_mix[2 * size_t(k) + 1] += x * v.right * group;
+            if (recording && v.group == SoundGroup::Music) {
+                s_recordFrame[2 * size_t(k)] += x * v.left;
+                s_recordFrame[2 * size_t(k) + 1] += x * v.right;
+            }
             v.place += v.pitch;
         }
     }
+    if (recording && s_record.size() < size_t(kRate) * 2 * 600)  // (ten minutes at most)
+        s_record.insert(s_record.end(), s_recordFrame.begin(), s_recordFrame.end());
     applyStereo(s_mix.data(), size_t(frames));
     for (float& x : s_mix)
         x = std::clamp(x, -1.0f, 1.0f);
@@ -159,8 +275,55 @@ std::string audioOutputName()
 
 void stopStreamAudio();
 
+void recordMusic(const std::string& path)
+{
+    if (s_stream)
+        SDL_LockAudioStream(s_stream);
+    s_recordPath = path;
+    s_record.clear();
+    if (s_stream)
+        SDL_UnlockAudioStream(s_stream);
+}
+
+namespace {
+
+// The record of the music to its file: a WAV, 32-bit floats, stereo
+void writeMusicRecord()
+{
+    if (s_recordPath.empty())
+        return;
+    FILE* f = std::fopen(s_recordPath.c_str(), "wb");
+    if (!f)
+        return;
+    const uint32_t bytes = uint32_t(s_record.size() * sizeof(float));
+    const auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    const auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f);
+    u32(36 + bytes);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16);
+    u16(3);  // floats
+    u16(2);
+    u32(kRate);
+    u32(kRate * 8);
+    u16(8);
+    u16(32);
+    std::fwrite("data", 1, 4, f);
+    u32(bytes);
+    std::fwrite(s_record.data(), sizeof(float), s_record.size(), f);
+    std::fclose(f);
+}
+
+} // namespace
+
 void stopAudio()
 {
+    if (s_stream)
+        SDL_LockAudioStream(s_stream);
+    writeMusicRecord();
+    s_recordPath.clear();
+    if (s_stream)
+        SDL_UnlockAudioStream(s_stream);
     stopStreamAudio();
     if (s_stream)
         SDL_DestroyAudioStream(s_stream);
@@ -207,10 +370,18 @@ int loadSound(const std::string& path)
     return number;
 }
 
-int loadSoundSamples(const int16_t* samples, int count, int rate)
+int loadSoundSamples(const int16_t* samples, int count, int rate, int loopStart)
 {
     const SDL_AudioSpec spec{ SDL_AUDIO_S16, 1, rate };
-    return count > 0 && rate > 0 ? keepSound(spec, reinterpret_cast<const Uint8*>(samples), count * 2) : -1;
+    const int sound = count > 0 && rate > 0 ? keepSound(spec, reinterpret_cast<const Uint8*>(samples), count * 2) : -1;
+    if (sound >= 0 && loopStart > 0) {
+        if (s_stream)
+            SDL_LockAudioStream(s_stream);
+        s_sounds[size_t(sound)].loopStart = size_t(int64_t(loopStart) * kRate / rate);
+        if (s_stream)
+            SDL_UnlockAudioStream(s_stream);
+    }
+    return sound;
 }
 
 int playSound(int sound, float volume, float pan, float pitch, bool loop, SoundGroup group)
@@ -237,6 +408,7 @@ int playSound(int sound, float volume, float pan, float pitch, bool loop, SoundG
         v.held = false;
         v.group = group;
         v.serial = ++s_serial & 0xFFFFF;
+        v.shaped = false;
         gains(volume, pan, v.left, v.right);
         number = voiceNumber(slot);
     }
@@ -328,6 +500,61 @@ float soundPitch(int sound)
         return 0;
     std::nth_element(pitches.begin(), pitches.begin() + ptrdiff_t(pitches.size() / 2), pitches.end());
     return pitches[pitches.size() / 2];
+}
+
+int playShapedSound(int sound, float volume, float pan, float pitch, bool loop, SoundGroup group,
+                    const VoiceShape& shape)
+{
+    const int number = playSound(sound, volume, pan, pitch, loop, group);
+    if (number < 0)
+        return number;
+    SDL_LockAudioStream(s_stream);
+    if (Voice* v = voiceOf(number)) {
+        v->shaped = true;
+        v->shape = shape;
+        v->stage = 0;
+        v->level = 640;  // (the chip's 0x280)
+        if (shape.attack == 0)
+            v->level = 0, v->stage = 1;
+        v->attackFactor = shape.attack < 0 ? 1.0 : std::pow(640.0, -1.0 / (double(kRate) * shape.attack / 1000.0));
+        v->steps[0] = stepFor(shape.decay1, 1024);
+        v->steps[1] = stepFor(shape.decay2, 1024);
+        v->steps[2] = stepFor(shape.release, 1024);
+        for (int k = 0; k < 4; k++)
+            v->filterSteps[k] = stepFor(shape.filterTimes[k], 1024);
+        v->filterStage = 0;
+        v->cutoff = shape.filterLevels[0];
+        v->out1 = v->out2 = 0;
+        v->coefficientsFor = -1;
+    }
+    SDL_UnlockAudioStream(s_stream);
+    return number;
+}
+
+void releaseVoice(int voice)
+{
+    if (!s_stream)
+        return;
+    SDL_LockAudioStream(s_stream);
+    if (Voice* v = voiceOf(voice)) {
+        if (!v->shaped)
+            v->sound = -1;
+        else {
+            v->stage = 3;
+            v->filterStage = 3;
+        }
+    }
+    SDL_UnlockAudioStream(s_stream);
+}
+
+void setVoicePitch(int voice, float pitch)
+{
+    if (!s_stream)
+        return;
+    SDL_LockAudioStream(s_stream);
+    if (Voice* v = voiceOf(voice))
+        v->pitch = std::clamp(pitch, 0.05f, 8.0f);
+    SDL_UnlockAudioStream(s_stream);
 }
 
 bool voicePlaying(int voice)

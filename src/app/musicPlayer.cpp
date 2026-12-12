@@ -16,6 +16,9 @@ constexpr int kMostVoices = 12;  // FUN_0049b5b6 looks among 12 samples
 // it below 1 (FUN_0049b0db): from the loudest, 8 steps, 133 ms
 constexpr float kReleaseStepsPerSecond = 60;
 constexpr float kReleaseStep = 16;
+// Ours, the Dreamcast's instruments: as many voices as its music needs (the
+// AICA has 64)
+constexpr int kMostDreamcastVoices = 40;
 
 // The frequency of a MIDI note (the game's table at 0x4E7F68: 8.18 Hz for
 // note 0, doubling every 12)
@@ -201,6 +204,8 @@ void MusicPlayer::endVoice(Voice& v, bool fadeOut)
         return;
     if (fadeOut && v.release < 0) {
         v.release = 0;
+        if (v.note >= 0)
+            releaseVoice(v.voice);  // the Dreamcast's: it dies at its instrument's pace
         return;
     }
     stopVoice(v.voice);
@@ -212,6 +217,10 @@ void MusicPlayer::apply(int slot, const MusicEvent& e)
     const SequencePlayer& p = slots_[slot].player;
     switch (e.kind) {
     case MusicEvent::NoteOn: {
+        if (dreamcast_) {
+            startDreamcastNote(slot, e);
+            break;
+        }
         // One note a channel: the one before stops
         for (Voice& v : voices_)
             if (v.slot == slot && v.channel == e.channel && v.release < 0)
@@ -241,7 +250,7 @@ void MusicPlayer::apply(int slot, const MusicEvent& e)
     }
     case MusicEvent::NoteOff:
         for (Voice& v : voices_)
-            if (v.slot == slot && v.channel == e.channel && v.release < 0)
+            if (v.slot == slot && v.channel == e.channel && v.release < 0 && (v.note < 0 || v.note == e.written))
                 endVoice(v, true);
         break;
     case MusicEvent::Volume:
@@ -249,8 +258,8 @@ void MusicPlayer::apply(int slot, const MusicEvent& e)
         // The notes of the channel playing follow (FUN_0049b906, FUN_0049b988)
         for (Voice& v : voices_)
             if (v.slot == slot && v.channel == e.channel && v.voice >= 0 && v.release < 0) {
-                v.volume = voiceVolume(slot, e.channel);
-                setVoiceVolume(v.voice, v.volume, voicePan(slot, e.channel));
+                v.volume = voiceVolume(slot, e.channel) * v.gain;
+                setVoiceVolume(v.voice, v.volume, std::clamp(voicePan(slot, e.channel) + v.panShift, 0.0f, 1.0f));
             }
         break;
     case MusicEvent::Stop:
@@ -260,6 +269,12 @@ void MusicPlayer::apply(int slot, const MusicEvent& e)
         break;
     case MusicEvent::Signal:
         signals_.push_back({ e.note, e.program });
+        break;
+    case MusicEvent::Bend:
+        // Heard only on the Dreamcast: its notes of the channel move
+        for (Voice& v : voices_)
+            if (v.slot == slot && v.channel == e.channel && v.voice >= 0 && v.note >= 0)
+                setVoicePitch(v.voice, bendPitch(v));
         break;
     }
     (void)p;
@@ -301,7 +316,9 @@ void MusicPlayer::step(float milliseconds)
     for (Voice& v : voices_) {
         if (v.voice >= 0 && !voicePlaying(v.voice))
             v.voice = -1;
-        if (v.voice >= 0 && v.release >= 0) {
+        if (v.voice >= 0 && v.release >= 0 && v.note >= 0)
+            v.release += milliseconds;  // the Dreamcast's: the mixer fades it, only its time kept
+        if (v.voice >= 0 && v.release >= 0 && v.note < 0) {
             v.release += milliseconds;
             const float steps = std::floor(v.release * kReleaseStepsPerSecond / 1000.0f);
             const float left = v.volume * 127.0f - kReleaseStep * steps;
@@ -313,4 +330,129 @@ void MusicPlayer::step(float milliseconds)
     }
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& v) { return v.voice < 0; }),
                   voices_.end());
+}
+
+void MusicPlayer::setDreamcast(bool on)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (dreamcast_ == on)
+        return;
+    dreamcast_ = on;
+    for (Voice& v : voices_)
+        endVoice(v, false);
+    voices_.clear();
+}
+
+int MusicPlayer::dreamcastSound(const MusicFile& file, int program, size_t layer, size_t split)
+{
+    if (dreamcastSounds_.find(file.name) == dreamcastSounds_.end())
+        playLogLine("            Dreamcast instruments of " + file.name + ": " + std::to_string(file.dreamcast.programs.size()));
+    std::map<int, int>& known = dreamcastSounds_[file.name];
+    const int key = program << 16 | int(layer) << 8 | int(split);
+    const auto found = known.find(key);
+    if (found != known.end())
+        return found->second;
+    const SampleSplit& s = file.dreamcast.programs[size_t(program)].layers[layer].splits[split];
+    const int sound = loadSoundSamples(s.samples.data(), int(s.samples.size()), 44100, s.loop ? int(s.loopStart) : 0);
+    known[key] = sound;
+    return sound;
+}
+
+void MusicPlayer::startDreamcastNote(int slot, const MusicEvent& e)
+{
+    voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& v) { return v.voice < 0; }),
+                  voices_.end());
+    const Slot& sl = slots_[slot];
+    if (sl.file < 0 || !sl.player.sequence)
+        return;
+    // A note with no strength lets the note go (as a note off)
+    if (e.velocity == 0) {
+        apply(slot, { MusicEvent::NoteOff, e.channel, 60, 0, e.written, 0 });
+        return;
+    }
+    const MusicFile& file = files_[size_t(sl.file)];
+    // The channel's MIDI program -> the instrument of the file, by the
+    // sequence's table (FUN_004982cf reads them)
+    int program = std::clamp(e.program, 0, 127);
+    const size_t table = size_t(sl.player.sequence->table);
+    if (table < file.tables.size())
+        program = file.tables[table][size_t(program)];
+    if (program == 0xFF || size_t(program) >= file.dreamcast.programs.size())
+        return;
+    // One note a channel, as the PC plays them: the one before is let go
+    // (the music never holds two at once in a channel, but a section that
+    // goes back to its loop skips the note off of a note still playing)
+    for (Voice& v : voices_)
+        if (v.slot == slot && v.channel == e.channel && v.release < 0)
+            endVoice(v, true);
+    const SampleProgram& instrument = file.dreamcast.programs[size_t(program)];
+    for (size_t l = 0; l < instrument.layers.size(); l++)
+        for (size_t s = 0; s < instrument.layers[l].splits.size(); s++) {
+            const SampleSplit& split = instrument.layers[l].splits[s];
+            if (e.written < split.lowNote || e.written > split.highNote || e.velocity < split.lowVelocity
+                || e.velocity > split.highVelocity || split.samples.empty())
+                continue;
+            // All voices taken: the one let go longest ago gives its place
+            // (else the oldest), as the Dreamcast's driver takes a channel
+            if (int(voices_.size()) >= kMostDreamcastVoices) {
+                auto oldest = std::max_element(voices_.begin(), voices_.end(), [](const Voice& a, const Voice& b) {
+                    return (a.release >= 0) != (b.release >= 0) ? b.release >= 0 : a.release < b.release;
+                });
+                if (oldest->release < 0)
+                    oldest = voices_.begin();
+                endVoice(*oldest, false);
+                voices_.erase(oldest);
+            }
+            const int sound = dreamcastSound(file, program, l, s);
+            if (sound < 0)
+                continue;
+            Voice v;
+            v.slot = slot;
+            v.channel = e.channel;
+            v.note = e.written;
+            v.bendUp = instrument.layers[l].bendUp;
+            v.bendDown = instrument.layers[l].bendDown;
+            // Its pitch: its sample sounds its base note at 44100 a second,
+            // and the note is played an octave down, as on the PC (the
+            // Dreamcast's samples of the ambient sounds are the PC's ones
+            // made shorter: they match the PC's pitch so, not a written note)
+            v.pitch = std::pow(2.0f, (float(e.note - split.baseNote) + float(split.fineTune) / 256.0f) / 12.0f);
+            // How its velocity makes it quieter is ours (as the MIDI makers
+            // do: the square of it)
+            const float strength = float(std::clamp(e.velocity, 0, 127)) / 127.0f;
+            v.gain = strength * strength * float(split.level) / 255.0f
+                     * (split.directLevel > 0 ? std::pow(10.0f, -3.0f * float(15 - split.directLevel) / 20.0f) : 0.0f);
+            // A side of the chip's pan: the other side 3 dB lower a step
+            v.panShift = (split.pan < 0 ? -0.5f : 0.5f) * (1.0f - std::pow(2.0f, -float(std::abs(split.pan)) / 2.0f));
+            // Its loudness and filter, by its rates for this pitch
+            VoiceShape shape;
+            const auto rate = [&](int r) { return aicaEffectiveRate(r, split.keyScale, v.pitch); };
+            shape.attack = aicaAttackMilliseconds(rate(split.attackRate));
+            shape.decay1 = aicaDecayMilliseconds(rate(split.decay1Rate));
+            shape.decayLevel = float(split.decayLevel << 5);
+            shape.decay2 = aicaDecayMilliseconds(rate(split.decay2Rate));
+            shape.release = aicaDecayMilliseconds(rate(split.releaseRate));
+            shape.filter = split.filter;
+            static const int kResonance[32] = { 2048,  1536,  1024,  512,   0,     -256,  -512,  -768,
+                                                -1024, -1280, -1536, -1792, -2048, -2176, -2304, -2432,
+                                                -2560, -2688, -2816, -2944, -3072, -3136, -3200, -3264,
+                                                -3328, -3392, -3456, -3520, -3584, -3648, -3712, -3776 };
+            shape.resonance = kResonance[split.resonance & 31];
+            for (int k = 0; k < 5; k++)
+                shape.filterLevels[k] = split.filterLevels[k];
+            for (int k = 0; k < 4; k++)
+                shape.filterTimes[k] = aicaDecayMilliseconds(rate(split.filterRates[k]));
+            v.volume = voiceVolume(slot, e.channel) * v.gain;
+            const float pan = std::clamp(voicePan(slot, e.channel) + v.panShift, 0.0f, 1.0f);
+            v.voice = playShapedSound(sound, v.volume, pan, bendPitch(v), split.loop, SoundGroup::Music, shape);
+            if (v.voice >= 0)
+                voices_.push_back(v);
+        }
+}
+
+float MusicPlayer::bendPitch(const Voice& v) const
+{
+    const int bend = v.slot >= 0 ? slots_[v.slot].player.bend[v.channel] : 8192;
+    const float semitones = float(bend - 8192) / 8192.0f * float(bend >= 8192 ? v.bendUp : v.bendDown);
+    return v.pitch * std::pow(2.0f, semitones / 12.0f);
 }

@@ -67,6 +67,9 @@ struct GameSettings {
     bool fineFlashlight = true;
     // Ours (F1): a fine film grain over the game
     bool filmGrain = true;
+    // Ours (F1): the music and the ambient sounds with the Dreamcast's
+    // instruments (in the files of midi\; app/musicPlayer); off, the PC's
+    bool dreamcastMusic = false;
     // Ours (F1): the models' textures with mipmaps and anisotropic filtering
     bool anisotropicFiltering = true;
     GameControls controls = defaultGameControls();

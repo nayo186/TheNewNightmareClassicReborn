@@ -4,7 +4,9 @@
 // midi\ the scripts load (function 93), up to 5 sequences at once (94; the
 // game's slots) stepped by its sequencer (core/musicSequencer) and their
 // notes played with the instruments of the executable's tables
-// (core/soundBanks) on at most 12 voices of the mixer (FUN_0049b5b6).
+// (core/soundBanks) on at most 12 voices of the mixer (FUN_0049b5b6); or,
+// ours, with the Dreamcast's instruments of each file (core/sampleBank) as
+// the Dreamcast plays them: every note as written, whole chords.
 // As in the game (its sequencer is a timer, 200 times a second, FUN_004987f2),
 // the music goes on its own clock, on a thread of its own, not frame by
 // frame: a slow frame (a camera loading its background) does not hold it.
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -64,6 +67,10 @@ public:
     // where it is
     void frameStart();
 
+    // Ours: the Dreamcast's instruments instead of the PC's (from the next
+    // notes; the ones playing stop)
+    void setDreamcast(bool on);
+
     // The signals the sequences sent since the last call (number, value),
     // for the game's numbered scripts 32000 + number (FUN_0044b6dc)
     std::vector<std::pair<int, int>> takeSignals();
@@ -74,6 +81,13 @@ private:
         int slot = -1, channel = -1;
         float volume = 0;   // 0..1 it was started with
         float release = -1; // >= 0: fading out after its note off (milliseconds so far)
+        // The Dreamcast's (shaped by the mixer as its chip does): its note
+        // as written (-1: the PC's), how loud and how far to a side its
+        // split makes it, its pitch without a bend and how far a bend
+        // moves it (semitones up and down)
+        int note = -1;
+        float gain = 1, panShift = 0, pitch = 1;
+        int bendUp = 2, bendDown = 2;
     };
     struct Slot {
         SequencePlayer player;
@@ -86,10 +100,17 @@ private:
     float voiceVolume(int slot, int channel) const;
     float voicePan(int slot, int channel) const;
     void endVoice(Voice& v, bool fadeOut);
+    void startDreamcastNote(int slot, const MusicEvent& event);
+    float bendPitch(const Voice& v) const;
+    int dreamcastSound(const MusicFile& file, int program, size_t layer, size_t split);
 
     const SoundBanks* banks_ = nullptr;
     std::function<int(const std::string&)> sampleNamed_;
     std::deque<MusicFile> files_;  // (a deque: the players point into it)
+    bool dreamcast_ = false;
+    // The Dreamcast's samples given to the mixer, by file, program, layer
+    // and split (kept: a file loaded again uses them again)
+    std::map<std::string, std::map<int, int>> dreamcastSounds_;
     Slot slots_[kSlots];
     std::vector<Voice> voices_;
     std::vector<std::pair<int, int>> signals_;

@@ -29,6 +29,7 @@ const char* const kTexts[int(OwnText::Count)][3] = {
     { "Improved flashlight", "Linterna mejorada", "Lampe am\xE9lior\xE9" "e" },
     { "Anisotropic filtering", "Filtro anis\xF3" "tropo", "Filtrage anisotrope" },
     { "Film grain", "Granulado", "Grain de film" },
+    { "Dreamcast music", "M\xFAsica de Dreamcast", "Musique Dreamcast" },
     { "Export backgrounds and masks", "Exportar fondos y m\xE1" "scaras", "Exporter d\xE9" "cors et masques" },
     { "Export model textures", "Exportar texturas de modelos", "Exporter les textures des mod\xE8" "les" },
     { "Close", "Cerrar", "Fermer" },
@@ -88,6 +89,7 @@ const char* const kRussian[int(OwnText::Count)] = {
     "\xD3\xEB\xF3\xF7\xF8\xE5\xED\xED\xFB\xE9 \xF4\xEE\xED\xE0\xF0\xFC",
     "\xC0\xED\xE8\xE7\xEE\xF2\xF0\xEE\xEF\xED\xE0\xFF \xF4\xE8\xEB\xFC\xF2\xF0\xE0\xF6\xE8\xFF",
     "\xC7\xE5\xF0\xED\xE8\xF1\xF2\xEE\xF1\xF2\xFC",
+    "\xCC\xF3\xE7\xFB\xEA\xE0 Dreamcast",
     "\xDD\xEA\xF1\xEF\xEE\xF0\xF2 \xF4\xEE\xED\xEE\xE2 \xE8 \xEC\xE0\xF1\xEE\xEA",
     "\xDD\xEA\xF1\xEF\xEE\xF0\xF2 \xF2\xE5\xEA\xF1\xF2\xF3\xF0 \xEC\xEE\xE4\xE5\xEB\xE5\xE9",
     "\xC7\xE0\xEA\xF0\xFB\xF2\xFC",
@@ -110,7 +112,7 @@ const char* const kRussian[int(OwnText::Count)] = {
     "\xC8\xED\xF1\xF2\xF0\xF3\xEC\xE5\xED\xF2\xFB",
     "\xD4\xEE\xF0\xEC\xE0\xF2",
 };
-static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == 45, "a Russian text for each text");
+static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == 46, "a Russian text for each text");
 
 // Portuguese (Latin-1, of Brazil, as the CD edition's own texts), in the same order
 const char* const kPortuguese[int(OwnText::Count)] = {
@@ -138,6 +140,7 @@ const char* const kPortuguese[int(OwnText::Count)] = {
     "Lanterna melhorada",
     "Filtragem anisotr\xF3pica",
     "Granula\xE7\xE3o",
+    "M\xFAsica do Dreamcast",
     "Exportar cen\xE1rios e m\xE1scaras",
     "Exportar texturas dos modelos",
     "Fechar",
@@ -160,7 +163,7 @@ const char* const kPortuguese[int(OwnText::Count)] = {
     "Ferramentas",
     "Propor\xE7\xE3o",
 };
-static_assert(sizeof(kPortuguese) / sizeof(kPortuguese[0]) == 45, "a Portuguese text for each text");
+static_assert(sizeof(kPortuguese) / sizeof(kPortuguese[0]) == 46, "a Portuguese text for each text");
 
 } // namespace
 

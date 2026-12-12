@@ -33,6 +33,7 @@ enum class OwnText {
     FineFlashlight,
     AnisotropicFiltering,
     FilmGrain,
+    DreamcastMusic,
     ExportBackgrounds,
     ExportTextures,
     Close,

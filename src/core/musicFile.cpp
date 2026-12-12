@@ -1,5 +1,6 @@
 #include "musicFile.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -62,5 +63,10 @@ bool loadMusicFile(const std::string& dataFolder, const std::string& name, Music
         seq.events = 16 + 4 * size_t(marks);
         out.sequences.push_back(std::move(seq));
     }
+    // The Dreamcast's instruments, after the sequences
+    static const uint8_t kBank[4] = { 'S', 'M', 'P', 'B' };
+    const auto bank = std::search(d.begin() + long(std::min(p, d.size())), d.end(), kBank, kBank + 4);
+    if (bank != d.end())
+        readSampleBank(&*bank, size_t(d.end() - bank), out.dreamcast);
     return true;
 }

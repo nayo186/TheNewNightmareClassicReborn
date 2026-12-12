@@ -967,3 +967,16 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasó**: en las primeras pruebas, (1) con el héroe cerca de la cámara (invernadero del nivel 1) se le cortaba la cabeza arriba, porque la franja solo seguía su centro con una zona tranquila; (2) en el inventario y el mapa los lados borrosos no salían (negro), porque el borrado de color de la vista de la imagen ignora el recorte y los tapaba; (3) en Video, con la fila nueva «Aspect», «BACK» quedaba encima de la línea de ayuda.
 - **Arreglo**: (1) se proyectan la cabeza y los pies y la franja nunca los deja fuera (con un margen); (2) con lados borrosos, esa vista no borra el color; (3) las filas de Video empiezan una fila más arriba.
 - **Cómo se comprobó**: capturas en 1280 × 720 del nivel 1 (Carnby, andando, con la linterna mirando arriba y abajo), del comienzo de una partida nueva, del nivel 30 con Aline, del inventario, del mapa, de la pausa, de Video y de los vídeos y menús del título.
+
+## La música: una parte pedida otra vez tocaba antes otra (2026-12-12)
+
+- **Qué pasaba**: en el nivel 131 (cámara 23, al aparecer los monstruos) el juego pide la parte 5 de la música y, una décima de segundo después, otra vez la 6, la que ya sonaba. El nuestro guardaba la 6 a la espera y tocaba antes una vuelta entera de la 5; el juego original se queda en la 6 (la última petición pisa a la anterior).
+- **Arreglo**: pedir la parte que ya suena anula lo que esperaba (`chooseSection`). La espera propia (que no se pierda una parte pedida antes de llegar a la anterior) sigue para las partes de verdad distintas.
+- **Cómo se comprobó**: comparando con el reproductor del ejecutable (`FUN_004987f2`, `FUN_00499589`, decompilados de nuevo); el resto de sus reglas (saltos, repeticiones, tamaños de cada evento, reloj) coincidía.
+
+## Música de Dreamcast: una octava arriba (2026-12-12, antes de publicarla)
+
+- **Qué pasaba**: la primera versión tocaba cada nota como está escrita sobre la nota base de cada zona; toda la música sonaba una octava más aguda. Además se tomó por curva de fuerza un byte que es un número de orden (0, 1, 2... en cada archivo).
+- **Arreglo**: la nota − 12, como en el PC (comprobado con las muestras de ambiente, que son las mismas grabaciones en las dos versiones); la fuerza siempre recta.
+- **Cómo se comprobó**: duración de las muestras de `Sound2` frente a las de Dreamcast y la nota en que cada versión las toca a su velocidad propia; grabando la música con `--record-music` (altura y agudos medidos).
+

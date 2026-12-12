@@ -785,3 +785,14 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - La otra causa, en el codo y el cuello: el juego ilumina cada punto desde la posición de su hueso, así que la luz salta donde cambia el hueso. Iluminar desde cada punto no sirve aquí (la luz propia del héroe está casi dentro de su cuerpo: desde la piel queda detrás y lo deja a oscuras); mezclar esas posiciones de hueso con las de los vecinos (cuatro veces) da el paso gradual y conserva la luz del juego.
 - Probar siempre con los dos personajes, de frente a la cámara y en las mismas posturas: con uno solo de espaldas no se ve la mitad de los problemas.
 - Antes de corregir un "corte" en la piel, aislar la causa: pintar el modelo de un color liso (sin textura) separa la luz del dibujo. En el hombro de Aline los colores de la textura a los dos lados de la unión eran iguales (medido en el registro) y el corte venía de la luz; igualar el color de las costuras de la textura no cambió nada y se quitó. Si tras varias pruebas no hay mejora visible, dejarlo: el resto de la mejora ya era claramente mejor.
+
+## La música de otra consola escondida en los archivos de PC (2026-12-12)
+
+- Los ports de esa época suelen traer datos de las otras versiones sin usar. Antes de pedir imágenes de disco, comparar archivos: aquí los de música eran idénticos en PC y Dreamcast y llevaban al final los instrumentos de Dreamcast (`SMPB`), que el PC salta. La opción no necesita nada del jugador.
+- Para un chip de sonido, los emuladores de código abierto son la mejor documentación de los tiempos de sus envolventes y de su filtro: se leen como referencia y se escribe el código propio.
+- Antes de afirmar qué falta, recorrer todos los datos: contar qué eventos, controles e instrumentos se usan de verdad. Así salieron el filtro (1.090 de 1.228), las subidas lentas y 19.180 desviaciones de tono; y se vio que el eco del chip casi no se usa (lo que se había dado por hecho al principio).
+- La altura de una muestra se puede deducir mal por una octava. Si las dos versiones comparten grabaciones (aquí los ambientes), comparar su largo y la nota en que cada una la toca resuelve la octava sin escuchar.
+- Un campo cuyos valores van 0, 1, 2, 3... en orden dentro de cada archivo es un índice, no un parámetro: mirar la distribución de un campo antes de darle un sentido.
+- Grabar en un WAV la mezcla de la música durante una prueba (aunque vaya sin sonido) permite medir lo que se cambia (volumen, agudos, notas fijas) sin molestar al jugador. Para lo que solo pasa jugando (una música que empieza tras una escena de la historia), grabar la salida de Windows mientras el jugador juega.
+- Una nota «colgada» se buscó primero en la partitura (notas sin soltar al saltar de sección): no había ninguna en 2.376 marcas. Comprobarlo con los datos antes de dar una causa por buena.
+

@@ -83,6 +83,8 @@ GameSettings loadSettings()
             s.lipSync = a != 0;
         else if (name == "fineflashlight")
             s.fineFlashlight = a != 0;
+        else if (name == "dreamcastmusic")
+            s.dreamcastMusic = a != 0;
         else if (name == "filmgrain")
             s.filmGrain = a != 0;
         else if (name == "anisotropicfiltering")
@@ -119,6 +121,7 @@ bool saveSettings(const GameSettings& s)
     out << "lipsync=" << (s.lipSync ? 1 : 0) << "\n";
     out << "fineflashlight=" << (s.fineFlashlight ? 1 : 0) << "\n";
     out << "filmgrain=" << (s.filmGrain ? 1 : 0) << "\n";
+    out << "dreamcastmusic=" << (s.dreamcastMusic ? 1 : 0) << "\n";
     out << "anisotropicfiltering=" << (s.anisotropicFiltering ? 1 : 0) << "\n";
     if (!s.gameFolder.empty())
         out << "game=" << s.gameFolder << "\n";

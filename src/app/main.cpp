@@ -8270,8 +8270,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         playLogLine("tools menu: " + std::string(step < 0 ? "up" : step > 0 ? "down" : "") + (choose ? " choose" : "")
                     + (close ? " close" : ""));
     // HD backgrounds, HD textures, lip sync, improved flashlight,
-    // anisotropic, film grain, export backgrounds, export textures, close
-    constexpr int kRows = 9;
+    // anisotropic, film grain, Dreamcast music, export backgrounds, export
+    // textures, close
+    constexpr int kRows = 10;
     v.toolsRow = (v.toolsRow + step + kRows * 8) % kRows;
     // The mouse: over a button it is the chosen one; let go on it, chosen
     ToolsMenuMouse mouse;
@@ -8294,6 +8295,7 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
                      text(OwnText::AnisotropicFiltering) + ": "
                          + text(v.settings.anisotropicFiltering ? OwnText::On : OwnText::Off),
                      text(OwnText::FilmGrain) + ": " + text(v.settings.filmGrain ? OwnText::On : OwnText::Off),
+                     text(OwnText::DreamcastMusic) + ": " + text(v.settings.dreamcastMusic ? OwnText::On : OwnText::Off),
                      text(OwnText::ExportBackgrounds), text(OwnText::ExportTextures), text(OwnText::Close) };
     view.chosen = v.toolsRow;
     const BackgroundExport& e = v.backgroundExport;
@@ -8373,7 +8375,14 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
                                                  : "film grain ")
                        + (on ? "on" : "off"));
     }
+    // The Dreamcast's instruments for the music, or the PC's
     if (choose && v.toolsRow == 6) {
+        v.settings.dreamcastMusic = !v.settings.dreamcastMusic;
+        saveSettings(v.settings);
+        v.music.setDreamcast(v.settings.dreamcastMusic);
+        playLog(v, std::string("Dreamcast music ") + (v.settings.dreamcastMusic ? "on" : "off"));
+    }
+    if (choose && v.toolsRow == 7) {
         v.backgroundExport.start(v.data);
         // And the menus' pictures (a few, at once; ours)
         const std::string menus = userDataFolder() + "\\Exports\\Menus";
@@ -8381,9 +8390,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         std::filesystem::create_directories(std::filesystem::u8path(menus), error);
         playLog(v, "menu pictures exported: " + std::to_string(exportMenuPictures(v.menu, menus)));
     }
-    if (choose && v.toolsRow == 7)
+    if (choose && v.toolsRow == 8)
         v.textureExport.start(v.data);
-    if (toggle || close || (choose && v.toolsRow == 8)) {
+    if (toggle || close || (choose && v.toolsRow == 9)) {
         v.toolsOpen = false;
         hideToolsMenu();
         if (v.menu.screen == MenuScreen::Playing)
@@ -9009,6 +9018,7 @@ int main(int argc, char* argv[])
     float startAt[3] = {};
     int startAtGiven = 0;  // how many of x, y, z
     std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test (",N": the script after it)
+    std::string recordMusicTo;  // --record-music: the music of a test kept in that WAV
     bool originalKeys = false;
     bool rendererCheck = false;
     std::string language;  // --language: a pack of UserData\Languages (French.language)
@@ -9050,6 +9060,8 @@ int main(int argc, char* argv[])
             testSteps.start(argv[++i]);
         else if (std::strcmp(argv[i], "--test-shots") == 0 && i + 1 < argc)
             testSteps.shots = argv[++i];
+        else if (std::strcmp(argv[i], "--record-music") == 0 && i + 1 < argc)
+            recordMusicTo = argv[++i];
 #endif
     }
 
@@ -9155,6 +9167,8 @@ int main(int argc, char* argv[])
     if (startAudio())
         loadSoundBanks(viewer.data, viewer.soundBanks);
     applySoundSettings(viewer.settings);
+    if (!recordMusicTo.empty())
+        recordMusic(recordMusicTo);
     if (testSteps.running()) {
         muteAudio(true);
         viewer.settings.fullscreen = false;  // only for this run: never saved by a test
@@ -9162,6 +9176,7 @@ int main(int argc, char* argv[])
     applyVideoSettings(viewer.settings);
     applyDisplaySettings(viewer.settings);
     viewer.music.setup(&viewer.soundBanks, [&viewer](const std::string& name) { return sampleNamed(viewer, name); });
+    viewer.music.setDreamcast(viewer.settings.dreamcastMusic);
     if (loadGameFont(viewer.data, viewer.font))
         setOverlayImage(viewer.font.width, viewer.font.height, viewer.font.rgba.data());
     // Without a level asked for, the game starts at its title
