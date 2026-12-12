@@ -256,6 +256,17 @@ struct Viewer {
     bool shown = false;
     ViewScene scene;
     bool sceneShown = false;
+    // Ours (Video's 16:9): the picture shown is the camera's (else a picture
+    // on the whole screen: the inventory, a book, a puzzle, a video), or some
+    // picture at all since the title; the row of the camera's picture in the
+    // middle of a wide window (-1: none yet, jump to the hero) and the camera
+    // it was for
+    bool pictureIsCamera = false;
+    bool pictureShown = false;
+    float wideCenter = -1.0f;
+    int wideCamera = -1;
+    // The height of the video's own picture (in the middle of the 640 x 480)
+    int movieHeight = 0;
     bool highlight = false;
     // The window's title tells what is shown (level, camera, animation...):
     // only when started on a level to test it (--level)
@@ -726,6 +737,19 @@ const SkeletonModel* effectModel(const Viewer& v, int number)
     return model >= 0 && size_t(model) < v.levelModels.size() ? &v.levelModels[size_t(model)] : nullptr;
 }
 
+// Ours (16:9, showWideView): the hero's middle above the feet, how far ahead
+// the beam is looked at and how much of it counts, the band in the middle
+// (rows of the 640 x 480 above and below its middle) where the view stays
+// still, and how fast it follows (milliseconds)
+constexpr float kWideHeroMiddle = 90.0f;
+constexpr float kWideHeroHead = 185.0f;  // the top of the head above the feet
+constexpr float kWideMargin = 12.0f;     // rows kept above the head and under the feet
+constexpr float kWideBeamLook = 300.0f;
+constexpr float kWideBeamShare = 0.3f;
+constexpr float kWideBand = 50.0f;
+constexpr float kWideFollow = 250.0f;
+constexpr float kWideCatch = 120.0f;   // after the hero when he would be out of it
+
 void playLog(const Viewer& v, const std::string& what)
 {
     char line[256];
@@ -936,6 +960,7 @@ void showCamera(Viewer& v)
         if (litWidth != width || litHeight != height)
             lit.rgba = resizePicture(lit.rgba, litWidth, litHeight, width, height);
         setPictures(width, height, dark.rgba.data(), lit.rgba.data());
+        v.pictureIsCamera = v.pictureShown = true;
         if (!own.empty())
             playLogLine("custom background:" + own + " (" + std::to_string(width) + "x" + std::to_string(height) + ")");
     }
@@ -1082,7 +1107,112 @@ void turnLikeBone(const float angles[3], float out[9])
 
 // The pieces of a character to draw: its body with its skeleton in a pose and
 // the parts it holds at its wrists
-std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<BoneMatrix>& bones, bool flash = false)
+// Ours (the improved flashlight), for the hero: how much the light on him is
+// smoothed (placePieces' wrap: the light fading over a side turning away),
+// and how many times its normals and the places its points are lit from are
+// blended with their neighbours' (blendAroundPoints)
+constexpr float kLightWrap = 0.4f;
+constexpr int kNormalBlends = 2, kAnchorBlends = 4;
+
+// The neighbours of each point of a model, those at the same place counted
+// as one (the seams of its texture); worked out once for each model
+struct ModelNeighbours {
+    std::vector<uint32_t> group;                // each point's place
+    std::vector<std::vector<uint32_t>> around;  // each place's neighbours
+};
+const ModelNeighbours& modelNeighbours(const SkeletonModel& model)
+{
+    static std::map<const SkeletonModel*, ModelNeighbours> known;
+    ModelNeighbours& n = known[&model];
+    const size_t count = model.vertices.size();
+    if (n.group.size() == count)
+        return n;
+    n.group.assign(count, 0);
+    std::map<std::array<int, 3>, uint32_t> places;
+    for (size_t k = 0; k < count; k++) {
+        const ModelVertex& v = model.vertices[k];
+        const std::array<int, 3> at = { int(std::lround(v.x * 10)), int(std::lround(v.y * 10)), int(std::lround(v.z * 10)) };
+        n.group[k] = places.emplace(at, uint32_t(places.size())).first->second;
+    }
+    n.around.assign(places.size(), {});
+    for (const ModelMaterial& material : model.materials)
+        for (size_t t = 0; t + 2 < material.triangles.size(); t += 3)
+            for (int a = 0; a < 3; a++) {
+                const uint32_t p = material.triangles[t + size_t(a)], q = material.triangles[t + size_t((a + 1) % 3)];
+                if (p >= count || q >= count || n.group[p] == n.group[q])
+                    continue;
+                n.around[n.group[p]].push_back(n.group[q]);
+                n.around[n.group[q]].push_back(n.group[p]);
+            }
+    for (std::vector<uint32_t>& list : n.around) {
+        std::sort(list.begin(), list.end());
+        list.erase(std::unique(list.begin(), list.end()), list.end());
+    }
+    return n;
+}
+
+// Three numbers of each point of a model (a normal, a place) blended with
+// their neighbours' so many times: what changed at once from a point to the
+// next changes over a few triangles
+void blendAroundPoints(const ModelNeighbours& n, std::vector<std::array<float, 3>>& values, int rounds)
+{
+    const size_t count = n.group.size();
+    if (values.size() != count)
+        return;
+    std::vector<std::array<float, 3>> place(n.around.size(), { 0, 0, 0 }), next(place.size());
+    std::vector<int> points(n.around.size(), 0);
+    for (size_t k = 0; k < count; k++) {
+        points[n.group[k]]++;
+        for (int i = 0; i < 3; i++)
+            place[n.group[k]][size_t(i)] += values[k][size_t(i)];
+    }
+    for (size_t g = 0; g < place.size(); g++)
+        for (float& f : place[g])
+            f /= float(std::max(points[g], 1));
+    for (int round = 0; round < rounds; round++) {
+        for (size_t g = 0; g < place.size(); g++)
+            for (size_t i = 0; i < 3; i++) {
+                float sum = place[g][i];
+                for (uint32_t o : n.around[g])
+                    sum += place[o][i];
+                next[g][i] = sum / float(1 + n.around[g].size());
+            }
+        place.swap(next);
+    }
+    for (size_t k = 0; k < count; k++)
+        values[k] = place[n.group[k]];
+}
+
+// Ours (the improved flashlight): the hero lit smoothly. Its few triangles
+// turn their normals sharply from a point to the next, and the light fell on
+// them in pieces (around the eyes): its normals are blended with their
+// neighbours' (as "smooth shading" in 3D programs). And the game lights it
+// bone by bone (each point from where its bone is): at the elbow or the neck
+// the light changed at once; the places they are lit from are blended too
+void blendHeroLight(const SkeletonModel& model, std::vector<ModelVertex>& vertices, std::vector<float>& anchors)
+{
+    const ModelNeighbours& n = modelNeighbours(model);
+    if (vertices.size() != n.group.size() || anchors.size() != 3 * n.group.size())
+        return;
+    std::vector<std::array<float, 3>> values(vertices.size());
+    for (size_t k = 0; k < vertices.size(); k++)
+        values[k] = { vertices[k].nx, vertices[k].ny, vertices[k].nz };
+    blendAroundPoints(n, values, kNormalBlends);
+    for (size_t k = 0; k < vertices.size(); k++) {
+        const float length = std::sqrt(values[k][0] * values[k][0] + values[k][1] * values[k][1] + values[k][2] * values[k][2]);
+        if (length > 1e-6f)
+            vertices[k].nx = values[k][0] / length, vertices[k].ny = values[k][1] / length, vertices[k].nz = values[k][2] / length;
+    }
+    for (size_t k = 0; k < vertices.size(); k++)
+        values[k] = { anchors[3 * k], anchors[3 * k + 1], anchors[3 * k + 2] };
+    blendAroundPoints(n, values, kAnchorBlends);
+    for (size_t k = 0; k < vertices.size(); k++)
+        for (size_t i = 0; i < 3; i++)
+            anchors[3 * k + i] = values[k][i];
+}
+
+std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<BoneMatrix>& bones, bool flash = false,
+                                      bool blendLight = false)
 {
     std::vector<PosedPiece> pieces(1);
     pieces[0].model = &c.model;
@@ -1094,6 +1224,8 @@ std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<Bone
         for (uint32_t k = c.model.bones[b].firstVertex; k < c.model.bones[b].endVertex && k < pieces[0].vertices.size(); k++)
             for (int i = 0; i < 3; i++)
                 pieces[0].anchors[3 * size_t(k) + size_t(i)] = bones[b].m[3][i];
+    if (blendLight)
+        blendHeroLight(c.model, pieces[0].vertices, pieces[0].anchors);
     const struct {
         const std::vector<HeldPart>& parts;
         size_t chosen;
@@ -1274,8 +1406,10 @@ std::vector<float> shadowVolumes(const std::vector<PosedPiece>& pieces, const Vi
 }
 
 // How much of a light a side takes (lightModelVertices, 0x41AA80): from
-// where its bone is and facing the way of its normal (world)
-float pointLightStrength(const PointLight& light, const float from[3], const float normal[3])
+// where its bone is and facing the way of its normal (world). wrap (ours, the
+// improved flashlight): the light fading over the side turning away instead
+// of cut at once where it stops facing it (0: as the game)
+float pointLightStrength(const PointLight& light, const float from[3], const float normal[3], float wrap = 0.0f)
 {
     const float way[3] = { light.place[0] - from[0], light.place[1] - from[1], light.place[2] - from[2] };
     const float distance2 = way[0] * way[0] + way[1] * way[1] + way[2] * way[2];
@@ -1295,11 +1429,17 @@ float pointLightStrength(const PointLight& light, const float from[3], const flo
     float facing = normal[0] * way[0] + normal[1] * way[1] + normal[2] * way[2];
     if (length > 0)
         facing /= length;
+    if (wrap > 0) {
+        // A soft edge with no more light overall: (f + w) / (1 + w), squared
+        const float soft = std::max((facing + wrap) / (1.0f + wrap), 0.0f);
+        facing = soft * soft;
+    }
     return std::max(facing * closeness, 0.0f);
 }
 
+// wrap: pointLightStrength's (ours, the improved flashlight)
 void placePieces(const std::vector<PosedPiece>& pieces, const ViewScene& scene, int light = 0,
-                 const std::vector<PointLight>& lights = {})
+                 const std::vector<PointLight>& lights = {}, float wrap = 0.0f)
 {
     // With a mirror the game puts them flat on the floor (FUN_00489f30)
     if (scene.mirror.on) {
@@ -1346,7 +1486,7 @@ void placePieces(const std::vector<PosedPiece>& pieces, const ViewScene& scene, 
                         from[i] = m[3 * i] * a[0] + m[3 * i + 1] * a[1] + m[3 * i + 2] * a[2] + piece.place[i];
                 }
                 for (const PointLight& point : lights) {
-                    const float strength = pointLightStrength(point, from, turned);
+                    const float strength = pointLightStrength(point, from, turned, wrap);
                     for (int i = 0; i < 3; i++)
                         added[i] += strength * point.colour[i];
                 }
@@ -4889,6 +5029,8 @@ void showLight(Viewer& v)
         worldDirectionToCamera(v.scene, v.beamAim, aim);
     }
     setFlashlight(on, place, aim, v.beamShape.reach, v.beamShape.coneSquared, v.beamColour);
+    // Ours (the improved flashlight): the beam seen in the air
+    setBeamInAir(on && v.settings.fineFlashlight);
     // The beam seen in the camera's mirror (0x41C4A0: the flashlight turned
     // over by the mirror's matrix, the scene's +0xAC)
     {
@@ -5287,6 +5429,14 @@ void placeFlare(Viewer& v, const HeldPart& hand, const BoneMatrix& wrist, const 
     }
 }
 
+// Ours (the improved flashlight): how much of the flare shows by how much
+// the lamp faces the camera: none up to 0.5, all of it from 0.9
+float smoothFacing(float facing)
+{
+    const float t = std::clamp((facing - 0.5f) / 0.4f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 void addFlareRects(Viewer& v, const HandLight& light, const float world[3], const float worldAim[3],
                    const float* clip)
 {
@@ -5315,8 +5465,11 @@ void addFlareRects(Viewer& v, const HandLight& light, const float world[3], cons
         v.flareRects.push_back({ x - 60, y - 3, 60, 6, 64 * u, lineTop, 0, lineBottom, streak, true });
     }
     // FLARE at half the facing, GLOW at that squared (the bytes of the hand's
-    // colour are red, green, blue)
-    const float half = std::min(1.0f, 0.5f * facing);
+    // colour are red, green, blue). Ours, with the improved flashlight: only
+    // as it points at the camera (the game's shows a little at any angle: a
+    // blurred patch on the body when it points down)
+    const float shown = v.settings.fineFlashlight ? smoothFacing(facing) : facing;
+    const float half = std::min(1.0f, 0.5f * shown);
     const float red = float(light.flareColour & 255), green = float((light.flareColour >> 8) & 255),
                 blue = float((light.flareColour >> 16) & 255);
     v.flareRects.push_back({ x - 48, y - 48, 96, 96, 0, 0, 64 * u, 64 * w, colour(red, green, blue, half), true });
@@ -5870,7 +6023,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
         poseSkeleton(character.model, animation, time, bones);
     // The character turns about z by its heading and stands with its feet at
     // its place
-    std::vector<PosedPiece> pieces = poseCharacter(character, bones, v.muzzleFlash > 0);
+    std::vector<PosedPiece> pieces = poseCharacter(character, bones, v.muzzleFlash > 0, v.settings.fineFlashlight);
     if (!pieces.empty())
         moveMouth(v, character.model, bones, pieces[0], 0);
     if (!heroOwnModelShown(v))
@@ -5908,7 +6061,7 @@ void updateCharacter(Viewer& v, uint32_t buttons, float frameMilliseconds)
     poseBolts(v, pieces);
     poseHeroObject(v, pieces);
     posePickup(v, pieces);
-    placePieces(pieces, v.scene, levelLit(v) ? 1 : 0, levelLights(v));
+    placePieces(pieces, v.scene, levelLit(v) ? 1 : 0, levelLights(v), v.settings.fineFlashlight ? kLightWrap : 0.0f);
 }
 
 // The hero in the water (FUN_0043a655 with FUN_00419136, FUN_004191f3): up
@@ -6439,6 +6592,7 @@ void openInventory(Viewer& v)
     showMenuScreen(v, MenuScreen::Inventory);
     inventorySound(v, 6);
     setPictures(640, 480, s.backdrop.data(), s.backdrop.data());
+    v.pictureIsCamera = false, v.pictureShown = true;
     setLight(1.0f);
     setFlashlight(false, std::array<float, 3>{}.data(), std::array<float, 3>{}.data(), kFlashlightReach);
     setForegroundMesh({}, {}, 0, 0, 0, nullptr);
@@ -6628,6 +6782,7 @@ void showBookPage(Viewer& v)
         setPictures(picture.width, picture.height, picture.rgba.data(), picture.rgba.data());
     else
         setPictures(640, 480, black.data(), black.data());
+    v.pictureIsCamera = false, v.pictureShown = true;
     setOverlay(bookRects(b));
 }
 
@@ -6660,6 +6815,7 @@ void backToInventory(Viewer& v)
     v.useBlocked = true;
     setOverlayImage(s.atlasWidth, s.atlasHeight, s.atlas.data(), true);
     setPictures(640, 480, s.backdrop.data(), s.backdrop.data());
+    v.pictureIsCamera = false, v.pictureShown = true;
     v.inventoryTextures = nullptr;
 }
 
@@ -7084,6 +7240,7 @@ void showLoading(Viewer& v)
     setOverlay(loadingRects(v.menu));
     int width = 0, height = 0;
     windowPixelSize(width, height);
+    setWideView(WideView::Off);
     drawFrame(width, height);
 }
 
@@ -7512,7 +7669,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         playMenuSound(v, sounds, 3);
         return true;
     }
-    if (p.screen == PauseScreen::Video && p.chosen < 7 && (left || right)) {
+    if (p.screen == PauseScreen::Video && p.chosen < 8 && (left || right)) {
         playMenuSound(v, sounds, 3);
         changeVideoSetting(v, p.chosen, left ? -1 : 1);
         return true;
@@ -7575,7 +7732,7 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         }
         break;
     case PauseScreen::Video:
-        if (chosen < 7) {
+        if (chosen < 8) {
             playMenuSound(v, sounds, 3);
             changeVideoSetting(v, chosen, 1);
         } else {
@@ -7630,8 +7787,9 @@ void showVideoSettings(Viewer& v)
     v.menu.fullscreen = v.settings.fullscreen;
     v.menu.antialiasing = v.settings.antialiasing;
     v.menu.softShadows = v.settings.softShadows;
+    v.menu.widescreen = v.settings.widescreen;
     v.menu.renderer = rendererChoiceName(v.settings.renderer);
-    // The same in both modes: the window 4:3 at the height, the whole
+    // The same in both modes: the window 4:3 (16:9) at the height, the whole
     // screen that height at its shape
     int width = 0, height = 0;
     if (!resolutionSize(v.settings, width, height))
@@ -7674,13 +7832,17 @@ void changeVideoSetting(Viewer& v, int which, int step)
         v.settings.resolution = nextResolution(v.settings.resolution, step);
         if (!v.settings.fullscreen)
             applyDisplaySettings(v.settings);
-    } else if (which == 2)
+    } else if (which == 2) {
+        v.settings.widescreen = !v.settings.widescreen;
+        if (!v.settings.fullscreen)
+            applyDisplaySettings(v.settings);  // the window takes the new shape
+    }    else if (which == 3)
         v.settings.antialiasing = nextAntialiasing(v.settings.antialiasing, step);
-    else if (which == 3)
-        v.settings.softShadows = !v.settings.softShadows;
     else if (which == 4)
-        v.settings.frameRate = nextFrameRate(v.settings.frameRate, step);
+        v.settings.softShadows = !v.settings.softShadows;
     else if (which == 5)
+        v.settings.frameRate = nextFrameRate(v.settings.frameRate, step);
+    else if (which == 6)
         v.settings.verticalSync = !v.settings.verticalSync;
     else
         switchRenderer(v, step < 0 ? previousRendererChoice(v.settings.renderer) : nextRendererChoice(v.settings.renderer));
@@ -7689,9 +7851,107 @@ void changeVideoSetting(Viewer& v, int which, int step)
     saveSettings(v.settings);
 }
 
+// Ours (Video's 16:9): how this frame fills a window wider than 4:3. The
+// scene while playing: enlarged to the width of the window, the hero's middle
+// (and a little of where the flashlight looks) kept in a band in the middle of
+// what is seen: the view goes after them gently when they leave it, and jumps
+// at a change of camera. A picture on the whole screen (the inventory, books,
+// puzzles, the map over the scene): 4:3 with itself blurred at the sides.
+// The videos enlarged as the scene. The title's menus: 4:3 as the game
+enum class WideFrame { Scene, Picture, Menu, Movie };
+void showWideView(Viewer& v, WideFrame frame, float milliseconds)
+{
+    if (!v.settings.widescreen) {
+        setWideView(WideView::Off);
+        return;
+    }
+    // A video (640 x 320 between its black bands): enlarged as the scene, all
+    // of it seen; one taller than what is seen stays 4:3
+    if (frame == WideFrame::Movie) {
+        if (v.movieHeight > 0 && v.movieHeight <= 360)
+            setWideView(WideView::Zoomed, 240.0f);
+        else
+            setWideView(v.pictureShown ? WideView::Sides : WideView::Off);
+        return;
+    }
+    if (frame != WideFrame::Scene || !v.pictureIsCamera || !v.sceneShown) {
+        setWideView(frame != WideFrame::Menu && v.pictureShown ? WideView::Sides : WideView::Off);
+        return;
+    }
+    // The rows of the picture where the hero's middle and the beam's end are
+    auto row = [&](const float world[3], float& y) {
+        float c[3], x;
+        worldToCamera(v.scene, world, c);
+        if (c[1] <= 1.0f)
+            return false;
+        projectToPicture(v.scene, c, x, y);
+        return true;
+    };
+    float target = v.wideCenter >= 0.0f ? v.wideCenter : 240.0f;
+    const float middle[3] = { v.mover.x, v.mover.y, v.mover.z + kWideHeroMiddle };
+    float heroRow = 0.0f;
+    if (row(middle, heroRow)) {
+        target = heroRow;
+        float beamRow = 0.0f;
+        const float end[3] = { v.beamPlace[0] + v.beamAim[0] * kWideBeamLook, v.beamPlace[1] + v.beamAim[1] * kWideBeamLook,
+                               v.beamPlace[2] + v.beamAim[2] * kWideBeamLook };
+        if (v.beamOn && row(end, beamRow))
+            target += (std::clamp(beamRow, -240.0f, 720.0f) - heroRow) * kWideBeamShare;
+    }
+    // The whole hero inside what is seen: the rows the window shows of the
+    // picture enlarged (360 of the 480 at 16:9 and wider), a margin above the
+    // head and under the feet
+    int width = 0, height = 0;
+    windowPixelSize(width, height);
+    const float shown = width > 0 && height > 0
+                            ? std::min(480.0f, 480.0f * (4.0f / 3.0f) / std::min(float(width) / float(height), 16.0f / 9.0f))
+                            : 480.0f;
+    const float half = 0.5f * shown;
+    const float head[3] = { v.mover.x, v.mover.y, v.mover.z + kWideHeroHead };
+    const float feet[3] = { v.mover.x, v.mover.y, v.mover.z };
+    float headRow = 0.0f, feetRow = 0.0f;
+    if (row(head, headRow) && row(feet, feetRow)) {
+        const float top = std::min(headRow, feetRow) - kWideMargin, bottom = std::max(headRow, feetRow) + kWideMargin;
+        if (bottom - top <= shown)
+            target = std::clamp(target, bottom - half, top + half);
+        else
+            target = top + half;  // taller than what is seen: the head
+    }
+    target = std::clamp(target, 0.0f, 480.0f);
+    // A scene of the game (its cinema bands): the picture's middle, as the
+    // game frames it, at once (sliding there, the bands' edge was seen moving)
+    const bool cinema = v.bandsOn;
+    if (cinema)
+        target = 240.0f;
+    const int camera = v.cameras.empty() ? -1 : v.cameras[v.cameraIndex] + 1000 * currentLevel(v);
+    if (v.wideCenter < 0.0f || camera != v.wideCamera || cinema) {
+        v.wideCenter = target;  // a new camera or a scene: straight there
+        v.wideCamera = camera;
+    } else {
+        // Inside the band: still; outside, after it (most of the way in about
+        // half a second)
+        const float off = target - v.wideCenter;
+        const float beyond = off > kWideBand ? off - kWideBand : off < -kWideBand ? off + kWideBand : 0.0f;
+        const float share = 1.0f - std::exp(-milliseconds / kWideFollow);
+        v.wideCenter += beyond * share;
+        // The hero never out of it: if he is (running, or when a scene gives
+        // the game back with the view in the middle), after him quickly but
+        // still gently
+        if (headRow != feetRow) {
+            const float top = std::min(headRow, feetRow) - kWideMargin, bottom = std::max(headRow, feetRow) + kWideMargin;
+            if (bottom - top <= shown) {
+                const float inside = std::clamp(v.wideCenter, bottom - half, top + half);
+                v.wideCenter += (inside - v.wideCenter) * (1.0f - std::exp(-milliseconds / kWideCatch));
+            }
+        }
+    }
+    setWideView(WideView::Zoomed, v.wideCenter);
+}
+
 // The game ends and the title comes back (FUN_0044d344 with 3)
 void goToTitle(Viewer& v)
 {
+    v.pictureIsCamera = v.pictureShown = false;
     v.music.stopAll();
     stopAllVoices();
     holdVoices(false);
@@ -7823,11 +8083,12 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
             changeVideoSetting(v,
                                item == kDisplayMode   ? 0
                                : item == kResolution    ? 1
-                               : item == kAntialiasing  ? 2
-                               : item == kSoftShadows   ? 3
-                               : item == kFrameRate     ? 4
-                               : item == kVerticalSync  ? 5
-                                                        : 6,
+                               : item == kAspect        ? 2
+                               : item == kAntialiasing  ? 3
+                               : item == kSoftShadows   ? 4
+                               : item == kFrameRate     ? 5
+                               : item == kVerticalSync  ? 6
+                                                        : 7,
                                left ? -1 : 1);
         }
     } else if (m.screen == MenuScreen::Volume) {
@@ -8008,8 +8269,8 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     if (step != 0 || choose || close)
         playLogLine("tools menu: " + std::string(step < 0 ? "up" : step > 0 ? "down" : "") + (choose ? " choose" : "")
                     + (close ? " close" : ""));
-    // HD backgrounds, HD textures, lip sync, fine flashlight, anisotropic,
-    // film grain, export backgrounds, export textures, close
+    // HD backgrounds, HD textures, lip sync, improved flashlight,
+    // anisotropic, film grain, export backgrounds, export textures, close
     constexpr int kRows = 9;
     v.toolsRow = (v.toolsRow + step + kRows * 8) % kRows;
     // The mouse: over a button it is the chosen one; let go on it, chosen
@@ -8107,7 +8368,7 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         on = !on;
         saveSettings(v.settings);
         applyVideoSettings(v.settings);
-        playLog(v, std::string(v.toolsRow == 3   ? "fine flashlight "
+        playLog(v, std::string(v.toolsRow == 3   ? "improved flashlight "
                                : v.toolsRow == 4 ? "anisotropic filtering "
                                                  : "film grain ")
                        + (on ? "on" : "off"));
@@ -8235,6 +8496,7 @@ bool documentFrame(Viewer& v, const std::vector<int>& codes, const std::vector<K
             return false;
         }
         setPictures(picture.width, picture.height, picture.rgba.data(), picture.rgba.data());
+        v.pictureIsCamera = false, v.pictureShown = true;
         setForegroundMesh({}, {}, 0, 0, 0, nullptr);
         setModel({}, {});
         setLight(1.0f);
@@ -8482,6 +8744,7 @@ bool puzzleFrame(Viewer& v)
     }
     drawPuzzleView(v.puzzle, v.puzzlePicture);
     setPictures(640, 480, v.puzzlePicture.data(), v.puzzlePicture.data());
+    v.pictureIsCamera = false, v.pictureShown = true;
     showPuzzleObjects(v);
     return true;
 }
@@ -8496,7 +8759,9 @@ bool startNextMovie(Viewer& v)
             v.moviePlaying = true;
             v.movieSince = milliseconds();
             v.movieFrame.assign(size_t(640) * 480, 0xFF000000u);
+            v.movieHeight = 0;
             setPictures(640, 480, v.movieFrame.data(), v.movieFrame.data());
+            v.pictureIsCamera = false, v.pictureShown = true;
             setForegroundMesh({}, {}, 0, 0, 0, nullptr);
             setModel({}, {});
             setLight(1.0f);
@@ -8565,10 +8830,12 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
     std::vector<uint32_t> picture;
     if (videoPicture(double(milliseconds() - v.movieSince), width, height, picture) && width <= 640 && height <= 480) {
         const int top = (480 - height) / 2, left = (640 - width) / 2;
+        v.movieHeight = height;
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
                 v.movieFrame[size_t(top + y) * 640 + size_t(left + x)] = picture[size_t(y) * size_t(width) + size_t(x)] | 0xFF000000u;
         setPictures(640, 480, v.movieFrame.data(), v.movieFrame.data());
+        v.pictureIsCamera = false, v.pictureShown = true;
     }
     bool skip = false;
     if (v.movieQueue.front().second && milliseconds() - v.movieSince > 300) {
@@ -8996,6 +9263,7 @@ int main(int argc, char* argv[])
             keys.clear();
             windowPixelSize(width, height);
             lastFrame = milliseconds();
+            showWideView(viewer, WideFrame::Movie, 16.0f);
             drawFrame(width, height);
             continue;
         }
@@ -9123,6 +9391,11 @@ int main(int argc, char* argv[])
                 viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
+            showWideView(viewer, viewer.menu.screen == MenuScreen::Pause ? WideFrame::Scene
+                                 : viewer.menu.screen == MenuScreen::Inventory || viewer.menu.screen == MenuScreen::Book
+                                     ? WideFrame::Picture
+                                     : WideFrame::Menu,
+                         16.0f);
             drawFrame(width, height);
             continue;
         }
@@ -9134,6 +9407,7 @@ int main(int argc, char* argv[])
             viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
+            showWideView(viewer, WideFrame::Picture, 16.0f);
             drawFrame(width, height);
             continue;
         }
@@ -9145,6 +9419,7 @@ int main(int argc, char* argv[])
             viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
+            showWideView(viewer, WideFrame::Picture, 16.0f);
             drawFrame(width, height);
             continue;
         }
@@ -9156,6 +9431,7 @@ int main(int argc, char* argv[])
             viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
             lastFrame = milliseconds();
+            showWideView(viewer, WideFrame::Picture, 16.0f);
             drawFrame(width, height);
             continue;
         }
@@ -9177,6 +9453,7 @@ int main(int argc, char* argv[])
             }
             viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
+            showWideView(viewer, WideFrame::Scene, frameMilliseconds);
             drawFrame(width, height);
             continue;
         }
@@ -9237,7 +9514,7 @@ int main(int argc, char* argv[])
                 float mouseX, mouseY, x, y;
                 mousePixelPosition(mouseX, mouseY);
                 const float heading = viewer.mover.heading;
-                if (pictureFromWindow(mouseX, mouseY, x, y) && placeCharacter(viewer, x * kViewWidth, y * kViewHeight))
+                if (sceneFromWindow(mouseX, mouseY, x, y) && placeCharacter(viewer, x * kViewWidth, y * kViewHeight))
                     viewer.mover.heading = heading;  // only moved, not turned
                 break;
             }
@@ -9448,6 +9725,7 @@ int main(int argc, char* argv[])
             viewer.scripts.startEvent(32000 + signal.first, { signal.second });
         showPickups(viewer);
         showQuestion(viewer);
+        showWideView(viewer, WideFrame::Scene, frameMilliseconds);
         drawFrame(width, height);
     }
 

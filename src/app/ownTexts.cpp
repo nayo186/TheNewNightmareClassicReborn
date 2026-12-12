@@ -26,7 +26,7 @@ const char* const kTexts[int(OwnText::Count)][3] = {
     { "HD backgrounds", "Fondos HD", "D\xE9" "cors HD" },
     { "HD textures", "Texturas HD", "Textures HD" },
     { "Lip sync", "Movimiento de labios", "Synchro labiale" },
-    { "Fine flashlight", "Linterna fina", "Lampe pr\xE9" "cise" },
+    { "Improved flashlight", "Linterna mejorada", "Lampe am\xE9lior\xE9" "e" },
     { "Anisotropic filtering", "Filtro anis\xF3" "tropo", "Filtrage anisotrope" },
     { "Film grain", "Granulado", "Grain de film" },
     { "Export backgrounds and masks", "Exportar fondos y m\xE1" "scaras", "Exporter d\xE9" "cors et masques" },
@@ -58,6 +58,7 @@ const char* const kTexts[int(OwnText::Count)][3] = {
     { "Move", "Moverse", "Se d\xE9" "placer" },
     { "Walk/turn", "Andar/girar", "Marcher/tourner" },
     { "Tools", "Herramientas", "Outils" },
+    { "Aspect", "Proporci\xF3n", "Format" },
 };
 
 // Russian (Windows-1251, as the Russian edition's alone4.exe: only the
@@ -84,7 +85,7 @@ const char* const kRussian[int(OwnText::Count)] = {
     "HD-\xF4\xEE\xED\xFB",
     "HD-\xF2\xE5\xEA\xF1\xF2\xF3\xF0\xFB",
     "\xC4\xE2\xE8\xE6\xE5\xED\xE8\xE5 \xE3\xF3\xE1",
-    "\xD2\xEE\xF7\xED\xFB\xE9 \xF4\xEE\xED\xE0\xF0\xFC",
+    "\xD3\xEB\xF3\xF7\xF8\xE5\xED\xED\xFB\xE9 \xF4\xEE\xED\xE0\xF0\xFC",
     "\xC0\xED\xE8\xE7\xEE\xF2\xF0\xEE\xEF\xED\xE0\xFF \xF4\xE8\xEB\xFC\xF2\xF0\xE0\xF6\xE8\xFF",
     "\xC7\xE5\xF0\xED\xE8\xF1\xF2\xEE\xF1\xF2\xFC",
     "\xDD\xEA\xF1\xEF\xEE\xF0\xF2 \xF4\xEE\xED\xEE\xE2 \xE8 \xEC\xE0\xF1\xEE\xEA",
@@ -107,8 +108,9 @@ const char* const kRussian[int(OwnText::Count)] = {
     "\xC4\xE2\xE8\xE6\xE5\xED\xE8\xE5",
     "\xD5\xEE\xE4\xFC\xE1\xE0/\xEF\xEE\xE2\xEE\xF0\xEE\xF2",
     "\xC8\xED\xF1\xF2\xF0\xF3\xEC\xE5\xED\xF2\xFB",
+    "\xD4\xEE\xF0\xEC\xE0\xF2",
 };
-static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == 44, "a Russian text for each text");
+static_assert(sizeof(kRussian) / sizeof(kRussian[0]) == 45, "a Russian text for each text");
 
 // Portuguese (Latin-1, of Brazil, as the CD edition's own texts), in the same order
 const char* const kPortuguese[int(OwnText::Count)] = {
@@ -133,7 +135,7 @@ const char* const kPortuguese[int(OwnText::Count)] = {
     "Cen\xE1rios HD",
     "Texturas HD",
     "Sincronia labial",
-    "Lanterna precisa",
+    "Lanterna melhorada",
     "Filtragem anisotr\xF3pica",
     "Granula\xE7\xE3o",
     "Exportar cen\xE1rios e m\xE1scaras",
@@ -156,8 +158,9 @@ const char* const kPortuguese[int(OwnText::Count)] = {
     "Mover-se",
     "Andar/girar",
     "Ferramentas",
+    "Propor\xE7\xE3o",
 };
-static_assert(sizeof(kPortuguese) / sizeof(kPortuguese[0]) == 44, "a Portuguese text for each text");
+static_assert(sizeof(kPortuguese) / sizeof(kPortuguese[0]) == 45, "a Portuguese text for each text");
 
 } // namespace
 

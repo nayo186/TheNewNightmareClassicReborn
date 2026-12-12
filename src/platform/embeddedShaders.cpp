@@ -22,6 +22,8 @@
 #include "dx11/shadow_ps.sc.bin.h"
 #include "dx11/grain_vs.sc.bin.h"
 #include "dx11/grain_ps.sc.bin.h"
+#include "dx11/air_vs.sc.bin.h"
+#include "dx11/air_ps.sc.bin.h"
 #elif defined(__ANDROID__)
 #include "essl/picture_vs.sc.bin.h"
 #include "essl/picture_ps.sc.bin.h"
@@ -37,6 +39,8 @@
 #include "essl/shadow_ps.sc.bin.h"
 #include "essl/grain_vs.sc.bin.h"
 #include "essl/grain_ps.sc.bin.h"
+#include "essl/air_vs.sc.bin.h"
+#include "essl/air_ps.sc.bin.h"
 #elif defined(__APPLE__)
 #include "metal/picture_vs.sc.bin.h"
 #include "metal/picture_ps.sc.bin.h"
@@ -52,6 +56,8 @@
 #include "metal/shadow_ps.sc.bin.h"
 #include "metal/grain_vs.sc.bin.h"
 #include "metal/grain_ps.sc.bin.h"
+#include "metal/air_vs.sc.bin.h"
+#include "metal/air_ps.sc.bin.h"
 #else
 #include "glsl150/picture_vs.sc.bin.h"
 #include "glsl150/picture_ps.sc.bin.h"
@@ -67,6 +73,8 @@
 #include "glsl150/shadow_ps.sc.bin.h"
 #include "glsl150/grain_vs.sc.bin.h"
 #include "glsl150/grain_ps.sc.bin.h"
+#include "glsl150/air_vs.sc.bin.h"
+#include "glsl150/air_ps.sc.bin.h"
 #endif
 #include "spirv/picture_vs.sc.bin.h"
 #include "spirv/picture_ps.sc.bin.h"
@@ -82,6 +90,8 @@
 #include "spirv/shadow_ps.sc.bin.h"
 #include "spirv/grain_vs.sc.bin.h"
 #include "spirv/grain_ps.sc.bin.h"
+#include "spirv/air_vs.sc.bin.h"
+#include "spirv/air_ps.sc.bin.h"
 
 namespace {
 
@@ -123,6 +133,7 @@ const ShaderProgram kPrograms[] = {
     SHADER_PROGRAM(beam),
     SHADER_PROGRAM(shadow),
     SHADER_PROGRAM(grain),
+    SHADER_PROGRAM(air),
 };
 
 bgfx::ShaderHandle createShader(const ShaderCode& code)

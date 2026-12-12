@@ -51,6 +51,7 @@ enum MenuItem {
     kConfirmQuit, kContinuePlaying,
     kEffectsVolume, kMusicVolume, kDialogueVolume, kStereo, kControllerConfiguration,
     kVideo, kFrameRate, kVerticalSync, kDisplayMode, kResolution, kAntialiasing, kSoftShadows, kRenderer,  // ours: Video in the options, and its rows
+    kAspect,
     kSavedGame,  // the list of Load Saved Game: kSavedGame + its place in the list
 };
 
@@ -111,6 +112,7 @@ struct TitleMenu {
     std::string resolution;
     int antialiasing = 4;  // samples a pixel, 0 off
     bool softShadows = true;
+    bool widescreen = false;  // 16:9 (else 4:3)
     std::string renderer = "Direct3D 11";  // the graphics API chosen
     int volumeItem = kEffectsVolume;
     int volume = 127;

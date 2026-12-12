@@ -48,6 +48,9 @@ struct GameSettings {
     int antialiasing = 4;
     // Ours (Video): the shadows with soft edges, or hard as the game's
     bool softShadows = true;
+    // Ours (Video): 16:9, the scene enlarged to the width of a wide screen
+    // while playing (platform/renderer.h, setWideView); else 4:3 as the game
+    bool widescreen = false;
     // Ours (Video): Direct3D 11, Direct3D 12 or Vulkan
     RendererChoice renderer = defaultRendererChoice();
     // Ours (F1): the player's HD backgrounds and masks (UserData\Backgrounds
@@ -58,8 +61,9 @@ struct GameSettings {
     bool hdTextures = true;
     // Ours (F1): the hero's mouth moves with the voice (core/lipSync.h)
     bool lipSync = true;
-    // Ours (F1): the flashlight's light worked out at each pixel (a round,
-    // clean edge); off, at the points of the scene's mesh as the game
+    // Ours (F1, "Improved flashlight"): the flashlight's light worked out at
+    // each pixel (a round, clean edge), its beam seen in the air and its flare
+    // only when it points at the camera; off, as the game
     bool fineFlashlight = true;
     // Ours (F1): a fine film grain over the game
     bool filmGrain = true;

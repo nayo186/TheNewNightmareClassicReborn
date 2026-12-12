@@ -20,5 +20,7 @@ void main()
     if ((u_highlight.y < 0.5 || u_highlight.z > 0.5) && texture2D(s_mask, v_texcoord0).r < 0.5)
         discard;
     vec3 light = u_highlight.w > 0.5 ? meshLightAt(v_position) : v_light;
-    gl_FragColor = vec4(light, 1.0);
+    // Its alpha: how deep the mesh is (up to 4096 cm), for the beam seen in
+    // the air (air_ps)
+    gl_FragColor = vec4(light, clamp(v_position.y / 4096.0, 0.0, 1.0));
 }

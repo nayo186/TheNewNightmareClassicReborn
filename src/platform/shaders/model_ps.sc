@@ -21,7 +21,7 @@ uniform vec4 u_glass;
 // added as light)
 uniform vec4 u_ambient;
 // x 1: lit only by its points' light (the game's flat colour); y: how opaque
-// (for the ways of blending of the game)
+// (for the ways of blending of the game); z 1: the improved flashlight (ours)
 uniform vec4 u_look;
 
 void main()
@@ -45,8 +45,21 @@ void main()
     vec3 normal = normalize(v_normal);
     // The camera looks along +y: a side facing it has its normal along -y
     float facing = abs(normal.y);
-    vec3 toFlashlight = normalize(u_spotPlace.xyz - v_position);
-    vec3 beam = 2.0 * flashlightColourAt(v_position) * max(dot(normal, toFlashlight), 0.0);
+    vec3 toLamp = u_spotPlace.xyz - v_position;
+    vec3 toFlashlight = normalize(toLamp);
+    float turned = dot(normal, toFlashlight);
+    vec3 beam;
+    if (u_look.z > 0.5) {
+        // Ours, the improved flashlight: the light fading over the side
+        // turning away (not cut at once), and a little light round the lamp
+        // (what leaks from its glass: the hand, the arm, the hip that hold it)
+        float wrapped = max((turned + 0.4) / 1.4, 0.0);
+        wrapped *= wrapped;  // a soft edge with no more light overall
+        beam = 2.0 * flashlightColourAt(v_position) * wrapped;
+        float closeBy = max(1.0 - length(toLamp) / 70.0, 0.0);
+        beam += u_spotPlace.w * u_spotColour.rgb * 0.45 * closeBy * closeBy * wrapped;
+    } else
+        beam = 2.0 * flashlightColourAt(v_position) * max(turned, 0.0);
     vec3 dark = u_ambient.rgb + v_light;
     float everywhere = 0.35 + 0.25 * facing + 0.6 * facing;
     vec3 light = mix(dark, vec3_splat(everywhere), u_light.w) + 0.9 * beam;

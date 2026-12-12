@@ -196,6 +196,7 @@ std::string itemName(const TitleMenu& menu, int item)
     case kSoftShadows:
         return own(menu, OwnText::Shadows) + colon + own(menu, menu.softShadows ? OwnText::Soft : OwnText::Original);
     case kRenderer: return own(menu, OwnText::GraphicsApi) + colon + menu.renderer;
+    case kAspect: return own(menu, OwnText::Aspect) + colon + (menu.widescreen ? "16:9" : "4:3");
     case kTitleQuit: return exeText(menu.dataFolder, ExeText::Quit);
     default:
         if (item >= kSavedGame && size_t(item - kSavedGame) < menu.savedGames.size())
@@ -442,9 +443,10 @@ void buildWheel(TitleMenu& menu, int chosenItem)
                        { kMusicVolume, true } };
         break;
     case MenuScreen::Video:
-        // Ours: fullscreen or a window, its resolution, the edges smoothed,
-        // the shadows, the frame rate, the vertical sync and the graphics API
-        menu.wheel = { { kDisplayMode, false }, { kResolution, false }, { kAntialiasing, false },
+        // Ours: fullscreen or a window, its resolution, the aspect, the edges
+        // smoothed, the shadows, the frame rate, the vertical sync and the
+        // graphics API
+        menu.wheel = { { kDisplayMode, false }, { kResolution, false }, { kAspect, false }, { kAntialiasing, false },
                        { kSoftShadows, false }, { kFrameRate, false },   { kVerticalSync, false },
                        { kRenderer, false } };
         break;
@@ -1132,8 +1134,9 @@ std::vector<std::string> pauseItems(const TitleMenu& menu)
         return { pauseText(menu, 0x17), pauseText(menu, 0x18), pauseText(menu, 0x19),
                  menu.controlNames.empty() ? std::string("CONTROLLER SETUP") : menu.controlNames[0],
                  latin1Upper(own(menu, OwnText::Video)), pauseText(menu, 0x1C) };
-    case PauseScreen::Video:  // ours: display, window size, antialiasing, shadows, frame rate, vertical sync, graphics API, Back
+    case PauseScreen::Video:  // ours: display, window size, aspect, antialiasing, shadows, frame rate, vertical sync, graphics API, Back
         return { latin1Upper(own(menu, OwnText::Display)), latin1Upper(own(menu, OwnText::Resolution)),
+                 latin1Upper(own(menu, OwnText::Aspect)),
                  latin1Upper(own(menu, OwnText::Antialiasing)), latin1Upper(own(menu, OwnText::Shadows)),
                  latin1Upper(own(menu, OwnText::FrameRate)), latin1Upper(own(menu, OwnText::VerticalSync)),
                  latin1Upper(own(menu, OwnText::GraphicsApi)), pauseText(menu, 0x1C) };
@@ -1323,11 +1326,13 @@ std::vector<OverlayRect> pauseRects(const TitleMenu& menu, const int volumes[3],
     centred(rects, menu, *font, p.header, 80, doubled(0x806040));
     if (p.screen == PauseScreen::Video) {
         // Ours, as Controller Setup: the rows at the left, their values in
-        // green, Back in the middle
-        float y = std::floor((kScreenHeight - line * float(items.size())) / 2);
-        const std::string values[7] = {
+        // green, Back in the middle; a row higher than the middle, so that Back
+        // stays above the help line (nine rows since the aspect)
+        float y = std::floor((kScreenHeight - line * float(items.size())) / 2) - line;
+        const std::string values[8] = {
             latin1Upper(own(menu, menu.fullscreen ? OwnText::Fullscreen : OwnText::Window)),
             latin1Upper(menu.resolution),
+            menu.widescreen ? "16:9" : "4:3",
             menu.antialiasing > 0 ? std::to_string(menu.antialiasing) + "X" : latin1Upper(own(menu, OwnText::Off)),
             latin1Upper(own(menu, menu.softShadows ? OwnText::Soft : OwnText::Original)),
             menu.frameRate > 0 ? std::to_string(menu.frameRate) + " FPS" : latin1Upper(own(menu, OwnText::Unlimited)),

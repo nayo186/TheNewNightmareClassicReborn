@@ -31,6 +31,7 @@ PROGRAMS = [
     ("beam_vs", "beam_ps", "scene.varying.def.sc"),
     ("shadow_vs", "shadow_ps", "overlay.varying.def.sc"),
     ("grain_vs", "grain_ps", "overlay.varying.def.sc"),
+    ("air_vs", "air_ps", "overlay.varying.def.sc"),
 ]
 
 # Folder, the arrays' suffix, shaderc's platform and profile (as bgfx's own

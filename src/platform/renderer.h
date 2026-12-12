@@ -75,6 +75,10 @@ void setFineFlashlight(bool on);
 // Ours: a fine film grain over the game (not over our menus)
 void setFilmGrain(bool on);
 
+// Ours: the flashlight's beam seen in the air (a soft haze in its cone, up
+// to the scene's mesh and the models)
+void setBeamInAir(bool on);
+
 // Ours: the models' textures with mipmaps and anisotropic filtering (sharp
 // seen from the side, no shimmer far away); they are made again
 void setAnisotropicFiltering(bool on);
@@ -296,8 +300,24 @@ struct GlowQuad {
 void setGlowQuads(const std::vector<GlowQuad>& quads);
 
 // Point of the picture (0..1 of its width and height) under a point of the
-// window in pixels. False if it is outside the picture
+// window in pixels, in the 4:3 box of our layer (menus). False if it is
+// outside the picture
 bool pictureFromWindow(float windowX, float windowY, float& x, float& y);
+
+// The same in the scene's picture as it is drawn now (enlarged while
+// playing in 16:9, setWideView)
+bool sceneFromWindow(float windowX, float windowY, float& x, float& y);
+
+// How the 640 x 480 picture fills a window wider than 4:3 (ours, Video's
+// 16:9): Off as the game, in the middle with black at the sides; Zoomed
+// while playing, enlarged to the width of the window (up to 16:9; wider, the
+// blurred sides beyond) with part of it out of the window above and below, its row centerY (of the 640 x 480) in the
+// middle as far as the picture lets; Sides in the middle with the picture
+// itself, blurred and darkened, at the sides (the inventory, books,
+// puzzles, videos). Our layer (setOverlay: texts, menus) always keeps the
+// 4:3 box in the middle
+enum class WideView { Off, Zoomed, Sides };
+void setWideView(WideView view, float centerY = 240.0f);
 
 // Draws one frame: the picture at 4:3 in the middle, black bands at the sides,
 // then the model, the foreground and the layer over everything

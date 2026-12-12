@@ -53,9 +53,10 @@ The game plays as the original, from its own files; what follows is what Classic
 
 - **Improved backgrounds**: the game's backgrounds redrawn at 2560×1920, downloaded from the launcher in one click (see [Improved backgrounds and modding](#improved-backgrounds-and-modding)).
 - **Any resolution and screen**: fullscreen or window, resolution up to 4K, the 4:3 picture whole in the middle of the screen, without stretching.
+- **Widescreen 16:9** (Options → Video → Aspect): while playing, the backgrounds fill a 16:9 screen; the view follows the hero up and down and looks a little toward where the flashlight points; during the game's scenes it moves gently to the middle of the picture. The videos are enlarged too (their own black bands go). The inventory, books, puzzles and the map stay 4:3 with their own picture blurred at the sides.
 - **Video options**: antialiasing (2x to 8x), soft or original shadows, frame rate (the game's speed never depends on it), vertical sync, and the graphics API: Direct3D 11, Direct3D 12 or Vulkan on Windows; Vulkan or OpenGL on Linux; Metal on macOS; Vulkan or OpenGL ES on Android.
 - **Moving lips**: the heroes and every person who talks in the scenes and the radio calls move their mouths with their voices.
-- **Optional effects** (F1): film grain, a finer flashlight (lit at each pixel, with a clean edge), anisotropic filtering on the 3D models.
+- **Optional effects** (F1): an improved flashlight (its light worked out at each pixel with a clean edge, its beam visible in the air, its flare only when it points at the camera, and smooth light and shade on the heroes, with the hand and arm that hold it lit), film grain, anisotropic filtering on the 3D models.
 - **Modern controllers** (Xbox, PlayStation, Switch and others): the original tank controls on the D-pad, or a modern free movement on the left stick; the right stick moves the flashlight; vibration with the shots; A, B, X, Y, the bumpers and the triggers can be given other actions, on a picture of the controller (see [Controls](#controls)).
 - **Modern keys** by default (W A S D, the mouse to aim), every key can be changed, and the original ones are one option away.
 - **The tools menu (F1)**, with the game paused: HD backgrounds and textures on or off, moving lips, the effects, and exporting the game's pictures to make your own.
@@ -70,7 +71,7 @@ The game plays as the original, from its own files; what follows is what Classic
 2. Start **`Launcher.exe`** (on Linux and macOS, **`Launcher`**). It finds the game by itself: a copy in the package's `UserData\Game` folder, or the folder where GOG installed it on Windows; otherwise choose the game's folder with **Browse...** (on Linux, the folder of the GOG version for Windows, installed with GOG's installer, Heroic or Wine).
 3. The launcher checks the game's files (see [Checking the game files](#checking-the-game-files)) and **Play** starts the game.
 
-The game's options (display, resolution, antialiasing, shadows, frame rate, vertical sync, graphics API, volumes, keys and controller) are in the game's **Options**, on the title screen and in the pause (Esc). See [Options](#options).
+The game's options (display, resolution, aspect, antialiasing, shadows, frame rate, vertical sync, graphics API, volumes, keys and controller) are in the game's **Options**, on the title screen and in the pause (Esc). See [Options](#options).
 
 **Everything in one folder (portable).** Copy the whole folder of the game (with its `levels` folder) into the package's `UserData\Game`: the launcher takes it from there, and the package, with the game, your options, saves and backgrounds, can be moved or copied to another computer or drive.
 
@@ -179,6 +180,7 @@ The game's **Options** (on the title screen and in the pause) and the **tools me
 | Controller Configuration | Options | The keys of each action, and the controller's buttons (see [Controls](#controls)) |
 | Display | Options → Video | Fullscreen or window |
 | Resolution | Options → Video | The height the game is drawn at (480 to 2160, or the screen's); lower is lighter for a slow graphics card |
+| Aspect | Options → Video | 4:3 as the original, or 16:9: the backgrounds fill a widescreen while playing |
 | Antialiasing | Options → Video | Smooth edges on the 3D models: off, 2x, 4x or 8x |
 | Shadows | Options → Video | Soft, or the original ones |
 | Frame rate, vertical sync | Options → Video | Smoothness; the game's speed never depends on them |
@@ -187,7 +189,7 @@ The game's **Options** (on the title screen and in the pause) and the **tools me
 | HD textures | F1 | Your own textures of the 3D models, or the original ones |
 | Lip sync | F1 | Moving lips with the voices |
 | Film grain | F1 | A fine grain over the picture, like a film |
-| Fine flashlight | F1 | The flashlight's light worked out at each pixel (a clean edge), or at the points of the scene as the original |
+| Improved flashlight | F1 | The flashlight's light worked out at each pixel (a clean edge), its beam seen in the air, its flare only when it points at the camera, smooth light and shade on the heroes; off, as the original |
 | Anisotropic filtering | F1 | Sharper textures on the 3D models seen at an angle |
 
 ## Folders
@@ -249,7 +251,6 @@ A screenshot or a short video of the problem helps a lot too. The log only names
 What comes next depends on how the work goes:
 
 - Playing the whole game from start to end with Carnby and Aline.
-- Possibly a **widescreen** view, as in Alone in the Dark: Classic Reborn.
 
 ## Building
 

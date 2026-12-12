@@ -73,6 +73,8 @@ GameSettings loadSettings()
             s.antialiasing = std::clamp(a, 0, 8);
         else if (name == "softshadows")
             s.softShadows = a != 0;
+        else if (name == "widescreen")
+            s.widescreen = a != 0;
         else if (name == "hdbackgrounds")
             s.hdBackgrounds = a != 0;
         else if (name == "hdtextures")
@@ -110,6 +112,7 @@ bool saveSettings(const GameSettings& s)
     out << "resolution=" << s.resolution << "\n";
     out << "antialiasing=" << s.antialiasing << "\n";
     out << "softshadows=" << (s.softShadows ? 1 : 0) << "\n";
+    out << "widescreen=" << (s.widescreen ? 1 : 0) << "\n";
     out << "renderer=" << rendererChoiceKey(s.renderer) << "\n";
     out << "hdbackgrounds=" << (s.hdBackgrounds ? 1 : 0) << "\n";
     out << "hdtextures=" << (s.hdTextures ? 1 : 0) << "\n";
@@ -182,7 +185,9 @@ bool resolutionSize(const GameSettings& s, int& width, int& height)
     if (!screenPixelSize(screenWidth, screenHeight))
         return false;
     height = s.resolution > 0 ? s.resolution : screenHeight;
-    width = s.fullscreen ? int(float(height) * float(screenWidth) / float(screenHeight) + 0.5f) : height * 4 / 3;
+    width = s.fullscreen ? int(float(height) * float(screenWidth) / float(screenHeight) + 0.5f)
+            : s.widescreen ? height * 16 / 9
+                           : height * 4 / 3;
     return true;
 }
 
@@ -193,16 +198,17 @@ void applyDisplaySettings(const GameSettings& s)
         return;
     }
     setFullscreen(false);
-    // 4:3 at the resolution's height; if it does not fit (with the window's
-    // frame and the task bar), the largest that does: the setting is kept
+    // 4:3 (16:9 with Video's 16:9) at the resolution's height; if it does not
+    // fit (with the window's frame and the task bar), the largest that does:
+    // the setting is kept
     int width = 0, height = 0;
     if (!resolutionSize(s, width, height))
         height = s.resolution > 0 ? s.resolution : 960;
     int usableWidth = 0, usableHeight = 0;
     if (usableScreenSize(usableWidth, usableHeight))
-        height = std::min({ height, usableHeight - 40, usableWidth * 3 / 4 });
+        height = std::min({ height, usableHeight - 40, s.widescreen ? usableWidth * 9 / 16 : usableWidth * 3 / 4 });
     height = std::max(height, 480);
-    resizeWindow(height * 4 / 3, height);
+    resizeWindow(s.widescreen ? height * 16 / 9 : height * 4 / 3, height);
 }
 
 void applySoundSettings(const GameSettings& s)

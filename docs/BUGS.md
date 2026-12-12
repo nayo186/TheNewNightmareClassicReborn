@@ -961,3 +961,9 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué faltaba**: las imágenes de los CD portugueses (Alcohol 120%, `.mdf`) se leían, pero el launcher la tomaba por la española (mismo tamaño de `alone4.exe`) y nuestros textos (launcher, Vídeo, F1) no tenían portugués.
 - **Arreglo**: la edición se reconoce por el primer texto de su ejecutable (`Sair`); el launcher y nuestros textos del juego tienen portugués (de Brasil); la tabla de archivos del launcher tiene la edición portuguesa (`kPortuguese`), con sus voces de nombres propios. En una edición desconocida, el launcher solo comprueba que estén los archivos de la inglesa (no los nombres propios de las voces portuguesas).
 - **Cómo se comprobó**: con la carpeta de las tres imágenes, el juego entero en portugués (título, ficha, pausa, Opções → Vídeo y F1 «Ferramentas»); el launcher en portugués dice «Imagens de CD · Português · todos os arquivos OK». La tabla nueva es la de antes más la edición portuguesa.
+
+## Pantalla ancha 16:9: lo que falló al hacerla (2026-12-11)
+
+- **Qué pasó**: en las primeras pruebas, (1) con el héroe cerca de la cámara (invernadero del nivel 1) se le cortaba la cabeza arriba, porque la franja solo seguía su centro con una zona tranquila; (2) en el inventario y el mapa los lados borrosos no salían (negro), porque el borrado de color de la vista de la imagen ignora el recorte y los tapaba; (3) en Video, con la fila nueva «Aspect», «BACK» quedaba encima de la línea de ayuda.
+- **Arreglo**: (1) se proyectan la cabeza y los pies y la franja nunca los deja fuera (con un margen); (2) con lados borrosos, esa vista no borra el color; (3) las filas de Video empiezan una fila más arriba.
+- **Cómo se comprobó**: capturas en 1280 × 720 del nivel 1 (Carnby, andando, con la linterna mirando arriba y abajo), del comienzo de una partida nueva, del nivel 30 con Aline, del inventario, del mapa, de la pausa, de Video y de los vídeos y menús del título.

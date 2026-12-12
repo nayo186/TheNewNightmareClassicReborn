@@ -53,6 +53,7 @@ enum class OwnText {
     PadMove,     // what the pad's fixed parts do
     PadWalkTurn,
     PadTools,
+    Aspect,      // Video: 4:3 or 16:9
     Count
 };
 
