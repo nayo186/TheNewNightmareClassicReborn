@@ -11721,7 +11721,7 @@
 { "NpcCarac.csv", 54407, 0x15884BAE, kEnglish | kSpanish | kFrench | kSteam | kPortuguese },
 { "Provider/1e292.txt", 1478, 0xC1108329, kEnglish | kSpanish | kSteam },
 { "Provider/e274f.txt", 17123, 0x3F3C0876, kEnglish | kSpanish | kSteam },
-{ "Provider/locale", 284942, 0x321D093D, kEnglish | kSpanish },
+{ "Provider/locale", 284942, 0x321D093D, kSpanish },
 { "Provider/locale", 281646, 0x2B9D0A08, kPortuguese },
 { "radio/0", 476, 0xE1D9D461, kEnglish | kSpanish | kFrench | kSteam | kPortuguese },
 { "radio/1", 316, 0xB01E04D3, kEnglish | kSpanish | kFrench | kSteam | kPortuguese },

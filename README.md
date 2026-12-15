@@ -69,7 +69,7 @@ The game plays as the original, from its own files; what follows is what Classic
 ## Getting started
 
 1. Download from [Releases](https://github.com/nayo186/TheNewNightmareClassicReborn/releases/latest) `NewNightmareClassicReborn-<version>-windows-x64.zip` (Windows) or `NewNightmareClassicReborn-<version>-linux-x64.tar.gz` (Linux) or `NewNightmareClassicReborn-<version>-macos.tar.gz` (macOS, see [On macOS](#on-macos-experimental)) and unpack it anywhere (nothing is installed). For Android, see [On Android](#on-android-experimental).
-2. Start **`Launcher.exe`** (on Linux and macOS, **`Launcher`**). It finds the game by itself: a copy in the package's `UserData\Game` folder, or the folder where GOG installed it on Windows; otherwise choose the game's folder with **Browse...** (on Linux, the folder of the GOG version for Windows, installed with GOG's installer, Heroic or Wine).
+2. Start **`Launcher.exe`** (on Linux and macOS, **`Launcher`**). It looks for the game first in the package's `UserData\Game` folder; otherwise choose the game's folder (GOG's or Steam's installation, or a CD) with **Browse...**, once: it is remembered (on Linux, the folder of the GOG version for Windows, installed with GOG's installer, Heroic or Wine).
 3. The launcher checks the game's files (see [Checking the game files](#checking-the-game-files)) and **Play** starts the game.
 
 The game's options (display, resolution, aspect, antialiasing, shadows, frame rate, vertical sync, graphics API, volumes, keys and controller) are in the game's **Options**, on the title screen and in the pause (Esc). See [Options](#options).

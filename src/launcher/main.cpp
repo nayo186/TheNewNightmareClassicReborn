@@ -824,8 +824,11 @@ int main(int argc, char* argv[])
         return 1;
     Launcher l;
     loadSettings(l);
-    // The game's folder: the one chosen before, the portable package's,
-    // the one given (--data, from Visual Studio), GOG's, Steam's
+    // The game's folder: the one chosen before, or else the portable
+    // package's UserData\Game (as Alone in the Dark: Classic Reborn), or the
+    // one given (--data, from Visual Studio); with none of them, Browse stays
+    // empty until the player chooses one (GOG's or Steam's installation is
+    // not looked for)
     std::string given;
     for (int k = 1; k + 1 < argc; k++)
         if (std::strcmp(argv[k], "--data") == 0)
@@ -833,7 +836,7 @@ int main(int argc, char* argv[])
 #endif
     if (!hasGame(l.folder)) {
         l.folder.clear();
-        for (const std::string& folder : { portableGameFolder(), given, gogGameFolder(), steamGameFolder() })
+        for (const std::string& folder : { portableGameFolder(), given })
             if (hasGame(folder)) {
                 l.folder = folder;
                 break;

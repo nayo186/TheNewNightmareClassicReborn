@@ -156,18 +156,29 @@ void readFontsAndTexts(const std::vector<uint8_t>& d, size_t block, size_t size,
         int rowTopOf[256];
         int left = 0;
         std::vector<int> row;  // the codes of the row so far
-        int rowTop = 0x7FFF;
+        int rowTop = 0x7FFF, rowBottom = -0x7FFF;
         for (size_t k = 0; k < count; k++) {
             const size_t e = block + letters + 8 + 8 * k;
             if (e + 8 > block + size)
                 break;
             const int top = int16_t(u16(d, e)), right = int16_t(u16(d, e + 2));
             const int bottom = int16_t(u16(d, e + 4)), next = int16_t(u16(d, e + 6));
+            // One not at the height of its row starts another (the Russian
+            // edition's words drawn whole, as ПРИЦЕЛ and КАРТА, are on a row
+            // of their own with a word of the row above after them)
+            if (!row.empty() && (top >= rowBottom || bottom <= rowTop)) {
+                for (int letter : row)
+                    rowTopOf[letter] = rowTop;
+                row.clear();
+                rowTop = 0x7FFF;
+                rowBottom = -0x7FFF;
+            }
             if (k < 256) {
                 byLetter[k] = { left, top, right, bottom, 0 };
                 row.push_back(int(k));
             }
             rowTop = std::min(rowTop, top);
+            rowBottom = std::max(rowBottom, bottom);
             font.height = std::max(font.height, bottom - top);
             // The next one back to the left starts a row (0 in GOG's fonts, 1
             // in the Russian edition's)
@@ -178,6 +189,7 @@ void readFontsAndTexts(const std::vector<uint8_t>& d, size_t block, size_t size,
                     rowTopOf[letter] = rowTop;
                 row.clear();
                 rowTop = 0x7FFF;
+                rowBottom = -0x7FFF;
             }
         }
         const size_t drawn = std::min<size_t>(count, 256);

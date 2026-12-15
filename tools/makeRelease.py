@@ -85,8 +85,8 @@ GAME_FOLDER_NOTE = '''Optional: copy here the files of your Alone in the Dark: T
 (the whole folder of the game, with its "levels" folder), and the package
 plays from this folder wherever it is carried.
 
-Without it, Launcher.exe finds GOG's installation by itself, or lets you
-choose the game's folder with Browse...
+Launcher.exe looks here first. Without it, choose the game's folder
+(GOG's or Steam's installation, or a CD) with Browse...
 '''
 
 GAME_FOLDER_NOTE_LINUX = '''Optional: copy here the files of your Alone in the Dark: The New Nightmare

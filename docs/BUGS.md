@@ -986,3 +986,24 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Por qué**: el haz en el aire se calculaba en una imagen de 640 × 480 y se agrandaba a la pantalla; el haz es suave y no se nota, pero su corte contra el personaje (sacado de la profundidad) quedaba con los escalones de esa rejilla, tres píxeles a 1080.
 - **Arreglo**: con la linterna mejorada, el haz se calcula al doble (1280 × 960) leyendo la profundidad de la imagen grande de la luz, que ya existía. Con eso solo mejoró pero seguía dentado (el jugador tiene antialiasing 8x: el modelo tiene su borde suave y el haz lo cortaba de golpe); además, cada píxel del haz lee cuatro profundidades y cada paso de su recorrido cuenta solo la parte del píxel que ve hasta ahí: en el borde queda haz a medias, como el borde del modelo, sin más pasos.
 - **Cómo se comprobó**: capturas del nivel 30 antes y después; la prueba final, en el sitio de la captura del jugador.
+
+## El launcher decía que faltaba un archivo en una instalación inglesa nueva y en la rusa (2026-12-15)
+
+- **Qué pasaba**: con una instalación inglesa de GOG recién hecha, o con los archivos de la edición rusa, la comprobación del launcher avisaba de que faltaba `Provider/locale`, aunque el juego funcionaba bien.
+- **Por qué**: la carpeta inglesa usada para hacer la lista de archivos (`tools/makeKnownFiles.py`) venía de una instalación española pasada a inglés, y GOG le había dejado el `locale` español. La lista lo tomó por un archivo inglés, y la rusa (que se comprueba con los archivos ingleses) también lo pedía. El `alone4.exe` inglés no lee ese archivo, y la lista de archivos que instala GOG (`goggame-galaxyFileList.ini`) no lo incluye.
+- **Arreglo**: `Provider/locale` solo en la edición española; la herramienta lo aparta sola de la carpeta inglesa.
+- **Cómo se comprobó**: la comprobación del launcher simulada con la lista vieja y la nueva en una instalación inglesa nueva de GOG, en los archivos rusos y en los portugueses: antes faltaba uno en las dos primeras; ahora, ninguno.
+
+## En ruso, Controles con palabras montadas unas sobre otras (2026-12-15)
+
+- **Qué pasaba**: en la edición rusa, en Controles, "КАРТА" (mapa) y "ПРИЦЕЛ" (apuntar) salían una línea más abajo, encima de otras filas (en la página del teclado y en la del mando), y en la del mando "BACK ИНСТРУМЕНТЫ" y "D-PAD ХОДЬБА/ПОВОРОТ" se salían del recuadro por la izquierda.
+- **Por qué**: la traducción rusa escribe esas dos acciones con un solo carácter ('ї' y 'ѕ'), y su fuente tiene dibujada la palabra entera en ese hueco (los dibujos 158 y 159, en una fila nueva de la hoja; la tabla del ejecutable lleva a ellos). Detrás va otra palabra, el 164, en la fila de arriba. Nuestro lector cerraba una fila solo cuando el siguiente dibujo volvía a la izquierda, así que juntaba los tres y alineaba las dos palabras con la altura de la fila de arriba. Los textos largos del mando son nuestros y en ruso no cabían.
+- **Arreglo**: un dibujo que no comparte altura con su fila empieza otra (`core/menuFile.cpp`); en la página del mando, el lado cuyo texto más largo no cabe dentro del recuadro se dibuja algo más pequeño.
+- **Cómo se comprobó**: capturas de las dos páginas de Controles en ruso (ya sin nada montado) y en inglés (igual que antes).
+
+## "Restaurar configuración predeterminada" cortado en Controles del título (2026-12-15)
+
+- **Qué pasaba**: en español, en Controles del menú del título, la fila de restaurar se salía de la pantalla por la derecha y por abajo ("RESTAURAR CONFIGURACIÓN PRE...").
+- **Por qué**: el juego la dibuja con la letra grande en x 160; en inglés ("Restore Defaults") cabe, el texto español es casi tres veces más largo.
+- **Arreglo**: si no cabe, se achica lo justo y se centra (también su zona para el ratón); si cabe, como en el juego.
+- **Cómo se comprobó**: capturas de las dos páginas en español (entero) y en inglés (igual que antes).

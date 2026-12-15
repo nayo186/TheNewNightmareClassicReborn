@@ -81,9 +81,15 @@ def main():
     if extra:
         print('Steam files not in the English edition:', extra[:10])
         return 1
+    # Provider\locale is the Spanish edition's (the English game does not read
+    # it): in the English folder it is a leftover of a Spanish installation
+    # switched to English (a new English installation has none)
+    leftover = english.pop('provider/locale', None)
+    if leftover and 'provider/locale' not in spanish_changed:
+        spanish_changed['provider/locale'] = leftover
     names = {ENGLISH: 'kEnglish', SPANISH: 'kSpanish', FRENCH: 'kFrench', STEAM: 'kSteam', PORTUGUESE: 'kPortuguese'}
     lines = []
-    for low in sorted(set(english) | set(portuguese)):
+    for low in sorted(set(english) | set(portuguese) | set(spanish_changed)):
         # Each version of the file and the editions that have it so
         versions = {}
         if low in english:
@@ -91,6 +97,9 @@ def main():
             versions[(size, crc)] = ENGLISH
             spanish = spanish_changed.get(low, (name, size, crc))
             versions[spanish[1:]] = versions.get(spanish[1:], 0) | SPANISH
+        elif low in spanish_changed:
+            name = spanish_changed[low][0]
+            versions[spanish_changed[low][1:]] = SPANISH
         else:
             name = portuguese[low][0]
         if low in french:

@@ -7473,6 +7473,22 @@ bool menuMouse(Viewer& v)
     v.menuRightClicking = right;
     if (v.menu.waitingKey)
         return !rightPressed || menuKey(v, kMouseRightCode, false, false);
+    if (v.menu.padCapture >= 0)
+        return true;  // waiting for a button of the pad
+    if (v.menu.screen == MenuScreen::Pause && v.menu.padPage && v.menu.pause.screen == PauseScreen::Controls) {
+        // Ours: the pause's page of the pad, with the mouse: over a row
+        // chooses it, a click uses it (a button then waits for its own)
+        if (!pictureFromWindow(mouseX, mouseY, x, y) || (!moved && !pressed))
+            return true;
+        const int row = pausePadItemAt(v.menu, x * 640.0f, y * 480.0f);
+        if (row < 0)
+            return true;
+        if (row != v.menu.pause.chosen) {
+            v.menu.pause.chosen = row;
+            playMenuSound(v, "menu\\ingame2.", 3);
+        }
+        return !pressed || menuKey(v, -1, true, false);
+    }
     if (v.menu.screen == MenuScreen::Credits || v.menu.screen == MenuScreen::Volume)
         return !pressed || menuKey(v, -1, true, false);
     if (!pictureFromWindow(mouseX, mouseY, x, y) || (!moved && !pressed))
@@ -7600,6 +7616,45 @@ void changePadButton(Viewer& v, int row)
     }
     saveSettings(v.settings);
     showControlKeys(v);
+}
+
+// Ours, the pad's page of Controller Setup: the row's action goes to the
+// next of the pad's buttons pressed within 3 seconds (the two swap)
+constexpr int kPadCaptureMilliseconds = 3000;
+
+void startPadCapture(Viewer& v, int row)
+{
+    v.menu.padCapture = row;
+    v.menu.padCaptureEnd = milliseconds() + kPadCaptureMilliseconds;
+    v.menu.padCaptureSeconds = kPadCaptureMilliseconds / 1000;
+}
+
+// Each frame while a row waits for its button: the pad's presses are only
+// that (not the menu's keys); the time running out leaves it as it was
+void padCaptureStep(Viewer& v)
+{
+    TitleMenu& m = v.menu;
+    const bool pause = m.screen == MenuScreen::Pause;
+    const char* const sounds = pause ? "menu\\ingame2." : "menu\\menu2.";
+    for (PadButton b : takePadPresses()) {
+        const int pressed = int(b);
+        const int chosen = padRowButton(m.padCapture);
+        if (pressed >= kPadMappedButtons || chosen < 0)
+            continue;
+        std::swap(v.settings.padActions[size_t(chosen)], v.settings.padActions[size_t(pressed)]);
+        m.padCapture = -1;
+        saveSettings(v.settings);
+        showControlKeys(v);
+        playMenuSound(v, sounds, pause ? 0 : 3);
+        return;
+    }
+    const uint64_t now = milliseconds();
+    if (now >= m.padCaptureEnd) {
+        m.padCapture = -1;
+        playMenuSound(v, sounds, pause ? 4 : 1);
+        return;
+    }
+    m.padCaptureSeconds = int((m.padCaptureEnd - now + 999) / 1000);
 }
 
 // Load Saved Game (FUN_0047c875): the list of the saved games (ours: only
@@ -7753,10 +7808,13 @@ bool pauseKey(Viewer& v, int code, bool accept, bool back, bool up, bool down, b
         }
         break;
     case PauseScreen::Controls:
-        if (m.padPage && chosen <= kPadPageRows) {
-            // Ours: a button of the pad, or Restore Defaults
-            changePadButton(v, chosen);
-            playMenuSound(v, sounds, chosen < kPadPageRows ? 0 : 1);
+        if (m.padPage && chosen < kPadPageRows) {
+            // Ours: a button of the pad waits for the one that takes its action
+            startPadCapture(v, chosen);
+            playMenuSound(v, sounds, 0);
+        } else if (m.padPage && chosen == kPadPageRows) {
+            changePadButton(v, chosen);  // Restore Defaults: ours
+            playMenuSound(v, sounds, 1);
         } else if (m.padPage) {
             playMenuSound(v, sounds, 4);
             p.header = pauseText(m, 0x15);
@@ -7986,6 +8044,15 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
 {
     const GameControls& game = v.gameKeys;
     TitleMenu& m = v.menu;
+    if (m.padCapture >= 0) {
+        // Waiting for a button of the pad: Esc gives up, the rest waits
+        if (back || code == 0x01) {
+            m.padCapture = -1;
+            playMenuSound(v, m.screen == MenuScreen::Pause ? "menu\\ingame2." : "menu\\menu2.",
+                          m.screen == MenuScreen::Pause ? 4 : 1);
+        }
+        return true;
+    }
     const bool use = confirm || isControl(game, kActionUse, code);
     const bool up = isControl(game, kActionUp, code), down = isControl(game, kActionDown, code);
     const bool left = isControl(game, kActionLeft, code), right = isControl(game, kActionRight, code);
@@ -8134,7 +8201,10 @@ bool menuKey(Viewer& v, int code, bool confirm, bool back)
         } else if (m.padPage && (up || down)) {
             m.padRow = (m.padRow + (down ? 1 : kPadPageRows)) % (kPadPageRows + 1);
         } else if (m.padPage && use) {
-            changePadButton(v, m.padRow);
+            if (m.padRow < kPadPageRows)
+                startPadCapture(v, m.padRow);  // waits for the button that takes its action
+            else
+                changePadButton(v, m.padRow);  // Restore Defaults: ours
             playMenuSound(v, sounds, 3);
         } else if (up || down) {
             m.controlRow = (m.controlRow + (down ? 1 : kControlRows - 1)) % kControlRows;
@@ -9262,7 +9332,10 @@ int main(int argc, char* argv[])
         if (framesDrawn < 2 && ++framesDrawn == 2)
             showWindow();
         // Our tools menu (F1) is a menu too: B closes it, the stick chooses
-        padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing || viewer.toolsOpen, codes, keys);
+        if (viewer.menu.padCapture >= 0)
+            padCaptureStep(viewer);  // the pad's presses go to Controller Setup
+        else
+            padPresses(viewer.gameKeys, viewer.menu.screen != MenuScreen::Playing || viewer.toolsOpen, codes, keys);
         // F11 or Alt+Enter, anywhere: fullscreen or a window (kept)
         for (auto k = keys.begin(); k != keys.end();)
             if (*k == KeyPress::ToggleFullscreen) {

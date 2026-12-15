@@ -123,6 +123,12 @@ struct TitleMenu {
     bool padPage = false;
     int padRow = 0;
     std::array<int, 8> padActions{};
+    // Ours: the row whose action is going to another button (-1 none): the
+    // next of the pad's eight buttons pressed before padCaptureEnd
+    // (milliseconds) takes it; the seconds left, shown in its label
+    int padCapture = -1;
+    unsigned long long padCaptureEnd = 0;
+    int padCaptureSeconds = 0;
     int controlRow = 0;
     bool waitingKey = false;
     // The light of the chosen label, beating (FUN_004a6d39: 0x40..0xFF, 8 a
@@ -154,6 +160,11 @@ int pauseRows(const TitleMenu& menu);
 // can change) and the button of each (PadActions' order)
 constexpr int kPadPageRows = 8;
 int padRowButton(int row);
+
+// Ours: the row of the pause's Controller Setup page of the pad under a point
+// (640 x 480): a button's label, Restore Defaults (kPadPageRows) or Back
+// (kPadPageRows + 1); -1 if none, or that page is not shown
+int pausePadItemAt(const TitleMenu& menu, float x, float y);
 // The lines from the labels to the pad's picture, over the layer (empty if
 // that page is not shown)
 std::vector<OverlayShape> controlsPadLines(const TitleMenu& menu);
