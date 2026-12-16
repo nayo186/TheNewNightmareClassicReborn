@@ -515,6 +515,7 @@ struct Viewer {
     // The beam, in the world: from the flashlight in the left hand
     bool beamOn = false;
     float beamPlace[3] = {}, beamAim[3] = {};
+    float beamLens[3] = {};  // ours: the lamp's lens (the beam in the air starts there)
     // Its reach and cone and its colour, by the hand that holds it (the blue
     // lens: farther and blue; the metal cover: narrow; FUN_0044948d)
     FlashlightShape beamShape;
@@ -1105,6 +1106,21 @@ void turnLikeBone(const float angles[3], float out[9])
     std::copy(m, m + 9, out);
 }
 
+// Where the game puts a level object's model: its bone 0 at the object's
+// place (FUN_00416f9f puts the place there, FUN_00417b2a its angles), turned
+// about that bone; a model whose bone 0 is not at its origin (the
+// three-barrel shotgun of level 2: in its middle) is placed by that bone, not
+// by its origin. out: what to add to the model's turned points
+void objectModelPlace(const LevelObject& object, const SkeletonModel& model, const float turn[9], float out[3])
+{
+    const float* root = model.bones.empty() ? nullptr : model.bones[0].offset;
+    for (int i = 0; i < 3; i++) {
+        out[i] = object.place[i];
+        if (root)
+            out[i] -= turn[3 * i] * root[0] + turn[3 * i + 1] * root[1] + turn[3 * i + 2] * root[2];
+    }
+}
+
 // The pieces of a character to draw: its body with its skeleton in a pose and
 // the parts it holds at its wrists
 // Ours (the improved flashlight), for the hero: how much the light on him is
@@ -1628,7 +1644,7 @@ void poseLevelObjects(Viewer& v, std::vector<PosedPiece>& out)
         piece.shadow = true;
         piece.shadowFloor = object.place[2];
         turnLikeBone(object.angles, piece.turn);
-        std::copy(object.place, object.place + 3, piece.place);
+        objectModelPlace(object, model, piece.turn, piece.place);
         piece.firstTexture = firstTextureOf(v, &model);
         const size_t k = size_t(&object - v.logic.objects.data());
         if (k < v.objectParts.size()) {
@@ -1776,6 +1792,10 @@ void stepObjectParts(Viewer& v, int milliseconds)
         }
         float turn[9];
         turnLikeBone(object.angles, turn);  // as its model is drawn
+        float origin[3];
+        std::copy(object.place, object.place + 3, origin);
+        if (posed)
+            objectModelPlace(object, v.levelModels[size_t(object.model)], turn, origin);
         for (int p = 0; p < 4; p++) {
             ParticleEmitter& e = parts.emitters[size_t(p)];
             if (!e.system())
@@ -1785,7 +1805,7 @@ void stepObjectParts(Viewer& v, int milliseconds)
             if (bone >= 0 && size_t(bone) < bones.size())
                 std::memcpy(at, bones[size_t(bone)].m[3], sizeof(at));
             for (int i = 0; i < 3; i++)
-                e.place[i] = object.place[i] + turn[3 * i] * at[0] + turn[3 * i + 1] * at[1] + turn[3 * i + 2] * at[2];
+                e.place[i] = origin[i] + turn[3 * i] * at[0] + turn[3 * i + 1] * at[1] + turn[3 * i + 2] * at[2];
             e.turn = object.angles[2];
             int& time = object.partTime[p];
             if (time != 0 && posed) {
@@ -5029,8 +5049,11 @@ void showLight(Viewer& v)
         worldDirectionToCamera(v.scene, v.beamAim, aim);
     }
     setFlashlight(on, place, aim, v.beamShape.reach, v.beamShape.coneSquared, v.beamColour);
-    // Ours (the improved flashlight): the beam seen in the air
-    setBeamInAir(on && v.settings.fineFlashlight);
+    // Ours (the improved flashlight): the beam seen in the air, from the lens
+    float lens[3] = {};
+    if (on)
+        worldToCamera(v.scene, v.beamLens, lens);
+    setBeamInAir(on && v.settings.fineFlashlight, lens);
     // The beam seen in the camera's mirror (0x41C4A0: the flashlight turned
     // over by the mirror's matrix, the scene's +0xAC)
     {
@@ -5526,6 +5549,18 @@ void aimFlashlight(Viewer& v, const Character& c, const std::vector<BoneMatrix>&
     v.beamAim[1] = std::cos(heading) * std::cos(pitch);
     v.beamAim[2] = std::sin(pitch);
     v.beamOn = true;
+    // Ours: the lens, the bulb of the hand (its bone 2, where the game puts
+    // the flare); without it, the wrist
+    std::memcpy(v.beamLens, v.beamPlace, sizeof(v.beamLens));
+    const SkeletonModel& lamp = c.leftHands[c.leftHand].model;
+    if (lamp.bones.size() >= 3) {
+        const float* rest = lamp.bones[2].rest;
+        float local[3];
+        for (int k = 0; k < 3; k++)
+            local[k] = b.m[0][k] * rest[0] + b.m[1][k] * rest[1] + b.m[2][k] * rest[2] + b.m[3][k];
+        for (int k = 0; k < 3; k++)
+            v.beamLens[k] = turn[3 * k] * local[0] + turn[3 * k + 1] * local[1] + turn[3 * k + 2] * local[2] + feet[k];
+    }
     const HandLight& light = c.leftHands[c.leftHand].light;
     v.beamShape = flashlightShape(light.flags);
     for (int k = 0; k < 3; k++)

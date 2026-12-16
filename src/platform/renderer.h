@@ -76,8 +76,9 @@ void setFineFlashlight(bool on);
 void setFilmGrain(bool on);
 
 // Ours: the flashlight's beam seen in the air (a soft haze in its cone, up
-// to the scene's mesh and the models)
-void setBeamInAir(bool on);
+// to the scene's mesh and the models), from the lamp's lens (camera space;
+// the light on the scene starts at the wrist, as the game's)
+void setBeamInAir(bool on, const float lens[3]);
 
 // Ours: the models' textures with mipmaps and anisotropic filtering (sharp
 // seen from the side, no shimmer far away); they are made again

@@ -1007,3 +1007,16 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Por qué**: el juego la dibuja con la letra grande en x 160; en inglés ("Restore Defaults") cabe, el texto español es casi tres veces más largo.
 - **Arreglo**: si no cabe, se achica lo justo y se centra (también su zona para el ratón); si cabe, como en el juego.
 - **Cómo se comprobó**: capturas de las dos páginas en español (entero) y en inglés (igual que antes).
+
+## El haz de la linterna mejorada salía de la mano, no de la lente (2026-12-16)
+
+- **Qué pasaba**: con la linterna mejorada, el haz que se ve en el aire nacía en el puño del personaje y no en la boca de la linterna (lo avisó un jugador con una captura).
+- **Por qué**: el juego coloca su foco (la luz sobre el escenario) en la muñeca; nuestro haz en el aire usaba ese mismo punto como vértice del cono. El destello del juego, en cambio, va en la bombilla: el hueso 2 del modelo de la mano.
+- **Arreglo**: el haz en el aire nace en la bombilla (el punto del destello); la luz sobre el escenario sigue saliendo de la muñeca, como el juego.
+- **Cómo se comprobó**: capturas antes y después en el bosque (nivel 30, cámara 4) con Carnby de perfil: el haz ya sale de la punta de la linterna.
+
+## La escopeta de tres cañones (nivel 2) salía metida detrás del armario (2026-12-16)
+
+- **Qué pasaba**: en el trastero del nivel 2 (cámaras 6 y 7), la escopeta de tres cañones salía casi de pie y medio tapada por el armario, como si fuera parte del fondo; un jugador pasó sin verla y tuvo que reiniciar la partida horas después (issue 5). En el juego de GOG está entera, tumbada en diagonal delante del armario.
+- **Por qué**: el juego pone el hueso 0 del modelo de un objeto en el sitio del objeto (`0x416F9F`) y lo gira alrededor de ese hueso (`0x417B2A`, `poseSkeleton` `0x426AB0`, que quita a los puntos el sitio de reposo del hueso). Nosotros poníamos en ese sitio el origen del modelo. Casi todos los modelos tienen el hueso 0 en su origen y da lo mismo, pero el de la escopeta lo tiene en su centro, a 37 cm de la culata: la nuestra quedaba desplazada y girada alrededor de la culata.
+- **Arreglo (como el juego)**: `objectModelPlace` en `main.cpp` coloca el modelo de cada objeto por su hueso 0, también al soltar sus partículas. Cambian la escopeta (nivel 2 y nivel 27 con Aline) y unos pocos objetos más con el hueso 0 fuera del origen (niveles 10, 12, 33, 34, 55, 56, 60); en los que se miraron, nada se ve distinto salvo la escopeta.

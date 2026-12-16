@@ -239,6 +239,7 @@ std::vector<float> s_shadowVolumes;
 float s_lightEverywhere = 1.0f;
 float s_flash = 0.0f;
 float s_spotPlace[4] = {}, s_spotAim[4] = { 0, 1, 0, 625 }, s_spotColour[4] = { 1, 1, 1, 10000 };
+float s_airPlace[4] = {};  // ours: where the beam in the air starts (the lens)
 bool s_mirrorOn = false;
 float s_mirrorRect[4] = {};
 float s_mirrorSpotPlace[4] = {}, s_mirrorSpotAim[4] = {};
@@ -626,7 +627,7 @@ bgfx::TextureHandle drawAir(bgfx::TextureHandle beam, bool fine)
         bgfx::setVertexBuffer(0, &buffer);
         bgfx::setTexture(2, s_beamSampler, beam);
         bgfx::setUniform(s_airUniform, haze);
-        bgfx::setUniform(s_spotPlaceUniform, s_spotPlace);
+        bgfx::setUniform(s_spotPlaceUniform, s_airPlace);  // its cone from the lens
         bgfx::setUniform(s_spotAimUniform, s_spotAim);
         bgfx::setUniform(s_spotColourUniform, s_spotColour);
         bgfx::setState(BGFX_STATE_WRITE_RGB);
@@ -1146,9 +1147,12 @@ void setCameraFocal(float focal)
     s_focal = focal;
 }
 
-void setBeamInAir(bool on)
+void setBeamInAir(bool on, const float lens[3])
 {
     s_airBeam = on;
+    for (int k = 0; k < 3; k++)
+        s_airPlace[k] = lens[k];
+    s_airPlace[3] = 1.0f;
 }
 
 void setForegroundMesh(const std::vector<MeshVertex>& points, const std::vector<uint32_t>& triangles,
