@@ -552,8 +552,8 @@ constexpr PadSpot kPadSpots[] = {
     { 2, 707, 235, false }, { 1, 850, 235, false }, { 0, 778, 305, false }, { kRightStick, 645, 385, false },
 };
 constexpr float kPadPictureWidth = 1024, kPadPictureHeight = 720;
-// The rows: LT, LB, RT, RB, Y, X, B, A
-constexpr int kPadRowButtons[kPadPageRows] = { 6, 4, 7, 5, 3, 2, 1, 0 };
+// The rows: LT, LB, RT, RB, Y, X, B, A, the left stick
+constexpr int kPadRowButtons[kPadPageRows] = { 6, 4, 7, 5, 3, 2, 1, 0, kLeftStick };
 
 // A part's label: its name on the pad and what it does
 std::string padPartText(const TitleMenu& menu, int part)
@@ -562,7 +562,7 @@ std::string padPartText(const TitleMenu& menu, int part)
     auto action = [&](int a) { return exeText(menu.dataFolder, ExeText(int(ExeText::FirstAction) + 2 * a)); };
     std::string what;
     switch (part) {
-    case kLeftStick: what = latin1Upper(own(menu, OwnText::PadMove)); break;
+    case kLeftStick: what = latin1Upper(own(menu, menu.classicStick ? OwnText::PadWalkTurn : OwnText::PadMove)); break;
     case kDirectionalPad: what = latin1Upper(own(menu, OwnText::PadWalkTurn)); break;
     case kBackButton: what = latin1Upper(own(menu, OwnText::PadTools)); break;
     case kStartButton: what = latin1Upper(own(menu, OwnText::TouchPause)); break;

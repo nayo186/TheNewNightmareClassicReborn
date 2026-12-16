@@ -74,6 +74,9 @@ struct GameSettings {
     bool anisotropicFiltering = true;
     GameControls controls = defaultGameControls();
     PadActions padActions = defaultPadActions();  // ours
+    // Ours (Controller Setup): the left stick walks and turns as the
+    // directional pad (the game's tank controls); off, it moves freely
+    bool classicStick = false;
     std::string gameFolder;  // where the game was found (its folder is only read)
 };
 

@@ -807,3 +807,5 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Un efecto añadido que se apoya en un dato del juego hecho para otra cosa (el foco en la muñeca, pensado para alumbrar el escenario) puede verse mal en lo nuevo: el haz visible tiene que salir de donde el ojo espera (la lente). Usar para cada efecto el punto que le corresponde, aunque el juego no lo necesitara.
 
 - Al colocar un objeto con esqueleto, mirar qué punto del modelo pone el juego en el sitio del objeto: puede ser su primer hueso, no el origen del modelo. Si casi todos los modelos tienen ese hueso en el origen, el error solo se ve en uno (aquí, un arma que quedaba medio escondida tras un mueble). Para encontrar los casos, listar los modelos cuyo primer hueso no esté en el origen.
+
+- En un juego con control de tanque, el movimiento libre en el stick no gusta a todos: hay jugadores que quieren el tanque en el stick porque la cruceta de su mando es incómoda. Basta una opción que convierta el stick en cuatro "botones" pasado la mitad (como la cruceta), y conviene ponerla donde ya se ve qué hace el stick (aquí, su etiqueta en el dibujo del mando, que se elige y cambia).

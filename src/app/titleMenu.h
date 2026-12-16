@@ -123,6 +123,7 @@ struct TitleMenu {
     bool padPage = false;
     int padRow = 0;
     std::array<int, 8> padActions{};
+    bool classicStick = false;  // the left stick walks and turns as the directional pad
     // Ours: the row whose action is going to another button (-1 none): the
     // next of the pad's eight buttons pressed before padCaptureEnd
     // (milliseconds) takes it; the seconds left, shown in its label
@@ -158,7 +159,10 @@ int pauseRows(const TitleMenu& menu);
 
 // Ours, Controller Setup's page of the pad: its rows (the buttons the player
 // can change) and the button of each (PadActions' order)
-constexpr int kPadPageRows = 8;
+// The last row is the left stick (kPadStickRow): modern or classic
+// (classicStick)
+constexpr int kPadPageRows = 9;
+constexpr int kPadStickRow = 8;
 int padRowButton(int row);
 
 // Ours: the row of the pause's Controller Setup page of the pad under a point

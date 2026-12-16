@@ -100,9 +100,13 @@ const char* kTitle = "New Nightmare: Classic Reborn";
 
 // The pad's buttons for the actions of the game (ours, a modern layout): the
 // directional pad as the arrows (the game's tank controls; the left stick
-// moves freely, freeStick), and the player's choice for A, B, X, Y, the
-// shoulders and the triggers (settings' padActions, Controller Setup)
+// moves freely, freeStick, or as the directional pad, s_classicStick), and
+// the player's choice for A, B, X, Y, the shoulders and the triggers
+// (settings' padActions, Controller Setup)
 PadActions s_padActions = defaultPadActions();
+// Ours (Controller Setup): the left stick walks and turns as the directional
+// pad (settings' classicStick) instead of moving freely
+bool s_classicStick = false;
 
 // The action of a pad's button (kGameActions: none)
 GameAction padButtonAction(PadButton b)
@@ -112,6 +116,10 @@ GameAction padButtonAction(PadButton b)
     case PadButton::Down: return kActionDown;
     case PadButton::Left: return kActionLeft;
     case PadButton::Right: return kActionRight;
+    case PadButton::LeftStickUp: return s_classicStick ? kActionUp : kGameActions;
+    case PadButton::LeftStickDown: return s_classicStick ? kActionDown : kGameActions;
+    case PadButton::LeftStickLeft: return s_classicStick ? kActionLeft : kGameActions;
+    case PadButton::LeftStickRight: return s_classicStick ? kActionRight : kGameActions;
     default: break;
     }
     const int k = int(b);
@@ -126,7 +134,7 @@ bool controlHeld(const GameControls& controls, GameAction action)
     for (int code : controls[action])
         if (code != kNoKey && keyHeld(code))
             return true;
-    for (int k = 0; k <= int(PadButton::Right); k++)
+    for (int k = 0; k <= int(PadButton::LeftStickRight); k++)
         if (padButtonAction(PadButton(k)) == action && padHeld(PadButton(k)))
             return true;
     return false;
@@ -5583,7 +5591,7 @@ void freeStick(Viewer& v, CharacterKeys& keys, float frameMilliseconds)
     float x, y;
     padStick(true, x, y);
     const float push = std::sqrt(x * x + y * y);
-    if (push <= 0 || !v.placed || v.still || v.heroLed || v.onPath || keys.aim || !v.sceneShown
+    if (push <= 0 || s_classicStick || !v.placed || v.still || v.heroLed || v.onPath || keys.aim || !v.sceneShown
         || v.mover.state == CharacterState::Dead) {
         v.stickHeld = false;
         return;
@@ -7471,6 +7479,8 @@ void showControlKeys(Viewer& v)
     // The pad's buttons, and the program uses them from now on
     s_padActions = v.settings.padActions;
     v.menu.padActions = v.settings.padActions;
+    s_classicStick = v.settings.classicStick;
+    v.menu.classicStick = v.settings.classicStick;
     v.menu.controlKeys.clear();
     for (const auto& keys : v.settings.controls) {
         std::string text = keyName(keys[0]);
@@ -7634,11 +7644,16 @@ void keysChanged(Viewer& v)
 
 // Ours, the pad's page of Controller Setup: the chosen button does the next
 // action (use, flashlight, run, inventory, map, radio, aim, none), or
-// (kPadPageRows) all come back as they were; kept and used at once
+// (kPadPageRows) all come back as they were, the left stick modern again;
+// the left stick's row (kPadStickRow) turns it modern or classic; kept and
+// used at once
 void changePadButton(Viewer& v, int row)
 {
-    if (row >= kPadPageRows)
+    if (row >= kPadPageRows) {
         v.settings.padActions = defaultPadActions();
+        v.settings.classicStick = false;
+    } else if (row == kPadStickRow)
+        v.settings.classicStick = !v.settings.classicStick;
     else if (const int button = padRowButton(row); button >= 0) {
         static const int order[] = { kActionUse, kActionFlashlight, kActionRun, kActionInventory,
                                      kActionMap, kActionRadio, kActionAim, -1 };
@@ -7659,6 +7674,10 @@ constexpr int kPadCaptureMilliseconds = 3000;
 
 void startPadCapture(Viewer& v, int row)
 {
+    if (row == kPadStickRow) {  // the left stick: modern or classic, at once
+        changePadButton(v, row);
+        return;
+    }
     v.menu.padCapture = row;
     v.menu.padCaptureEnd = milliseconds() + kPadCaptureMilliseconds;
     v.menu.padCaptureSeconds = kPadCaptureMilliseconds / 1000;
@@ -9194,6 +9213,7 @@ int main(int argc, char* argv[])
     // player chooses it once. It is kept
     viewer.settings = loadSettings();
     s_padActions = viewer.settings.padActions;
+    s_classicStick = viewer.settings.classicStick;
     if (viewer.data.empty()) {
         for (const std::string& folder :
              { viewer.settings.gameFolder, portableGameFolder(), programFolder(), gogGameFolder(), steamGameFolder() })

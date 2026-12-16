@@ -89,6 +89,8 @@ GameSettings loadSettings()
             s.filmGrain = a != 0;
         else if (name == "anisotropicfiltering")
             s.anisotropicFiltering = a != 0;
+        else if (name == "pad.classicstick")
+            s.classicStick = a != 0;
         else {
             for (size_t k = 0; k < kGameActions; k++)
                 if (name == std::string("key.") + kActionKeys[k])
@@ -129,6 +131,7 @@ bool saveSettings(const GameSettings& s)
         out << "key." << kActionKeys[k] << "=" << s.controls[k][0] << "," << s.controls[k][1] << "\n";
     for (size_t k = 0; k < kPadMappedButtons; k++)
         out << "pad." << kPadKeys[k] << "=" << s.padActions[k] << "\n";
+    out << "pad.classicstick=" << (s.classicStick ? 1 : 0) << "\n";
     return writeUserText(kFile, out.str());
 }
 
