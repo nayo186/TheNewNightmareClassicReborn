@@ -406,7 +406,12 @@ struct PuzzleScreen::Access {
     static NativeResult nothing(ScriptMachine&, void*) { return NativeResult::Continue; }
 
     // 67: a voice of xa\ by its number (argument 0; FUN_00480e32); 68 whether
-    // one plays (at 0); 69 stops it
+    // one plays (at 0); 69 stops it. The dictaphone (book\MGDICTA, script
+    // 1008) calls 68 over and over until its first voice ends, then plays the
+    // next: the game's machine runs a script with no limit of instructions
+    // (FUN_00411a32), so it waited there; ours stops a script that runs too
+    // long in one frame, so 68 lets the frame end while a voice plays and the
+    // script goes on asking in the next one
     static NativeResult playVoice(ScriptMachine& m, void* c)
     {
         of(c).voice = m.argument(0);
@@ -416,7 +421,7 @@ struct PuzzleScreen::Access {
     static NativeResult isVoicePlaying(ScriptMachine& m, void* c)
     {
         m.setArgument(0, of(c).voicePlaying ? 1 : 0);
-        return NativeResult::Continue;
+        return of(c).voicePlaying ? NativeResult::Yield : NativeResult::Continue;
     }
     static NativeResult stopVoice(ScriptMachine&, void* c)
     {
