@@ -80,6 +80,14 @@ public:
     const ParticleSystem* system() const { return system_; }
     float place[3] = {};
     float turn = 0;  // radians about z (the effects of kind 2)
+    // The emitter's axes (row k: the world's k of its x, y and z), the
+    // effects of kinds 2 and 3 turned by them after `turn` (its matrix,
+    // FUN_0041f81b, made the current one by FUN_0041f480)
+    float frame[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    // Units a millisecond the emitter goes along while it lets particles out,
+    // one after another (+0x28, FUN_0041fa30 and FUN_0041f480): a trail
+    // spread along the way of a frame
+    float velocity[3] = {};
     // Shown this frame (FUN_0041f41a): it goes on letting particles out
     void keepEmitting() { sinceShown_ = 0; }
     // Lets particles out for some milliseconds (FUN_0041f480)

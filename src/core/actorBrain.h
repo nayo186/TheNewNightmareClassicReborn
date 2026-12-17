@@ -79,6 +79,12 @@ ActorClass actorClass(int kind);
 // 5 die, 6 start again (its life anew and, if not -1, that behaviour)
 void orderActor(LevelActor& actor, int order, int behaviour = -1);
 
+// The scripts give the actor a behaviour (script function 66 with
+// shotsHurt, scene order 38 without: FUN_00452586 then FUN_00452623). As the
+// game, the shots hurt it again if shotsHurt, if it is not in the level, or if
+// it was going to the scripts' place (behaviour 5: unhurt on the way)
+void giveActorBehaviour(LevelActor& actor, int behaviour, bool shotsHurt);
+
 // What an actor with 2 or more places to appear does by itself this frame,
 // before its brain (FUN_00451012): away, once its wait is over, it appears
 // with its effect at the first place the hero is near; here, unless its

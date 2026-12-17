@@ -134,6 +134,10 @@ struct ModelPart {
     // rectangle (and on its glass, setMirrorGlass) and lit by the flashlight
     // seen in it (setMirror)
     bool mirrored = false;
+    // Both its sides drawn (its material's flag 0x01); else, as the game
+    // (drawSkeletonModel, 0x4896E0: GL_CULL_FACE), only the side facing the
+    // eye: a flat thing's back does not show through its front
+    bool bothSides = true;
 };
 
 // The camera's mirror (FUN_00426070, FUN_00489280): the rectangle of the

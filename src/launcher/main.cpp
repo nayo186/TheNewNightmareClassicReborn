@@ -27,6 +27,11 @@
 #include <SDL3/SDL_main.h>
 #endif
 
+#ifdef _WIN32
+// From user32 (windows.h is left out: its macros clash with names here)
+extern "C" __declspec(dllimport) int __stdcall AllowSetForegroundWindow(unsigned long processId);
+#endif
+
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
@@ -372,6 +377,14 @@ void play(Launcher& l)
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, text(l, LauncherText::NotStarted), nullptr);
         return;
     }
+#ifdef _WIN32
+    // Windows lets a program come to the front only if the one in front
+    // started it; the launcher closes now and the game shows its window a few
+    // seconds later, so it gets the launcher's right to come to the front
+    // (else it may stay behind and the pad does nothing until a click)
+    AllowSetForegroundWindow(static_cast<unsigned long>(
+        SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0)));
+#endif
     SDL_DestroyProcess(process);  // it keeps running
     l.quit = true;
 }

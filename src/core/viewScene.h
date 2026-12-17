@@ -83,7 +83,9 @@ void mirrorDirection(const ViewScene& scene, const float direction[3], float out
 // 640x480 picture (row by row from the top): 255 the glass, 0 the rest.
 // Empty if the camera has no mirror or its mesh no hole in the rectangle.
 // trimTop: pixels of the picture taken off the top of the hole, where its
-// mesh takes in the frame's upper band (see the table in mirrorGlass)
+// mesh takes in the frame's upper band (see the table in mirrorGlass); a
+// few mirrors whose hole is not their glass have their glass's corners
+// measured on the picture instead
 constexpr int kMirrorGlassScale = 4;
 struct MirrorGlass {
     int width = 0, height = 0;

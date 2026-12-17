@@ -552,6 +552,8 @@ En el motor: `aimedActors` (la lista de 3), `steadyFire` en `main.cpp` (plasma y
 
 En el motor: `throwProjectile`, `stepProjectiles`, `poseProjectiles` y `loadWeaponProjectile`. Las animaciones de propiedades y la luz del proyectil no se hacen; el vuelo es recto, como en el juego.
 
+Sus sistemas de partículas (2026-12-17): en vuelo, los de la estela se ponen donde estaba la granada antes de moverse, con la orientación del disparo (`+0x44`, `0x417A55`) y su velocidad (`0x4170DB`: dirección `+0x248` × velocidad / 1000 por ms; si chocó, lo que avanzó de verdad / ms) y se muestran (`0x41775D`). Pegada a la pared (estado 2) solo reciben velocidad 0: ni se mueven ni se muestran. Al explotar, los de la explosión en su punto con la orientación del disparo. El emisor (`0x41F480`) avanza su punto (`+0x48`) velocidad × intervalo tras cada partícula, y los efectos de tipo 2 y 3 se giran con su matriz (`0x420850`), cuya x es la columna 0 de `+0x44`: la dirección del disparo.
+
 | Dirección | Qué hace (rayos dibujados, 2026-12-02) |
 |---|---|
 | `0x46B6E7` | El arma de rayos crea 3 copias del modelo `+4` de su `WEAP` (`+0xB0`), cada una con un objeto de tipo `0xC` (`+0xBC`, `0x4224D4` → `0x428FA0`: desde `+0xC`, hasta `+0x18`, ancho `+0x24`, 200 con `0x4174AE`) y sus sistemas de las parejas 4 a 7 (las chispas en el blanco). |

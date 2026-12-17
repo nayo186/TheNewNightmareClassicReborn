@@ -262,6 +262,41 @@ MirrorGlass mirrorGlass(const ViewScene& scene, int level, int camera)
         return glass;
     const int s = kMirrorGlassScale;
     const int width = int(std::ceil(mirror.rect[2])) * s, height = int(std::ceil(mirror.rect[3])) * s;
+
+    // Ours, measured on the pictures: the mirrors whose hole in the mesh is
+    // not their glass (level 8, the mirror of the upstairs corridor: the hole
+    // is a narrower band, and over the frame from camera 6). Their glass's
+    // corners, clockwise from the top left, in pixels of the 640x480 picture
+    struct Shape {
+        int level, camera;
+        float corners[4][2];
+    };
+    static const Shape kShapes[] = {
+        { 8, 6, { { 350, 17 }, { 370, 17 }, { 371, 74 }, { 350, 74 } } },
+        { 8, 11, { { 586, 34 }, { 632.5f, 36.5f }, { 598, 151 }, { 565.5f, 144 } } },
+    };
+    for (const Shape& shape : kShapes) {
+        if (shape.level != level || shape.camera != camera)
+            continue;
+        glass.width = width;
+        glass.height = height;
+        glass.mask.assign(size_t(width) * size_t(height), 0);
+        for (int py = 0; py < height; py++)
+            for (int px = 0; px < width; px++) {
+                const float x = mirror.rect[0] + (float(px) + 0.5f) / float(s);
+                const float y = mirror.rect[1] + (float(py) + 0.5f) / float(s);
+                bool inside = true;
+                for (int e = 0; e < 4 && inside; e++) {
+                    const float* a = shape.corners[e];
+                    const float* b = shape.corners[(e + 1) % 4];
+                    inside = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0;
+                }
+                if (inside)
+                    glass.mask[size_t(py) * size_t(width) + size_t(px)] = 255;
+            }
+        return glass;
+    }
+
     // The mesh's triangles drawn on the rectangle: what they cover is not
     // glass
     std::vector<uint8_t> covered(size_t(width) * size_t(height), 0);

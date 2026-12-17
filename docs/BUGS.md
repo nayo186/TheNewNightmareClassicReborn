@@ -1026,3 +1026,35 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba**: en el dormitorio de Alan Morton, el dictáfono decía la frase de Edenshaw y luego se callaba; el monólogo que sigue no sonaba (issue 7, lo encontró un jugador leyendo nuestro código; pasa en todos los idiomas).
 - **Por qué**: el script del dictáfono (`book\MGDICTA`, script 1008) toca la voz 1205 y pregunta una y otra vez con la función 68 si sigue sonando; al acabar, toca la 1131 (el monólogo). El juego (`0x4737A4`) responde y sigue, y su máquina corre el script sin límite de instrucciones (`0x411A32`), así que esperaba ahí. La nuestra corta un script que pasa de 200.000 instrucciones en un fotograma: el script moría antes de pedir la segunda voz.
 - **Arreglo**: mientras suena una voz, la función 68 deja acabar el fotograma (`Yield`) y el script vuelve a preguntar en el siguiente; al callarse la primera voz, empieza la segunda. La pantalla sigue dibujándose mientras espera.
+
+## A veces el juego no se ponía delante al abrirlo desde el launcher (2026-12-17)
+
+- **Qué pasaba**: al pulsar Jugar, a veces la ventana del juego (en pantalla completa) quedaba sin foco y el mando no hacía nada hasta hacer clic en ella.
+- **Por qué**: Windows solo deja ponerse delante a un programa que ha abierto el que está delante. El launcher abre el juego y se cierra enseguida; el juego muestra su ventana unos segundos después, y para entonces Windows puede negarse. SDL no pasa el mando a una ventana sin foco.
+- **Arreglo**: el launcher le pasa al juego su permiso para ponerse delante (`AllowSetForegroundWindow`) y el juego, la primera vez que muestra su ventana, se pone delante a la fuerza (`SDL_HINT_FORCE_RAISEWINDOW` de SDL, solo en ese momento: luego Alt+Tab no se toca; nunca en las pruebas con `--test-steps`). El mando sigue sin funcionar con la ventana sin foco, a propósito.
+
+## La foto de la vitrina se veía con trozos blancos al examinarla (2026-12-17)
+
+- **Qué pasaba**: en el inventario, al examinar la fotografía de la vitrina (Documents → Examine), trozos triangulares blancos tapaban la foto; abierta como documento se veía bien.
+- **Por qué**: el objeto es una lámina con dos caras pegadas, la foto delante y el reverso blanco detrás. El juego (`drawSkeletonModel`, `0x4896E0`) solo dibuja la cara que mira a la cámara (`GL_CULL_FACE`, `glCullFace(GL_BACK)`) salvo en los materiales con la marca 0x01 (las dos caras). El motor dibujaba siempre las dos, y la de atrás, a la misma distancia, se colaba a trozos.
+- **Arreglo (como el juego)**: cada parte de un modelo sabe si su material pide las dos caras (`ModelPart::bothSides`); si no, el renderizador quita la de atrás (la copia del espejo, dada la vuelta, quita la otra). Vale para la escena, el objeto examinado y los objetos 3D de los puzles. Comprobado con capturas: la foto entera, las armas del inventario, Carnby y el reflejo del espejo del nivel 3 como antes.
+
+## Algunas arañas del nivel 129 no se podían apuntar ni herir (2026-12-17)
+
+- **Qué pasaba**: después de la escena de radio del nivel 129 (pared de disparo 3), algunas arañas atacaban pero la mira no las tomaba nunca y los disparos iban al vacío.
+- **Por qué**: en la escena, el script manda a las arañas a puntos del mapa (comportamiento 5, durante el que no se las puede herir, `+0x27D`); al acabar, la escena las recoloca con el comportamiento 1 (orden 38) y a cuatro de ellas les llega antes de llegar a su punto. El juego, al cambiarles el comportamiento (`0x452586` y `0x452623`), les quita esa protección si venían del 5 (y la función 66 de los scripts, siempre); el motor no lo hacía y se quedaban sin poder ser heridas para siempre, y la mira las saltaba.
+- **Arreglo (como el juego)**: `giveActorBehaviour` (`core/actorBrain`) da el comportamiento de la función 66 y de la orden 38 con esas reglas. El registro dice ahora `unhurt` en las líneas de un actor que no se puede herir. Comprobado repitiendo la escena: las arañas recolocadas salen sin `unhurt`.
+
+## El reflejo del espejo del pasillo del segundo piso salía cortado (2026-12-17)
+
+- **Qué pasaba**: en el espejo del pasillo del nivel 8 (cámaras 11 y 6), el reflejo de Carnby solo se veía en una franja estrecha del cristal: cortado por la cintura y por un lado, con el resto del cristal vacío. Desde la cámara 6 se salía además sobre el lado derecho del marco.
+- **Por qué**: el reflejo se recorta con la forma del cristal, que el motor saca del agujero de la malla de la escena (ver "El reflejo del espejo se salía por encima del marco"). En este espejo el agujero de la malla no coincide con el cristal dibujado en el fondo: es más estrecho, y desde la cámara 6 está corrido a la derecha.
+- **Arreglo (propio)**: para los espejos cuyo agujero no sirve, una tabla de `mirrorGlass` (`core/viewScene.cpp`) guarda las cuatro esquinas del cristal medidas sobre el fondo (en la cámara 11, con los bordes de arriba y de abajo inclinados por la perspectiva, marcados por el jugador). Se revisaron los 15 espejos pintando su cristal sobre el fondo: los demás coinciden.
+- **Igual que el original**: la hoja tallada de la esquina de abajo del marco tapa un poco el reflejo, porque está en el primer plano del juego. Desde la cámara 4 el espejo se ve de canto y no tiene reflejo (los datos solo le dan espejo a las cámaras 6 y 11).
+
+## La granada del lanzagranadas parecía quedarse quieta en el aire y explotar más abajo (2026-12-17)
+
+- **Qué pasaba**: al disparar el lanzagranadas, la granada se paraba en el aire y luego la explosión salía como más abajo.
+- **Qué es del original**: la granada vuela recta (sin caer); si choca con una pared se queda pegada donde chocó, a la altura a la que iba, y explota 2 segundos después en ese punto (`0x45EDE3`). Vista desde arriba parece quieta en el aire. La luz naranja de la explosión alumbra la pared de arriba abajo.
+- **Lo que hacía mal el motor**: los sistemas de partículas de la granada no recibían la orientación del disparo ni la velocidad: el humo y el fuego de la explosión se abrían hacia un lado fijo del mundo; la estela salía a tirones desde un solo punto, y seguía echando humo con la granada pegada a la pared.
+- **Arreglo (como el juego)**: cada emisor tiene sus ejes (`ParticleEmitter::frame`, la matriz que el juego le pone con `0x417A55`/`0x41F81B`: su x es la dirección del disparo) que giran los efectos de tipo 2 y 3, y una velocidad (`ParticleEmitter::velocity`, `0x4170DB`) con la que avanza entre partícula y partícula (`0x41F480`). La estela sale desde donde estaba la granada con la velocidad de lo que avanzó en el fotograma; pegada a la pared, velocidad 0 y deja de echar humo; la explosión, con los ejes del disparo.

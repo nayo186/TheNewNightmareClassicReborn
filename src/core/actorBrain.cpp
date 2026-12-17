@@ -610,6 +610,14 @@ void orderActor(LevelActor& a, int order, int behaviour)
     }
 }
 
+void giveActorBehaviour(LevelActor& a, int behaviour, bool shotsHurt)
+{
+    if (shotsHurt || a.presence != ActorPresence::Here || (a.behaviour == 5 && behaviour != 5))
+        a.invulnerable = false;
+    a.behaviour = behaviour;
+    a.behaviourFresh = true;
+}
+
 namespace {
 
 // Whether a point is within a place's reach (FUN_004537cf, FUN_00454a63:

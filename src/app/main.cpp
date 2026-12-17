@@ -1528,6 +1528,7 @@ void placePieces(const std::vector<PosedPiece>& pieces, const ViewScene& scene, 
             part.glow = piece.fullBright && (material.flags & 0x04) != 0;
             part.flat = piece.look.flat;
             part.blend = piece.look.blended ? piece.look.blend : part.glow ? -1 : materialBlend;
+            part.bothSides = (material.flags & 0x01) != 0;
             for (uint32_t& index : part.triangles)
                 index += firstPoint;
             parts.push_back(std::move(part));
@@ -1715,6 +1716,33 @@ void poseBolts(const Viewer& v, std::vector<PosedPiece>& out)
 
 // What the weapons threw, flying: its model at its place, looking along its
 // way (its +y)
+// The axes of a thrown projectile, as it was thrown (its +0x44): row k the
+// world's k of its side, its way ahead and its up
+void projectileAxes(const Viewer::Projectile& p, float out[9])
+{
+    float ahead[3] = { p.way[0], p.way[1], p.way[2] };
+    float length = std::sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2]);
+    if (length < 1e-6f) {
+        ahead[0] = 0, ahead[1] = 1, ahead[2] = 0;
+        length = 1;
+    }
+    for (float& a : ahead)
+        a /= length;
+    float side[3] = { ahead[1], -ahead[0], 0 };  // ahead x up
+    const float sideLength = std::hypot(side[0], side[1]);
+    if (sideLength < 1e-4f)
+        side[0] = 1, side[1] = 0;
+    else
+        side[0] /= sideLength, side[1] /= sideLength;
+    const float up[3] = { side[1] * ahead[2] - side[2] * ahead[1], side[2] * ahead[0] - side[0] * ahead[2],
+                          side[0] * ahead[1] - side[1] * ahead[0] };
+    for (int k = 0; k < 3; k++) {
+        out[3 * k] = side[k];
+        out[3 * k + 1] = ahead[k];
+        out[3 * k + 2] = up[k];
+    }
+}
+
 void poseProjectiles(const Viewer& v, std::vector<PosedPiece>& out)
 {
     for (const Viewer::Projectile& p : v.projectiles) {
@@ -1726,27 +1754,7 @@ void poseProjectiles(const Viewer& v, std::vector<PosedPiece>& out)
         PosedPiece piece{ &model, {} };
         piece.fullBright = true;
         skinVertices(model, bones, piece.vertices);
-        float ahead[3] = { p.way[0], p.way[1], p.way[2] };
-        float length = std::sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2]);
-        if (length < 1e-6f) {
-            ahead[0] = 0, ahead[1] = 1, ahead[2] = 0;
-            length = 1;
-        }
-        for (float& a : ahead)
-            a /= length;
-        float side[3] = { ahead[1], -ahead[0], 0 };  // ahead x up
-        const float sideLength = std::hypot(side[0], side[1]);
-        if (sideLength < 1e-4f)
-            side[0] = 1, side[1] = 0;
-        else
-            side[0] /= sideLength, side[1] /= sideLength;
-        const float up[3] = { side[1] * ahead[2] - side[2] * ahead[1], side[2] * ahead[0] - side[0] * ahead[2],
-                              side[0] * ahead[1] - side[1] * ahead[0] };
-        for (int k = 0; k < 3; k++) {
-            piece.turn[3 * k] = side[k];
-            piece.turn[3 * k + 1] = ahead[k];
-            piece.turn[3 * k + 2] = up[k];
-        }
+        projectileAxes(p, piece.turn);
         std::memcpy(piece.place, p.place, sizeof(piece.place));
         piece.firstTexture = firstTextureOf(v, &model);
         out.push_back(std::move(piece));
@@ -2275,9 +2283,10 @@ void updateActors(Viewer& v, float frameMilliseconds)
             char line[200];
             const int way = actor.wayAt < actor.wayPoints.size() ? actor.wayPoints[actor.wayAt] : -1;
             std::snprintf(line, sizeof(line),
-                          "actor %zu kind %d model %d animation %d behaviour %d at %.0f,%.0f,%.0f way %d goal %.0f,%.0f",
+                          "actor %zu kind %d model %d animation %d behaviour %d at %.0f,%.0f,%.0f way %d goal %.0f,%.0f%s",
                           index, actor.kind, actor.model, actor.body.animation, actor.behaviour, double(actor.body.x),
-                          double(actor.body.y), double(actor.body.z), way, double(actor.goal[0]), double(actor.goal[1]));
+                          double(actor.body.y), double(actor.body.z), way, double(actor.goal[0]), double(actor.goal[1]),
+                          actor.invulnerable ? " unhurt" : "");
             playLog(v, line);
         }
         // Set face to face: the hero looks at it (FUN_00452105)
@@ -3763,10 +3772,9 @@ public:
     }
     void setActorBehaviour(int k, int behaviour) override
     {
-        if (LevelActor* a = actor(k)) {
-            a->behaviour = behaviour;
-            a->behaviourFresh = true;
-        }
+        // Order 38 (FUN_004306c1)
+        if (LevelActor* a = actor(k))
+            giveActorBehaviour(*a, behaviour, false);
     }
     void actorGoesTo(int k, int at) override
     {
@@ -4758,6 +4766,16 @@ void stepProjectiles(Viewer& v, int milliseconds)
     for (Viewer::Projectile& p : v.projectiles) {
         p.time += milliseconds;
         bool blowUp = false;
+        // Its particles' axes: x its way ahead (the column 0 of its +0x44,
+        // its +0x248), z up
+        float turn[9], axes[9];
+        projectileAxes(p, turn);
+        for (int k = 0; k < 3; k++) {
+            axes[3 * k] = turn[3 * k + 1];
+            axes[3 * k + 1] = -turn[3 * k];
+            axes[3 * k + 2] = turn[3 * k + 2];
+        }
+        const float from[3] = { p.place[0], p.place[1], p.place[2] };
         if (p.state == 1) {
             const float to[3] = { p.place[0] + p.way[0] * float(milliseconds), p.place[1] + p.way[1] * float(milliseconds),
                                   p.place[2] + p.way[2] * float(milliseconds) };
@@ -4780,12 +4798,22 @@ void stepProjectiles(Viewer& v, int milliseconds)
                 playPartSound(v, *p.part, p.part->projectileInfo.sounds[2], p.place);
             } else if (p.time >= (p.grenade ? 2500 : 4000))
                 blowUp = true;
+            // The trail let out along what it went this frame, from where it
+            // was (FUN_00417a55 its place and axes, FUN_004170db its velocity)
             for (ParticleEmitter& e : p.trail) {
-                std::memcpy(e.place, p.place, sizeof(p.place));
+                std::memcpy(e.place, from, sizeof(from));
+                std::memcpy(e.frame, axes, sizeof(axes));
+                for (int k = 0; k < 3; k++)
+                    e.velocity[k] = (p.place[k] - from[k]) / float(std::max(milliseconds, 1));
                 e.keepEmitting();
             }
-        } else if (p.state == 2 && p.time >= 4000)
-            blowUp = true;
+        } else if (p.state == 2) {
+            // Lying where it knocked: its trail no longer let out nor going
+            for (ParticleEmitter& e : p.trail)
+                e.velocity[0] = e.velocity[1] = e.velocity[2] = 0;
+            if (p.time >= 4000)
+                blowUp = true;
+        }
         if (blowUp) {
             p.state = 3;
             p.time = 4000;
@@ -4796,6 +4824,7 @@ void stepProjectiles(Viewer& v, int milliseconds)
             startProjectileLight(p, p.part->projectileInfo.blastLights);
             for (ParticleEmitter& e : p.blast) {
                 std::memcpy(e.place, p.place, sizeof(p.place));
+                std::memcpy(e.frame, axes, sizeof(axes));  // turned as thrown (+0x44)
                 e.keepEmitting();
             }
             const float reach = kCharacterRadius + (p.grenade ? 300.0f : 200.0f);
@@ -5920,6 +5949,10 @@ void stepScreenEffects(Viewer& v, float milliseconds)
         v.shakeLeft -= milliseconds;
         const int a = v.shakeAmplitude;
         setSceneShake(float(std::clamp(std::rand() % a - a / 2, -100, 100)), float(std::clamp(std::rand() % a - a / 2, -40, 40)));
+        // Ours: the pad shakes gently with it as long as it lasts (renewed
+        // each frame, so it stops a moment after the screen does), a little
+        // more for a stronger shake
+        rumblePad(std::clamp(float(a) / 100.0f, 0.15f, 0.35f), 120);
     } else
         setSceneShake(0, 0);
     const float by = 3.0f * milliseconds * 60.0f / 1000.0f;
@@ -6590,8 +6623,10 @@ void showInventoryModels(Viewer& v, float milliseconds)
         points.push_back({ place[0], place[1], place[2], nx1, ny2, nz2, p.u, p.v, lit, lit, lit });
     }
     std::vector<ModelPart> parts;
-    for (const ModelMaterial& material : model.materials)
+    for (const ModelMaterial& material : model.materials) {
         parts.push_back({ material.texture, material.triangles });
+        parts.back().bothSides = (material.flags & 0x01) != 0;
+    }
     // And its ambient of 0x20
     const float ambient[3] = { float(0x20) / 255.0f, float(0x20) / 255.0f, float(0x20) / 255.0f };
     setModelLight(ambient);
@@ -8780,6 +8815,7 @@ void showPuzzleObjects(Viewer& v)
         }
         for (const ModelMaterial& material : model.materials) {
             ModelPart part{ material.texture < 0 ? -1 : material.texture + firstTexture, material.triangles };
+            part.bothSides = (material.flags & 0x01) != 0;
             for (uint32_t& index : part.triangles)
                 index += first;
             parts.push_back(std::move(part));

@@ -131,8 +131,15 @@ void showWindow()
     if (!(SDL_GetWindowFlags(s_window) & SDL_WINDOW_HIDDEN))
         return;
     SDL_ShowWindow(s_window);
-    if (!s_testing)
+    if (!s_testing) {
+        // Its first showing only: to the front even if Windows would rather
+        // not (the launcher that started it has closed by now), else the
+        // window may stay behind and the pad does nothing until a click.
+        // Later, Alt+Tab to another program is left alone
+        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
         SDL_RaiseWindow(s_window);
+        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
+    }
     SDL_SyncWindow(s_window);
 }
 

@@ -678,10 +678,8 @@ template <ActorPresence presence> NativeResult actorIs(ScriptMachine& m, void* c
 // 66: the behaviour of the actor argument 0 (argument 4; FUN_00452586)
 NativeResult setActorBehaviour(ScriptMachine& m, void* c)
 {
-    if (LevelActor* a = actorOf(c, m.argument(0))) {
-        a->behaviour = m.argument(4);
-        a->behaviourFresh = true;
-    }
+    if (LevelActor* a = actorOf(c, m.argument(0)))
+        giveActorBehaviour(*a, m.argument(4), true);
     return NativeResult::Continue;
 }
 

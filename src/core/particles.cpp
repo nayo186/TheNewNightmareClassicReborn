@@ -234,6 +234,9 @@ void ParticleEmitter::live(Particle& p, int milliseconds)
                     const float x = a[0], y = a[1];
                     a[0] = x * std::cos(turn) - y * std::sin(turn);
                     a[1] = x * std::sin(turn) + y * std::cos(turn);
+                    const float b[3] = { a[0], a[1], a[2] };
+                    for (int c = 0; c < 3; c++)
+                        a[c] = frame[3 * c] * b[0] + frame[3 * c + 1] * b[1] + frame[3 * c + 2] * b[2];
                 }
                 for (int c = 0; c < 3; c++)
                     p.velocity[c] += float(piece) * a[c];
@@ -319,7 +322,10 @@ void ParticleEmitter::emit(int milliseconds)
                 live(p, left);
                 break;
             }
-        owed_ += interval_ > 0 ? interval_ : system_->interval;
+        const int step = interval_ > 0 ? interval_ : system_->interval;
+        for (int c = 0; c < 3; c++)
+            place[c] += velocity[c] * float(step);
+        owed_ += step;
     }
     owed_ -= milliseconds;
 }

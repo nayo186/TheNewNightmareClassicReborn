@@ -17,6 +17,11 @@
 
 namespace {
 
+// The winding of a model's triangles that faces away from the eye (its back,
+// not drawn unless its material says both sides), and in a mirrored copy
+constexpr uint64_t kCullBack = BGFX_STATE_CULL_CW;
+constexpr uint64_t kCullMirrored = BGFX_STATE_CULL_CCW;
+
 // What bgfx tells the program: only the screenshots are kept (as .bmp files,
 // requestScreenshot); the rest is left as bgfx does it
 struct RendererCallback : public bgfx::CallbackI {
@@ -1779,6 +1784,10 @@ void drawFrame(int windowWidth, int windowHeight)
                 };
                 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LESS | kBlends[std::clamp(part.blend, 0, 3)];
             }
+            // Only the side facing the eye (the game's glCullFace(GL_BACK));
+            // a mirrored copy is turned over, so its other side
+            if (!part.bothSides)
+                state |= part.mirrored ? kCullMirrored : kCullBack;
             bgfx::setState(state);
             // The models are kept out of the shadows (the game's stencil
             // set to 0x80 where they are drawn)
