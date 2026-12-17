@@ -4,11 +4,11 @@ Play **Alone in the Dark: The New Nightmare** (2001) on modern PCs, with its ori
 
 Classic Reborn is a **new engine written from scratch in C++17**: nothing of the original executable is used or copied; the engine reads the game's own files and does what the original does with them. It is the newest member of the *Classic Reborn* family, after [Alone in the Dark: Classic Reborn](https://github.com/nayo186/AloneInTheDarkClassicReborn) (the 1992-1995 trilogy) and [Time Gate: Classic Reborn](https://github.com/nayo186/TimeGateClassicReborn).
 
-> **The game data is not included.** You need your own copy of *Alone in the Dark: The New Nightmare* for PC (the GOG edition or the CD). Nothing of the original game is in this repository, and the engine never writes into the game's folder.
+> **The game data is not included.** You need your own copy of *Alone in the Dark: The New Nightmare* for PC (GOG, Steam or the CD). Nothing of the original game is in this repository, and the engine never writes into the game's folder.
 
-**[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases/latest)** for Windows, Linux (64-bit), macOS or Android (both experimental): unpack it, run `Launcher` and play with your GOG copy of the game. Nothing else to install.
+**[⬇ Download the latest version](https://github.com/nayo186/TheNewNightmareClassicReborn/releases/latest)** for Windows, Linux (64-bit), macOS or Android (both experimental): unpack it, run `Launcher` and play with your own copy of the game. Nothing else to install.
 
-> **We need your help.** Every version brings more of the game as the original plays it. **If something does not work, or looks or sounds different from the original, please [open an issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues)** (see [Reporting a problem](#reporting-a-problem)): every report helps to make the game better for everyone.
+> **The game cannot yet be played from start to finish without problems.** Rebuilding a game's engine is a long job, and every part has to be studied and checked one by one; seeing the progress on GitHub does not mean the game is finished. What speeds it up most is your reports: **if something fails or is not as in the original, please [open an issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues)** (see [Reporting a problem](#reporting-a-problem)).
 
 ## Screenshots
 
@@ -42,14 +42,14 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - Or **Linux**, 64-bit, from 2023 or newer (glibc 2.38: Ubuntu 24.04, Fedora 39, SteamOS 3.6 and later), with Vulkan or OpenGL 3.3.
 - Or **macOS** 11 or newer, Apple Silicon or Intel (experimental, see [On macOS](#on-macos-experimental)).
 - Or **Android** 7 or newer, 64-bit (arm64), with about 1.5 GB free (experimental, see [On Android](#on-android-experimental)).
-- Your own copy of *Alone in the Dark: The New Nightmare* for PC: the GOG edition (English, Spanish or French) or the CD.
+- Your own copy of *Alone in the Dark: The New Nightmare* for PC: the GOG edition (English, Spanish or French), the Steam one (English) or the CD.
 - Nothing else to install: no .NET, no Visual C++ Redistributable, no DirectX setup, no Linux packages. Unpack and run the launcher.
 
 **To build the project**: Visual Studio 2022 or 2026, CMake and Python 3 on Windows (and WSL for FFmpeg); GCC, CMake and Ninja on Linux; Xcode on macOS; the Android SDK and NDK for Android. Everything else is in the repository: see [Building](#building).
 
 ## What it adds
 
-The game plays as the original, from its own files; what follows is what Classic Reborn adds to it. The whole game from start to end is not confirmed yet: if something behaves differently from the original, please [report it](#reporting-a-problem).
+The game plays as the original, from its own files; what follows is what Classic Reborn adds to it. **It cannot yet be played from start to finish without problems**: if something fails or behaves differently from the original, please [report it](#reporting-a-problem).
 
 - **Improved backgrounds**: the game's backgrounds redrawn at 2560×1920, downloaded from the launcher in one click (see [Improved backgrounds and modding](#improved-backgrounds-and-modding)).
 - **Any resolution and screen**: fullscreen or window, resolution up to 4K, the 4:3 picture whole in the middle of the screen, without stretching.
@@ -58,11 +58,11 @@ The game plays as the original, from its own files; what follows is what Classic
 - **Moving lips**: the heroes and every person who talks in the scenes and the radio calls move their mouths with their voices.
 - **Optional effects** (F1): an improved flashlight (its light worked out at each pixel with a clean edge, its beam visible in the air, its flare only when it points at the camera, and smooth light and shade on the heroes, with the hand and arm that hold it lit), film grain, anisotropic filtering on the 3D models.
 - **Dreamcast music** (F1, off by default): the music and the ambient sounds played with the Dreamcast version's instruments, which are hidden in the PC game's own music files. Its sound chip's envelopes, filters and pitch bends are recreated, so no Dreamcast disc is needed.
-- **Modern controllers** (Xbox, PlayStation, Switch and others): the original tank controls on the D-pad, or a modern free movement on the left stick; the right stick moves the flashlight; vibration with the shots; A, B, X, Y, the bumpers and the triggers can be given other actions, on a picture of the controller (see [Controls](#controls)).
+- **Modern controllers** (Xbox, PlayStation, Switch and others): the original tank controls on the D-pad, or a modern free movement on the left stick; the left stick can also walk and turn as the D-pad (classic controls); the right stick moves the flashlight; vibration with the shots and when the screen shakes; A, B, X, Y, the bumpers and the triggers can be given other actions, on a picture of the controller (see [Controls](#controls)).
 - **Modern keys** by default (W A S D, the mouse to aim), every key can be changed, and the original ones are one option away.
 - **The tools menu (F1)**, with the game paused: HD backgrounds and textures on or off, moving lips, the effects, the Dreamcast music, and exporting the game's pictures to make your own.
 - **Mods**: backgrounds, masks, the textures of the 3D models and the pictures of the menus can be replaced at any size (see the [modding guide](MODDING.md)).
-- **A launcher** that finds the game, checks its files against GOG's, downloads the improved backgrounds and updates itself from GitHub, in English, Spanish and French.
+- **A launcher** that finds the game, checks its files against those of the known editions, downloads the improved backgrounds and updates itself from GitHub, in English, Spanish, French, Russian and Portuguese.
 - **Portable**: everything it writes stays in one `UserData` folder next to it, which can hold the game too; the game's folder is only read.
 - **Windows and Linux**, and **macOS** and **Android** (experimental), with on-screen controls on the phone.
 
@@ -115,16 +115,16 @@ The launcher turns with the phone; the game is always on its side. The controls 
 
 ### Checking the game files
 
-When you choose the game's folder (and when the launcher opens), the launcher compares every file of the game with those of the GOG editions, by size and checksum (the English, Spanish and French ones). The first time it reads the whole game (up to a minute); then it remembers what it read (`UserData\fileCheck.cfg`) and only reads again the files that changed. At the bottom it says which edition and language it found, and whether all the files are right.
+When you choose the game's folder (and when the launcher opens), the launcher compares every file of the game with those of the editions it knows, by size and checksum (GOG's English, Spanish and French ones, Steam's and the Portuguese CD). The first time it reads the whole game (up to a minute); then it remembers what it read (`UserData\fileCheck.cfg`) and only reads again the files that changed. At the bottom it says which edition and language it found, and whether all the files are right.
 
 If some are **missing or differ**, the launcher warns before playing: the game may not work, get stuck or close. Installing the game again from GOG fixes it; **Play anyway** plays it as it is (a copy of the CD, or files you changed on purpose).
 
 ### Languages
 
-- **The game** speaks and reads in the language of your copy: English, Spanish or French (texts, voices and the videos of that edition). To play in another language, install that one from GOG (in GOG Galaxy, the game's settings, *Language*).
+- **The game** speaks and reads in the language of your copy: English, Spanish or French (GOG), English (Steam), or the language of your CD edition, such as Russian or Portuguese (texts, voices and the videos of that edition). To play in another language, install that one from GOG (in GOG Galaxy, the game's settings, *Language*).
 - **Several languages with one copy:** with another edition installed for a moment, `python tools/makeLanguagePack.py "<its GOG folder>" French.language` keeps its own files (about 450 MB for the French one) in one **language pack**. Put it in `UserData\Languages`, and the launcher shows **Game language** to choose it (or start the game with `--language French`). See the [modding guide](MODDING.md#language-packs-language).
 - **The menus we added** (Video, Controller Setup, the tools menu) follow the language of the game.
-- **The launcher**: **Interface**, at its top right (English, Spanish or French).
+- **The launcher**: **Interface**, at its top right (English, Spanish, French, Russian or Portuguese).
 
 ## Controls
 
@@ -149,10 +149,10 @@ Modern keys by default; they can be changed in Options → Controller Configurat
 
 ### Controllers
 
-Modern controllers work out of the box (Xbox, PlayStation, Switch Pro and most others, through SDL3), and they vibrate with the shots and the game's events. There are two ways to move:
+Modern controllers work out of the box (Xbox, PlayStation, Switch Pro and most others, through SDL3), and they vibrate with the shots, the game's events and while the screen shakes. There are two ways to move:
 
 - **Tank controls**, as in the original, with the **D-pad**: up walks forward, down walks back, left and right turn.
-- **Modern movement** with the **left stick**: the hero walks or runs where the stick points, relative to the camera.
+- **Modern movement** with the **left stick**: the hero walks or runs where the stick points, relative to the camera. In Controller Setup, the left stick's row (**LS**) can switch it to the classic controls: it then walks and turns as the D-pad.
 
 | Action | Controller |
 |---|---|
@@ -233,19 +233,25 @@ The game saves as the original: the talisman (used in the inventory) saves in on
 
 ## Reporting a problem
 
-Found a bug? Please open an [issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues) and tell us:
+Some people think porting a game is easy, that it all comes together by itself, and that because the progress keeps being published on GitHub, the game should already work perfectly. It does not work that way: **the game cannot yet be played from start to finish without problems**. Issues are how the earlier Classic Reborn projects were finished, and they are how this port moves forward and gets finished.
 
-- what happened and what you were doing (in which place of the game, if you can);
-- with which hero: Carnby or Aline;
-- where your copy comes from (GOG or the CD) and its language;
-- your system (Windows, Linux, macOS or Android, and its version) and graphics card (or Mac or phone model).
+If something fails or is not as in the original, please open an [issue](https://github.com/nayo186/TheNewNightmareClassicReborn/issues) and write:
 
-It helps a lot to attach these files, from the `UserData` folder next to `Launcher.exe` (close the game first, so the log is complete):
+- **what happened and where** in the game, and with which hero: Carnby or Aline;
+- **where you got the game and which language you play it in**, for example "GOG, in English" or "Steam, in English". Just write it: **do not attach any of the game's files**;
+- **what you play on**: Windows, Linux, macOS or Android, and your graphics card or phone model, if you know it.
 
-- `play.log`: the last session; `play.prev.log`: the one before (if you opened the game again after the problem, the problem is in this one);
-- a save made just before the problem: `save00.sav` ... `save15.sav` or `quick.sav`. GitHub does not accept `.sav` files, so put it in a `.zip` first. With it we can go straight to that spot.
+**Attachments (if you can)** help a lot to find the problem:
 
-A screenshot or a short video of the problem helps a lot too. The log only names the game's folders and what the game did; it may show your user name inside a folder path (`C:\Users\<name>\...`). Nothing else from your PC is in it.
+- **A screenshot or a short video** of the problem.
+- **Your save and the play log.** They are in the **`UserData`** folder next to the launcher (on Android, in `Android/data/com.classicreborn.newnightmare/files/UserData`; close the game first, so the log is complete). From there, take:
+  - the save you made just before the problem (`save00.sav` ... `save15.sav`, or `quick.sav` if you used the quick save): with it we can go straight to that spot;
+  - **`play.log`** (the last session) and **`play.prev.log`** (the one before: if you opened the game again after the problem, the problem is in this one). They record where you were and what happened, and are often enough to find the problem.
+
+  GitHub does not accept these files as they are. Put them in a `.zip`: on Windows, select them, right-click → **Compress to ZIP file**.
+- To attach, **drag** the screenshot, the video or the `.zip` into the box where you write the issue.
+
+The log only names the game's folders and what the game did; it may show your user name inside a folder path (`C:\Users\<name>\...`). Nothing else from your PC is in it.
 
 ## Planned
 
