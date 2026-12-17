@@ -824,3 +824,5 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Antes de cambiar nada por "algo que tapa" un personaje, sacar una captura con el primer plano resaltado: si lo que tapa está en la máscara del juego, el original hace lo mismo.
 
 - Antes de "arreglar" un efecto que parece raro (un proyectil quieto en el aire), grabar la ventana del jugador a ráfagas (8 imágenes por segundo bastan) mientras lo repite, y leer en el original cada estado del efecto: casi todo lo raro era del juego; la diferencia real estaba en un detalle pequeño (la orientación y la velocidad de los emisores de partículas).
+
+- Un salto raro después de un vídeo hay que mirarlo fotograma a fotograma (el vídeo del jugador a 60 imágenes por segundo, con ffmpeg): ahí se separan los fallos propios (un único fotograma mal dibujado al cambiar de modo) de lo que hace el original (un fundido que vuelve a enseñar la escena de antes). Al cambiar de "modo vídeo" a "modo juego", el primer fotograma suele quedar a medias: dibujarlo negro es lo más seguro.

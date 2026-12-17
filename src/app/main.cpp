@@ -413,6 +413,11 @@ struct Viewer {
     // game runs the scene before the hero and the picture of a frame
     // (FUN_0044da0a), so it never draws the room again in between
     int sceneFadeHold = 0;
+    // A script's video has just ended: black for a few frames, until its
+    // script goes on, and if the script then fades to black (function 16),
+    // black all along (ours: the game shows the scene again, with the hero
+    // where it was before the video, while it fades). Frames left
+    int blackAfterMovie = 0;
     // It ended: no button counts until the scripts went on (the game goes on
     // with the script at once, in the same call)
     bool fadeWaitEnded = false;
@@ -5931,6 +5936,8 @@ bool heroOwnModelShown(const Viewer& v)
 // cinema bands
 void stepScreenEffects(Viewer& v, float milliseconds)
 {
+    if (v.blackAfterMovie > 0 && !v.fadeWaiting)
+        v.blackAfterMovie--;  // the script has not faded (yet) after its video
     if (v.sceneFadeHold > 0) {
         v.fadeOn = false;
         setSceneFade(1.0f, 0.0f);
@@ -5945,6 +5952,8 @@ void stepScreenEffects(Viewer& v, float milliseconds)
         setSceneFade(v.fadeBlack ? value : 0.0f, v.fadeBlack ? 0.0f : value);
     } else
         setSceneFade(0, 0);
+    if (v.blackAfterMovie > 0)
+        setSceneFade(1.0f, 0.0f);
     if (v.shakeLeft > 0 && v.shakeAmplitude > 0) {
         v.shakeLeft -= milliseconds;
         const int a = v.shakeAmplitude;
@@ -9043,6 +9052,10 @@ bool movieFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         v.scripts.closeMovie();
         showCamera(v);
         showMenuScreen(v, MenuScreen::Playing);
+        // This frame is still drawn as a video's (full light, no models):
+        // black, so the camera's picture does not flash lit before the scene
+        setSceneFade(1.0f, 0.0f);
+        v.blackAfterMovie = 4;
         break;
     case Viewer::AfterMovies::NewGame:
         showLoading(v);
@@ -9625,10 +9638,11 @@ int main(int argc, char* argv[])
             lastFrame = now;
             viewer.fadeTime += frameMilliseconds;
             const float value = std::min(viewer.fadeTime / std::max(viewer.fadeDuration, 1.0f), 1.0f);
-            setSceneFade(value, 0.0f);
+            setSceneFade(viewer.blackAfterMovie > 0 ? 1.0f : value, 0.0f);
             if (value >= 1.0f) {
                 viewer.fadeWaiting = viewer.fadeOn = false;
                 viewer.fadeWaitEnded = true;
+                viewer.blackAfterMovie = 0;
             }
             viewer.music.run();
             viewer.music.takeSignals();  // the game is not playing: no scripts
