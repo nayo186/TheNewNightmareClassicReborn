@@ -75,22 +75,29 @@ void layOut(BookReader& b, const std::string& text, bool newPageEach)
     float y = 0;
     std::string line, word;
     bool started = false;
+    // The pen is at the top of its window: its line goes there even if the
+    // window is lower than a line (FUN_004a9321 turns the page only when it
+    // goes down to a line that does not fit)
+    bool atTop = true;
     auto newPage = [&]() {
         if (!page.lines.empty() || !page.picture.empty())
             b.pages.push_back(page);
         page = BookReader::Page();
         y = top;
+        atTop = true;
     };
     auto putLine = [&]() {
         if (!started) {
             y = top;
             started = true;
+            atTop = true;
         }
-        if (y + lineHeight > bottom)
+        if (!atTop && y + lineHeight > bottom)
             newPage();
         if (!line.empty())
             page.lines.push_back({ left, y, line });
         y += lineHeight;
+        atTop = false;
         line.clear();
     };
     auto putWord = [&]() {
@@ -124,6 +131,11 @@ void layOut(BookReader& b, const std::string& text, bool newPageEach)
             } else if (tag.rfind("br", 0) == 0) {
                 putLine();
             } else if (tag.rfind("window", 0) == 0) {
+                // The words so far stay where they were: the window moves the
+                // pen to its top left corner (FUN_004a8ce5), on the same page
+                // (the Spanish mirror note, book\LECT049, one window a line)
+                if (!line.empty())
+                    putLine();
                 if (tag.find("left=") != std::string::npos) {
                     left = 2.0f * float(tagValue(tag, "left"));
                     right = 640.0f - 2.0f * float(tagValue(tag, "right"));
@@ -135,8 +147,9 @@ void layOut(BookReader& b, const std::string& text, bool newPageEach)
                     right = left + 2.0f * float(tagValue(tag, "w", 300));
                     bottom = top + 2.0f * float(tagValue(tag, "h", 220));
                 }
-                if (!started || page.lines.empty())
-                    y = top;
+                y = top;
+                started = true;
+                atTop = true;
             } else if (tag.rfind("font", 0) == 0) {
                 if (tag.find("hspacing") != std::string::npos)
                     b.hspacing = tagValue(tag, "hspacing");

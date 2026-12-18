@@ -2426,6 +2426,11 @@ bool classHidesBody(const LevelActor& a)
     }
 }
 
+bool classKeepsToFloor(const LevelActor& a)
+{
+    return classOf(a.kind) != MonsterClass::Triceraptor;
+}
+
 int classAppearAnimation(const LevelActor& a)
 {
     switch (classOf(a.kind)) {

@@ -438,6 +438,10 @@ struct Viewer {
     float walkFrom[3] = {};
     bool turning = false;
     float turnFrom = 0, turnTo = 0, turnTime = 0, turnDuration = 0;
+    // The marked place it turns to (or away from): at the end of the turn it
+    // faces it from where it is then (FUN_00438147, +0x3C8, +0x3D4)
+    int turnMarker = -1;
+    bool turnAway = false;
     // The scenes of the radio (radio\N) and their voices (xa\, Xa.txt): the
     // sample of each voice once read, and the one playing
     RadioScene radio;
@@ -3401,9 +3405,30 @@ void turnHeroToMarker(Viewer& v, int marker, int milliseconds, bool away)
     v.turnTo = v.mover.heading + by;
     v.turnTime = 0;
     v.turnDuration = float(milliseconds);
+    v.turnMarker = marker;
+    v.turnAway = away;
     v.turning = milliseconds > 0;
     if (!v.turning)
         v.mover.heading = v.turnTo;
+}
+
+// The heading at the end of a turn to a marked place (FUN_00438147, its time
+// over): straight at the place from where the hero is now, or away from it.
+// A hero still sliding as the scene took it (running) may have gone past
+// the place meanwhile: facing it from where it was, it would walk away from
+// it for ever (radio 75 of level 29)
+float turnEndHeading(const Viewer& v)
+{
+    if (v.turnMarker < 0 || size_t(v.turnMarker) >= v.logic.markers.size())
+        return v.turnTo;
+    const LevelMarker& m = v.logic.markers[size_t(v.turnMarker)];
+    const float dx = m.place[0] - v.mover.x, dy = m.place[1] - v.mover.y;
+    if (dx == 0 && dy == 0)
+        return v.turnTo;
+    float target = std::atan2(-dx, dy);
+    if (v.turnAway)
+        target += 3.14159265f;
+    return target;
 }
 
 void openBook(Viewer& v, const std::string& file, bool notebook);
@@ -5832,7 +5857,7 @@ void stepLedHero(Viewer& v, float frameMilliseconds)
     if (v.turning) {
         v.turnTime += frameMilliseconds;
         if (v.turnTime >= v.turnDuration) {
-            v.mover.heading = v.turnTo;
+            v.mover.heading = turnEndHeading(v);
             v.turning = false;
         } else
             v.mover.heading = v.turnFrom + (v.turnTo - v.turnFrom) * v.turnTime / v.turnDuration;
@@ -8745,6 +8770,11 @@ uint32_t puzzleButtonsHeld(const Viewer& v)
     const bool back = keyHeld(0x01) || controlHeld(game, kActionInventory) || controlHeld(game, kActionMap)
                       || controlHeld(game, kActionRadio) || controlHeld(game, kActionFreeLook);
     held |= back ? kPuzzleCancel : 0u;
+    // Ours: Esc and the pad's B (as in our menus) leave the screen too. Every
+    // screen of the game leaves with the flashlight's button (0x80; none
+    // reads the run button, B's in the game)
+    if (keyHeld(0x01) || padHeld(PadButton::East))
+        held |= kPuzzleFlashlight | kPuzzleCancel;
     return held;
 }
 
@@ -8871,6 +8901,7 @@ bool puzzleFrame(Viewer& v)
             return false;
         }
         v.puzzleShown = true;
+        playLog(v, "puzzle screen " + asked->name + " shown");
         v.puzzleLast = milliseconds();
         v.puzzleHeld = puzzleButtonsHeld(v);  // what is held already does not count as pressed
         setForegroundMesh({}, {}, 0, 0, 0, nullptr);
@@ -8918,6 +8949,15 @@ bool puzzleFrame(Viewer& v)
         }
         v.scripts.closePuzzle(screen.result(), screen.secondResult());
         v.useBlocked = true;
+        // The script goes on at once, as function 104 returns into it
+        // (FUN_00473a1a): if it opens another screen (the telescope's
+        // zooms of level 29, one screen each), that one comes next, with no
+        // frame of the camera in between
+        v.scripts.runFrame(0.0f);
+        if (v.scripts.puzzle()) {
+            v.puzzleShown = false;
+            v.puzzle.models.clear();
+        }
         return true;
     }
     drawPuzzleView(v.puzzle, v.puzzlePicture);
@@ -9563,8 +9603,9 @@ int main(int argc, char* argv[])
             } else if (viewer.menu.screen == MenuScreen::Book) {
                 // The page is set when turned (showBookPage); a script opens
                 // it in the middle of a frame of the game, which sets its
-                // scene after it
+                // scene and its layer of texts (showQuestion) after it
                 hideScene();
+                setOverlay(bookRects(viewer.book));
             } else if (viewer.menu.screen == MenuScreen::Pause) {
                 // Over the game, which waits
                 stepPause(viewer.menu, float(std::min<uint64_t>(milliseconds() - lastFrame, 100)));

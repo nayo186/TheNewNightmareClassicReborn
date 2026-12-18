@@ -50,6 +50,11 @@ int classDeathAnimation(const LevelActor& a);
 // +0x68 calls its +0x30 with 0: all but the HOWARDs, OBED and the ROTWEILERs)
 bool classHidesBody(const LevelActor& a);
 
+// Whether the class keeps to the floor as it moves (+0x24D, set by its maker:
+// FUN_00451e79 sticks it to the floor only then). The TRICERAPTOR's maker
+// (FUN_00467290) clears it: it flies, up and down as its animations go
+bool classKeepsToFloor(const LevelActor& a);
+
 // The animation the class appears or goes away with (+0x60, +0x64; -1 none)
 int classAppearAnimation(const LevelActor& a);
 int classLeaveAnimation(const LevelActor& a);

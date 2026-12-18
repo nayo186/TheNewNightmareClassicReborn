@@ -364,7 +364,7 @@ La fábrica `0x454B20` hace cada actor de una **clase según su tipo**; cada cla
 | 9 ALAN_TRANSFORME | | `0x42AE40`, `0x42AFCD` | anda (4); cara a cara <120 golpea (5), <140 agarra (8); sin vida cae y se levanta (`0xD`, `0xE`, `0xF`) |
 | 10, 15 HYBRIDE(\_2) | | `0x43F710`, `0x43F8CF` | anda con 2 o 27 (al azar); gira en el sitio (`0x1E`); golpea a <70 (10), agarra a 70–100 (6, golpe 13); heridas por delante/detrás `0x11`–`0x14`, dobles `0xB`/`0x19`/`0xC`/`0x1A` |
 | 12 OBED_TRANSFORME | | `0x455EE0`, `0x456014` | anda con 2 y 3; golpea a <200 (4); las balas no le hacen daño |
-| 13 TRICERAPTOR | | `0x467290`, `0x4673CE` | golpea a <100 (3); dos impactos: carga (8); herido cargando: aturdido (6, 7) |
+| 13 TRICERAPTOR | | `0x467290`, `0x4673CE` | golpea a <100 (3); dos impactos: carga (8); herido cargando: aturdido (6, 7) ; vuela: su constructor pone `+0x24D` = 0 (`0x451E79` no lo pega al suelo), sin animación de aparecer ni de irse (`+0x60`/`+0x64` las de la clase base) |
 
 Disparos (`+0x28`): la tabla de `NpcCarac.csv` da por arma la distancia del "golpe grande" (`0x507B72` + arma × 4); muchas clases pasan a 8 dentro de ella y a 7 fuera; algunas (ARRACHEUR, OPHTALMICIDE) fuera solo pierden vida. `+0x27D`: mientras está puesto, los disparos no le hacen nada.
 

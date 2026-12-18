@@ -306,7 +306,8 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
         wanted = animationWithIdentifier(model, 1);
     if (wanted < 0 && !model.animations.empty())
         wanted = 0;
-    const AnimationClock clock = moveBody(body, model, wanted, milliseconds, turnBy, actor.offFloor ? nullptr : collision);
+    const AnimationClock clock = moveBody(body, model, wanted, milliseconds, turnBy, actor.offFloor ? nullptr : collision,
+                                          classKeepsToFloor(actor));
     noteStuck(actor, milliseconds);
     actor.lastIdentifier = identifier;
     actor.animationOver = clock != AnimationClock::Running && body.animation == wanted && !body.blending;
