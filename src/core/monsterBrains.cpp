@@ -2432,11 +2432,6 @@ bool classHidesBody(const LevelActor& a)
     }
 }
 
-bool classDiesInPlace(const LevelActor& a)
-{
-    return classOf(a.kind) == MonsterClass::Triceraptor;
-}
-
 bool classIsSpecial(const LevelActor& a)
 {
     switch (classOf(a.kind)) {

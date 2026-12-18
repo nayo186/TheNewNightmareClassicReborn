@@ -312,7 +312,10 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
     const float before[3] = { body.x, body.y, body.z };
     const AnimationClock clock = moveBody(body, model, wanted, milliseconds, turnBy, actor.offFloor ? nullptr : collision,
                                           classKeepsToFloor(actor));
-    if (actor.presence == ActorPresence::Dying && classDiesInPlace(actor)) {
+    // Dying, where it is: no class's death (+0x68: FUN_0046738f, FUN_0043ae2b,
+    // FUN_004612ac...) moves it by its animation (FUN_0042f4db); the
+    // TRICERAPTOR's flew 3 m off
+    if (actor.presence == ActorPresence::Dying) {
         body.x = before[0];
         body.y = before[1];
         body.z = before[2];
@@ -380,12 +383,16 @@ int updateActor(LevelActor& actor, const SkeletonModel& model, const float hero[
         actor.shown = false;
         return 0;
     }
-    // Dying (order 5, FUN_0045c01d): its animation 5, then it is done and
-    // hidden
+    // Dying (order 5, FUN_0045c01d): its animation 5 where it is (it is not
+    // moved by it), then it is done and hidden
     if (actor.presence == ActorPresence::Dying) {
         const int dying = animationWithIdentifier(model, c.dying);
+        const float at[3] = { body.x, body.y, body.z };
         const AnimationClock clock =
             dying >= 0 ? moveBody(body, model, dying, milliseconds, 0, collision) : AnimationClock::Ended;
+        body.x = at[0];
+        body.y = at[1];
+        body.z = at[2];
         if (clock != AnimationClock::Running) {
             actor.presence = ActorPresence::Done;
             actor.shown = false;
