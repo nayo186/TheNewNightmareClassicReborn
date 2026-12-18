@@ -36,6 +36,10 @@ bool openGamepads();
 // An event of the window's loop: pads connected or gone, buttons pressed
 // (window.cpp passes them all)
 void gamepadEvent(const SDL_Event& event);
+// Once a second (each frame's call is cheap): closes the pad in use if it is
+// gone and opens the first one connected if none is in use, whatever the
+// events said
+void keepPadOpen();
 
 // Whether a pad is connected
 bool padConnected();

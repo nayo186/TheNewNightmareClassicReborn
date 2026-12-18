@@ -205,6 +205,7 @@ struct LevelActor {
     // made); a life below 0 is not "not given" (a spider hurt below 0 got its
     // whole life back before its brain could kill it)
     bool lifeGiven = false;
+    bool hitByHero = false;  // ours: hit by the hero since it (re)started (the boss life bar)
     int walkVariant = -1;   // added to its walking animation, chosen once by its class (+0x34C; -1: not yet)
     // What the scripts set (docs/SCRIPTS.md): the point of the map of ways it walks to
     // with behaviour 5 and the numbered script started once there (+0x274,

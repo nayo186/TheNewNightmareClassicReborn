@@ -34,6 +34,7 @@ enum class OwnText {
     AnisotropicFiltering,
     FilmGrain,
     DreamcastMusic,
+    BossLifeBar,
     ExportBackgrounds,
     ExportTextures,
     Close,

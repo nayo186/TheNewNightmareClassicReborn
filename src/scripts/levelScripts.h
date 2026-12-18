@@ -86,6 +86,10 @@ public:
     virtual void setCinemaBands(bool on) = 0;
     // The pad shakes with a strength for some milliseconds (FUN_00435447)
     virtual void rumble(int strength, int milliseconds) = 0;
+    // The bank (0 or 1) a file of midi\ goes to and the names of its
+    // sequences ("\midi\carnby\jardin3"; the byte 4 of its MIDB, which
+    // FUN_004982cf leaves in DAT_0052891c); -1 if it cannot be read
+    virtual int musicFileBank(const std::string& file, std::vector<std::string>& sequences) = 0;
     // The pad stops shaking (FUN_0043540e: the hero's +0x310, +0x314 and
     // +0x320 cleared; functions 23, 42, 63, 104, 111, 113 and 182)
     virtual void stopRumble() = 0;
@@ -205,13 +209,20 @@ public:
     std::vector<MusicRequest> takeMusicRequests();
     void requestMusic(const MusicRequest& request) { music_.push_back(request); }
     // The channel of a sequence (the one with its name, else a free one;
-    // FUN_00433122), -1 if none is free
+    // FUN_00433122), -1 if none is free; it belongs to the bank of the file
+    // loaded with that sequence
     int musicChannel(const std::string& sequence);
     // A channel stopped (52), or all at a new game, are free again
     void freeMusicChannel(int channel);
-    void freeMusicChannels() { musicChannels_.clear(); }
+    void freeMusicChannels();
+    // A file of midi\ loaded (93, or a game loaded): it takes the place of
+    // the one in its bank, whose channels are free again (FUN_00432f63,
+    // FUN_00433086). Its bank, -1 if it cannot be read
+    int musicFileLoaded(const std::string& file);
     // A channel playing a sequence again (a game loaded)
     void setMusicChannel(int channel, const std::string& sequence);
+    // The sequence a channel plays ("" if it is free)
+    std::string musicChannelSequence(int channel) const;
 
     // Items the hero has just taken with the game telling it (function 23:
     // the game shows "You take..." from item\IT3D_N), for the viewer; asking
@@ -386,7 +397,14 @@ private:
     RadioRequest radio_;
     int defaultRadio_ = 103;
     std::vector<MusicRequest> music_;
-    std::vector<std::string> musicChannels_;  // the sequence of each channel ("" free)
+    // The channels of the state (FUN_00433122: 0x14 bytes each): the sequence
+    // of each ("" free) and the bank of its file (+0x11)
+    struct MusicChannel {
+        std::string sequence;
+        int bank = -1;
+    };
+    std::vector<MusicChannel> musicChannels_;
+    std::vector<std::string> bankSequences_[2];  // the sequences of the file loaded in each bank
     Question question_;
     bool asking_ = false;
     int answer_ = -1;

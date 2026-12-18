@@ -1,5 +1,6 @@
 #include "monsterBrains.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -2032,8 +2033,13 @@ void triceraptorBrain(Brain& b)
                 there = b.followWay();
             else {
                 // FUN_00453a6f with 1: straight to the point, there within
-                // its +0x25E
+                // its +0x25E; it is put at the point's height first (its
+                // +8), so the flyer comes down or up to it (else, 105 cm
+                // above the point of level 6's balcony, it was never within
+                // the 100 cm of 2, and went from 2 to 4 and back each frame,
+                // shaking, never striking)
                 const float* p = (*b.s.ways)[size_t(a.goalMarker)].place;
+                b.body.z = p[2];
                 b.turnTo(p);
                 there = std::hypot(p[0] - b.body.x, p[1] - b.body.y) < b.arrival();
             }
@@ -2424,6 +2430,37 @@ bool classHidesBody(const LevelActor& a)
     default:
         return true;
     }
+}
+
+bool classDiesInPlace(const LevelActor& a)
+{
+    return classOf(a.kind) == MonsterClass::Triceraptor;
+}
+
+bool classIsSpecial(const LevelActor& a)
+{
+    switch (classOf(a.kind)) {
+    case MonsterClass::Triceraptor:
+    case MonsterClass::Obed:
+    case MonsterClass::Alan:
+    case MonsterClass::Howard:
+    case MonsterClass::HowardLaser:
+        return true;
+    default:
+        return false;
+    }
+}
+
+float classFightLeft(const LevelActor& a, int maxLife)
+{
+    if (classOf(a.kind) == MonsterClass::Obed)
+        return std::clamp(float(11 - a.own[1]) / 11.0f, 0.0f, 1.0f);
+    return maxLife > 0 ? std::clamp(float(a.life) / float(maxLife), 0.0f, 1.0f) : 0.0f;
+}
+
+bool classStunned(const LevelActor& a)
+{
+    return classOf(a.kind) == MonsterClass::Triceraptor && (a.behaviour == 0xD || a.behaviour == 0xE);
 }
 
 bool classKeepsToFloor(const LevelActor& a)

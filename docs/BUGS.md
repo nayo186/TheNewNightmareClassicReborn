@@ -1096,3 +1096,28 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba**: en las pantallas de puzle (el telescopio, cerraduras...) solo se salía con el botón de la linterna: X en el mando, F en el teclado. B del mando y Esc no hacían nada, aunque en nuestros menús B y Esc sirven para volver.
 - **Por qué**: es como el juego: las 45 pantallas de puzle de `int\` (y el dictáfono) salen con el botón de la linterna (`0x80`) y ninguna lee el de correr, que es B en nuestro mando.
 - **Arreglo (propio)**: en las pantallas de puzle, Esc y B del mando cuentan también como el botón de la linterna, como "volver" en nuestros menús. En el telescopio, igual que la linterna: desde la vista de cerca vuelve a la general, y desde la general sale al juego, sin abrir la pausa.
+
+## El mando desconectado y vuelto a conectar no se reconocía hasta reiniciar (2026-12-17)
+
+- **Qué pasaba**: al desconectar el mando durante el juego y volver a conectarlo, el juego ya no le hacía caso hasta reiniciarlo.
+- **Por qué**: el mando solo se volvía a abrir con los avisos de conexión y desconexión de SDL. Si el juego se perdía uno de esos avisos, se quedaba con un mando ya desconectado o sin ninguno, y nada lo corregía.
+- **Arreglo**: además de los avisos, una vez por segundo el juego comprueba el mando: si el que usa ya no está conectado lo cierra, y si no tiene ninguno abre el primero que esté conectado. `play.log` apunta cada mando que se abre o se cierra (con su nombre), para saber qué pasó si vuelve a fallar.
+
+## La música de la biblioteca (nivel 6) se acababa y no volvía (2026-12-18)
+
+- **Qué pasaba**: en la biblioteca la música de fondo dejaba de oírse y todo quedaba en silencio para siempre.
+- **Por qué**: la música va por "canales" que reparten los scripts (función 94, 8 en el nuestro). Nunca los soltábamos al cambiar de música: los de las músicas de los niveles anteriores (`intro_c1`, `eau_c`, `brume_b1`, `goutte`...) seguían ocupados y además se guardaban en la partida. Con los 8 ocupados, la música de la biblioteca (`bibli_a1`) no tenía canal (`-1` en la variable 408) y no sonaba. El juego carga un solo archivo de `midi\` en cada uno de sus dos bancos (el byte 4 del archivo `MIDB`). Al cargar otro en un banco (función 93, `FUN_00432f63` → `FUN_00433086`), suelta los canales de las músicas de ese banco.
+- **Arreglo (como el juego)**: cada canal recuerda el banco del archivo de su música; al cargar un archivo se sueltan los canales de su banco. La partida guarda solo el último archivo de cada banco. Al cargar una partida vuelven solo los canales cuya música sigue en un archivo cargado, así que las partidas guardadas antes también se arreglan. `play.log` apunta cada archivo de música cargado con su banco. Comprobado con la partida del jugador: ir al nivel 7 y volver a la biblioteca le da a `bibli_a1` el canal 3, y la música no se corta en 110 s.
+
+## El monstruo volador de la biblioteca temblaba y casi no atacaba (2026-12-18)
+
+- **Qué pasaba**: en el balcón de la biblioteca (nivel 6, cámara 19) el TRICERAPTOR se quedaba fuera de la barandilla, temblando sin parar, y casi nunca atacaba.
+- **Por qué**: su cerebro (`FUN_004673ce`) va al punto del mapa de caminos más cercano al héroe (el 8, a 524 cm de altura). Al estar a menos de 100 cm **en 3D**, espera 1,5 s y ataca (0xB); si no, vuelve a ir hacia el punto (4). El 4 lo da por llegado mirando solo el plano (150 cm). El monstruo volaba a 629 cm, 105 por encima del punto, así que pasaba de 2 a 4 y de vuelta en cada fotograma: cambiaba de animación cada vez (el temblor) y nunca llegaba a atacar. El juego, cuando va derecho al punto (`FUN_00453a6f` con 1), pone antes al actor a la altura del punto (su `+8`); nosotros no.
+- **Arreglo (como el juego)**: al ir derecho al punto, el monstruo toma la altura del punto. Comprobado en el balcón: baja a la barandilla (524), deja de temblar y ataca cada 3,4 s (la vida del héroe baja de 100 a 30 en la prueba).
+- **Nota**: el mapa de caminos de la biblioteca tiene dos pisos sin unión (1043 y 524 cm). Un volador del piso alto no encuentra camino al balcón y pasa de 2 a 4 como en el juego. Además, la espera de 1,5 s es común a todos los de su clase (`DAT_00508270`), así que mientras tanto ninguno ataca. Solo pasa si aparecen todos a la vez (la tecla J de pruebas).
+
+## El monstruo volador desaparecía de golpe al morir y salía despedido (2026-12-18)
+
+- **Qué pasaba**: al matar al TRICERAPTOR de la biblioteca, desaparecía al instante, sin su animación de muerte ni su destello. Ya arreglado eso, la animación de muerte lo arrastraba unos 3 m; en el juego original muere en su sitio (vídeo del jugador).
+- **Por qué**: (1) muere justo cuando termina su animación de herido (comportamiento 7), y nuestro código tomó ese final como el de la animación de muerte: lo dio por muerto y lo escondió en el mismo fotograma. (2) Su función de muerte (`FUN_0046738f`, su `+0x68`) solo pone la animación 5; no llama a la que mueve al monstruo con su animación (`FUN_0042f4db`), y nosotros sí lo movíamos. (3) El script numerado de su muerte (`FUN_00453878`) lo llaman las funciones de muerte del exe **al acabar** la animación; nosotros lo arrancábamos al empezar a morir.
+- **Arreglo**: la muerte solo acaba con el final de su propia animación (`dyingBefore` en `actorBrain.cpp`); el volador muere sin moverse (`classDiesInPlace`); el script de la muerte empieza cuando el monstruo ya está muerto (presencia 2). Comprobado: hace su animación de muerte en el sitio, con el destello azul, y luego desaparece.

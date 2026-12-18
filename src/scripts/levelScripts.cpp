@@ -478,6 +478,7 @@ NativeResult loadMusic(ScriptMachine& m, void* c)
     LevelScripts::MusicRequest r;
     r.kind = LevelScripts::MusicRequest::Load;
     r.name = m.textArgument(0);
+    scriptsOf(c).musicFileLoaded(r.name);
     scriptsOf(c).requestMusic(r);
     return NativeResult::Continue;
 }
@@ -1503,22 +1504,60 @@ std::vector<LevelScripts::MusicRequest> LevelScripts::takeMusicRequests()
 void LevelScripts::freeMusicChannel(int channel)
 {
     if (channel >= 0 && size_t(channel) < musicChannels_.size())
-        musicChannels_[size_t(channel)].clear();
+        musicChannels_[size_t(channel)] = MusicChannel();
 }
+
+void LevelScripts::freeMusicChannels()
+{
+    musicChannels_.clear();
+    bankSequences_[0].clear();
+    bankSequences_[1].clear();
+}
+
+int LevelScripts::musicFileLoaded(const std::string& file)
+{
+    std::vector<std::string> sequences;
+    const int bank = world_ ? world_->musicFileBank(file, sequences) : -1;
+    if (bank < 0 || bank > 1)
+        return -1;
+    // The channels of the file it replaces are free (without this, the
+    // channels of the levels before stayed taken: with all of them taken,
+    // the library's music of level 6 got none and was not heard)
+    for (MusicChannel& c : musicChannels_)
+        if (c.bank == bank)
+            c = MusicChannel();
+    bankSequences_[bank] = std::move(sequences);
+    return bank;
+}
+
+namespace {
+
+constexpr size_t kMusicChannels = 8;  // as the music player's slots
+
+} // namespace
 
 int LevelScripts::musicChannel(const std::string& sequence)
 {
-    constexpr size_t kChannels = 8;  // as the music player's slots
-    musicChannels_.resize(kChannels);
-    for (size_t k = 0; k < kChannels; k++)
-        if (musicChannels_[k] == sequence)
+    musicChannels_.resize(std::max(musicChannels_.size(), kMusicChannels));
+    for (size_t k = 0; k < kMusicChannels; k++)
+        if (musicChannels_[k].sequence == sequence)
             return int(k);
-    for (size_t k = 0; k < kChannels; k++)
-        if (musicChannels_[k].empty()) {
-            musicChannels_[k] = sequence;
+    for (size_t k = 0; k < kMusicChannels; k++)
+        if (musicChannels_[k].sequence.empty()) {
+            musicChannels_[k].sequence = sequence;
+            musicChannels_[k].bank = -1;
+            for (int b = 0; b < 2; b++)
+                if (std::find(bankSequences_[b].begin(), bankSequences_[b].end(), sequence) != bankSequences_[b].end())
+                    musicChannels_[k].bank = b;
             return int(k);
         }
     return -1;
+}
+
+std::string LevelScripts::musicChannelSequence(int channel) const
+{
+    return channel >= 0 && size_t(channel) < musicChannels_.size() ? musicChannels_[size_t(channel)].sequence
+                                                                   : std::string();
 }
 
 std::vector<LevelScripts::EffectRequest> LevelScripts::takeEffectRequests()
@@ -1770,5 +1809,9 @@ void LevelScripts::setMusicChannel(int channel, const std::string& sequence)
         return;
     if (musicChannels_.size() <= size_t(channel))
         musicChannels_.resize(size_t(channel) + 1);
-    musicChannels_[size_t(channel)] = sequence;
+    musicChannels_[size_t(channel)].sequence = sequence;
+    musicChannels_[size_t(channel)].bank = -1;
+    for (int b = 0; b < 2; b++)
+        if (std::find(bankSequences_[b].begin(), bankSequences_[b].end(), sequence) != bankSequences_[b].end())
+            musicChannels_[size_t(channel)].bank = b;
 }

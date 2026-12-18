@@ -2,8 +2,11 @@
 
 #include <SDL3/SDL.h>
 
+#include "playLog.h"
+
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace {
 
@@ -34,6 +37,22 @@ void openFirstPad()
         SDL_CloseGamepad(s_pad);
     s_pad = SDL_OpenGamepad(chosen);
     s_padId = s_pad ? chosen : 0;
+    const char* name = SDL_GetGamepadNameForID(chosen);
+    if (s_pad)
+        playLogLine(std::string("pad opened: ") + (name ? name : "?"));
+    else
+        playLogLine(std::string("pad not opened: ") + (name ? name : "?") + ": " + SDL_GetError());
+}
+
+// Closes the pad in use (gone, or before another one)
+void closePad(const char* why)
+{
+    if (!s_pad)
+        return;
+    SDL_CloseGamepad(s_pad);
+    s_pad = nullptr;
+    s_padId = 0;
+    playLogLine(std::string("pad closed: ") + why);
 }
 
 float axis(SDL_GamepadAxis which)
@@ -78,9 +97,7 @@ void gamepadEvent(const SDL_Event& event)
         break;
     case SDL_EVENT_GAMEPAD_REMOVED:
         if (s_pad && event.gdevice.which == s_padId) {
-            SDL_CloseGamepad(s_pad);
-            s_pad = nullptr;
-            s_padId = 0;
+            closePad("disconnected");
             openFirstPad();
         }
         break;
@@ -105,6 +122,22 @@ void gamepadEvent(const SDL_Event& event)
     default:
         break;
     }
+}
+
+void keepPadOpen()
+{
+    // Once a second, whatever the events said: a pad in use that is gone is
+    // closed, and with none in use the first connected one is opened (a pad
+    // reconnected whose events were missed is not lost until a restart)
+    static Uint64 last = 0;
+    const Uint64 now = SDL_GetTicks();
+    if (now - last < 1000)
+        return;
+    last = now;
+    if (s_pad && !SDL_GamepadConnected(s_pad))
+        closePad("no longer connected");
+    if (!s_pad)
+        openFirstPad();
 }
 
 static bool s_padsIgnored = false;  // a test plays its own keys

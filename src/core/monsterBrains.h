@@ -55,6 +55,21 @@ bool classHidesBody(const LevelActor& a);
 // (FUN_00467290) clears it: it flies, up and down as its animations go
 bool classKeepsToFloor(const LevelActor& a);
 
+// Whether its death's animation plays where it is (its +0x68 sets the
+// animation but does not move it by it, FUN_0042f4db: the TRICERAPTOR's
+// FUN_0046738f; its animation 5 flies 3 m off)
+bool classDiesInPlace(const LevelActor& a);
+
+// Ours (the boss life bar): whether the class is one of the special monsters
+// fought (TRICERAPTOR, OBED_TRANSFORME, ALAN_TRANSFORME, the HOWARDs)
+bool classIsSpecial(const LevelActor& a);
+// Ours: how much of its fight is left, 0..1: its life of maxLife (below 0:
+// 0), or for OBED_TRANSFORME, whom bullets do not hurt, the reels left of
+// the 11 that end the fight (+0x342)
+float classFightLeft(const LevelActor& a, int maxLife);
+// Ours: whether it is stunned (the TRICERAPTOR's 0xD and 0xE)
+bool classStunned(const LevelActor& a);
+
 // The animation the class appears or goes away with (+0x60, +0x64; -1 none)
 int classAppearAnimation(const LevelActor& a);
 int classLeaveAnimation(const LevelActor& a);

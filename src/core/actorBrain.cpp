@@ -248,6 +248,9 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
         actor.appearing = false;
         actor.invulnerable = false;
     }
+    // Dying from before this turn: the animation played now is its death's
+    // (a brain that kills it now played another, maybe just ended)
+    const bool dyingBefore = actor.presence == ActorPresence::Dying;
     if (actor.presence == ActorPresence::Leaving) {
         // Going away with its effect: its class's animation, then away and
         // hidden (+0x64: FUN_00457c6c...); none, at once
@@ -306,16 +309,24 @@ static int updateClassActor(LevelActor& actor, const SkeletonModel& model, const
         wanted = animationWithIdentifier(model, 1);
     if (wanted < 0 && !model.animations.empty())
         wanted = 0;
+    const float before[3] = { body.x, body.y, body.z };
     const AnimationClock clock = moveBody(body, model, wanted, milliseconds, turnBy, actor.offFloor ? nullptr : collision,
                                           classKeepsToFloor(actor));
+    if (actor.presence == ActorPresence::Dying && classDiesInPlace(actor)) {
+        body.x = before[0];
+        body.y = before[1];
+        body.z = before[2];
+    }
     noteStuck(actor, milliseconds);
     actor.lastIdentifier = identifier;
     actor.animationOver = clock != AnimationClock::Running && body.animation == wanted && !body.blending;
     if (actor.presence == ActorPresence::Dying) {
         // Dead (FUN_00453878, presence 2): the body stays where it fell, in
         // the last pose of its animation (the viewer hides it only if the
-        // level gave it a time, removeAfter)
-        if (actor.animationOver) {
+        // level gave it a time, removeAfter). Only its death's animation
+        // ends it: the TRICERAPTOR dies as its hurt (4) ends, and that end
+        // was taken for its death's, hiding it at once
+        if (dyingBefore && actor.animationOver) {
             actor.presence = ActorPresence::Done;
             // Most classes hide the body once its death has played (their
             // +0x68 calls +0x30 with 0): only its light stays a moment
@@ -550,6 +561,7 @@ bool hurtActor(LevelActor& actor, int damage, const NpcCharacteristics* npc, flo
         actor.life = npc && !npc->name.empty() ? npc->life() : 1;
         actor.lifeGiven = true;
     }
+    actor.hitByHero = true;
     if (hasClassBrain(actor.kind)) {
         classHurt(actor, damage, distance, weapon, npc);
         return true;
@@ -599,6 +611,7 @@ void orderActor(LevelActor& a, int order, int behaviour)
         if (a.presence == ActorPresence::Done) {
             a.presence = ActorPresence::Away;
             a.lifeGiven = false;  // its kind's, on its next turn (NpcCarac.csv, as 0x507B62)
+            a.hitByHero = false;
             if (behaviour >= 0) {
                 a.behaviour = behaviour;
                 a.behaviourFresh = true;

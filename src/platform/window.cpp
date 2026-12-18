@@ -212,6 +212,7 @@ void keyDown(SDL_Scancode scancode, SDL_Keycode key, SDL_Keymod mod, bool repeat
 
 bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
 {
+    keepPadOpen();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)

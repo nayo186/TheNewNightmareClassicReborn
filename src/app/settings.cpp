@@ -85,6 +85,8 @@ GameSettings loadSettings()
             s.fineFlashlight = a != 0;
         else if (name == "dreamcastmusic")
             s.dreamcastMusic = a != 0;
+        else if (name == "bosslifebar")
+            s.bossLifeBar = a != 0;
         else if (name == "filmgrain")
             s.filmGrain = a != 0;
         else if (name == "anisotropicfiltering")
@@ -124,6 +126,7 @@ bool saveSettings(const GameSettings& s)
     out << "fineflashlight=" << (s.fineFlashlight ? 1 : 0) << "\n";
     out << "filmgrain=" << (s.filmGrain ? 1 : 0) << "\n";
     out << "dreamcastmusic=" << (s.dreamcastMusic ? 1 : 0) << "\n";
+    out << "bosslifebar=" << (s.bossLifeBar ? 1 : 0) << "\n";
     out << "anisotropicfiltering=" << (s.anisotropicFiltering ? 1 : 0) << "\n";
     if (!s.gameFolder.empty())
         out << "game=" << s.gameFolder << "\n";

@@ -56,6 +56,7 @@
 #include "userData.h"
 #include "soundBanks.h"
 #include "actorBrain.h"
+#include "monsterBrains.h"
 #include "npcTable.h"
 #include "weaponTable.h"
 #include "skeletonModel.h"
@@ -335,6 +336,9 @@ struct Viewer {
     // What the scripts made the music play, kept with a saved game
     std::vector<std::string> musicFiles;
     std::vector<SavedMusicChannel> musicChannels;
+    // The bank of each file of midi\ read and the names of its sequences
+    // (musicFileBank)
+    std::map<std::string, std::pair<int, std::vector<std::string>>> musicFileBanks;
     std::string quickSaveMessage;
     uint64_t quickSavedAt = 0;
     bool quickSavedOnce = false;
@@ -449,6 +453,12 @@ struct Viewer {
     bool toolsOpen = false;
     bool touchDrawn = false;  // the pad of a touch screen is on our menus' layer
     int toolsRow = 0;
+    // The boss life bar (ours, addBossLifeBar): the actor it shows, how full
+    // it is drawn (it rises bit by bit to the life, as a loading bar), the
+    // piece just lost (it follows the life down slowly) and when it was drawn
+    const LevelActor* bossBarActor = nullptr;
+    float bossBarShown = 0, bossBarLost = 0;
+    uint64_t bossBarTime = 0, bossBarSeen = 0;  // when drawn; when its actor was last found
     bool toolsMouseHeld = true;  // the left button, to see it let go
     float toolsMouseX = 0, toolsMouseY = 0;  // where the mouse was: it chooses only when it moves
     BackgroundExport backgroundExport;
@@ -2236,8 +2246,11 @@ void updateActors(Viewer& v, float frameMilliseconds)
     // Hurt or held (+0x4C of the hero, FUN_0042f077: its states 0x11 and 0x12)
     const bool heroHit = hero && (v.mover.state == CharacterState::Hurt || v.mover.state == CharacterState::Held);
     for (LevelActor& actor : v.logic.actors) {
-        // Its death starts its numbered script, once (FUN_00453878)
-        if ((actor.presence == ActorPresence::Dying || actor.presence == ActorPresence::Done) && actor.deathScript >= 0) {
+        // Its death starts its numbered script, once (FUN_00453878), when
+        // its death's animation has played (its class's +0x68 calls it then;
+        // started as it began dying, level 6's script took the flyer away
+        // before it could fall)
+        if (actor.presence == ActorPresence::Done && actor.deathScript >= 0) {
             const int script = actor.deathScript;
             actor.deathScript = -1;
             v.scripts.startEvent(script);
@@ -2624,6 +2637,50 @@ void loadLevelSounds(Viewer& v, const char* file)
 // (the one level 30 gives the music of the garden, its numbered script 6)
 constexpr int kMusicHeardVolume = 80;
 
+// The bank (0 or 1) of a file of midi\ and the names of its sequences, read
+// once; -1 if it cannot be read
+int musicFileBank(Viewer& v, const std::string& file, std::vector<std::string>& sequences)
+{
+    auto known = v.musicFileBanks.find(file);
+    if (known == v.musicFileBanks.end()) {
+        MusicFile f;
+        std::pair<int, std::vector<std::string>> bank(-1, {});
+        if (loadMusicFile(v.data, file, f)) {
+            bank.first = f.bank;
+            for (const MusicSequence& q : f.sequences)
+                bank.second.push_back(q.name);
+        }
+        known = v.musicFileBanks.emplace(file, std::move(bank)).first;
+    }
+    sequences = known->second.second;
+    return known->second.first;
+}
+
+// A file of midi\ loaded, kept for a saved game: it takes the place of the
+// one in its bank (the game keeps one a bank, FUN_00432f63)
+void keepMusicFile(Viewer& v, const std::string& file)
+{
+    std::vector<std::string> sequences;
+    const int bank = musicFileBank(v, file, sequences);
+    v.musicFiles.erase(std::remove_if(v.musicFiles.begin(), v.musicFiles.end(),
+                                      [&](const std::string& f) {
+                                          return f == file || (bank >= 0 && musicFileBank(v, f, sequences) == bank);
+                                      }),
+                       v.musicFiles.end());
+    v.musicFiles.push_back(file);
+}
+
+// The channels kept for a saved game that the scripts no longer have (their
+// file replaced in its bank) are dropped
+void dropFreedMusicChannels(Viewer& v)
+{
+    v.musicChannels.erase(std::remove_if(v.musicChannels.begin(), v.musicChannels.end(),
+                                         [&](const SavedMusicChannel& c) {
+                                             return v.scripts.musicChannelSequence(c.channel) != c.sequence;
+                                         }),
+                          v.musicChannels.end());
+}
+
 SavedMusicChannel& musicChannelOf(Viewer& v, int channel)
 {
     for (SavedMusicChannel& c : v.musicChannels)
@@ -2638,11 +2695,14 @@ void playScriptMusic(Viewer& v)
 {
     for (const LevelScripts::MusicRequest& r : v.scripts.takeMusicRequests()) {
         switch (r.kind) {
-        case LevelScripts::MusicRequest::Load:
+        case LevelScripts::MusicRequest::Load: {
             v.music.loadFile(v.data, r.name);
-            if (std::find(v.musicFiles.begin(), v.musicFiles.end(), r.name) == v.musicFiles.end())
-                v.musicFiles.push_back(r.name);
+            std::vector<std::string> sequences;
+            playLog(v, "music file " + r.name + " in bank " + std::to_string(musicFileBank(v, r.name, sequences)));
+            keepMusicFile(v, r.name);
+            dropFreedMusicChannels(v);
             break;
+        }
         case LevelScripts::MusicRequest::Play: {
             v.music.play(r.channel, r.name, r.a, r.b, r.c, r.d);
             SavedMusicChannel& c = musicChannelOf(v, r.channel);
@@ -3476,6 +3536,10 @@ public:
     }
     void setCinemaBands(bool on) override { v_.bandsOn = on; }
     void rumble(int strength, int milliseconds) override { rumblePad(float(std::clamp(strength, 0, 255)) / 255.0f, milliseconds); }
+    int musicFileBank(const std::string& file, std::vector<std::string>& sequences) override
+    {
+        return ::musicFileBank(v_, file, sequences);
+    }
     void stopRumble() override { stopPadRumble(); }
     void playVoice(int voice) override { playXaVoice(v_, voice); }
     bool voicePlaying() const override { return v_.voiceHandle >= 0 && ::voicePlaying(v_.voiceHandle); }
@@ -4479,6 +4543,76 @@ void addAimingScreen(Viewer& v, std::vector<OverlayRect>& rects, int millisecond
     }
 }
 
+// Ours (F1, "Boss life bar"): over the top of the picture, the life of the
+// special monster fought (monsterBrains: classIsSpecial), once the hero has
+// hit it, while it is here or dying: red as its life goes, grey while shots do
+// not hurt it (+0x27D), blinking yellow while stunned; with no life left but
+// not dead yet (the TRICERAPTOR dies only at the end of its hurt) empty, its
+// frame blinking red. Life coming back fills it bit by bit (as a loading
+// bar, from empty when it first shows); life lost goes at once, the piece
+// lost shown lighter as it follows down
+void addBossLifeBar(Viewer& v, std::vector<OverlayRect>& rects)
+{
+    constexpr float kRise = 0.6f, kFall = 0.5f;  // of the bar a second
+    const uint64_t now = milliseconds();
+    const float seconds = std::min(float(now - v.bossBarTime), 100.0f) / 1000.0f;
+    v.bossBarTime = now;
+    if (!v.settings.bossLifeBar || !v.logicLoaded || v.heroLed || v.radio.running())
+        return;
+    const LevelActor* boss = nullptr;
+    float nearest = 0;
+    for (const LevelActor& a : v.logic.actors) {
+        if ((a.presence != ActorPresence::Here && a.presence != ActorPresence::Dying) || !a.shown || !a.hitByHero
+            || !classIsSpecial(a))
+            continue;
+        // The one it shows stays while it can be shown; else the nearest
+        if (&a == v.bossBarActor) {
+            boss = &a;
+            break;
+        }
+        const float d = std::hypot(a.body.x - v.mover.x, a.body.y - v.mover.y);
+        if (!boss || d < nearest) {
+            boss = &a;
+            nearest = d;
+        }
+    }
+    if (!boss) {
+        // Out of sight a moment (2 s), it keeps its bar as it was
+        if (now - v.bossBarSeen > 2000)
+            v.bossBarActor = nullptr;
+        return;
+    }
+    v.bossBarSeen = now;
+    const int maxLife = boss->kind >= 0 && boss->kind < kNpcKinds ? v.npcs[size_t(boss->kind)].life() : 0;
+    const float left = boss->presence == ActorPresence::Dying ? 0.0f : classFightLeft(*boss, maxLife);
+    if (boss != v.bossBarActor) {
+        v.bossBarActor = boss;
+        v.bossBarShown = v.bossBarLost = 0;
+    }
+    if (left > v.bossBarShown)
+        v.bossBarShown = std::min(left, v.bossBarShown + kRise * seconds);
+    else
+        v.bossBarShown = left;
+    v.bossBarLost = std::max(v.bossBarShown, v.bossBarLost - kFall * seconds);
+    const bool blink = (now / 250) % 2 == 0;
+    constexpr float kX = 200, kY = 16, kWidth = 240, kHeight = 10;
+    const bool lastHit = left <= 0 && boss->presence == ActorPresence::Here;
+    const uint32_t frame = lastHit && blink ? 0xE02020C0u : 0xB0000000u;
+    rects.push_back({ kX, kY, kWidth, kHeight, 0, 0, 0, 0, frame, false });
+    rects.push_back({ kX + 2, kY + 2, kWidth - 4, kHeight - 4, 0, 0, 0, 0, 0xC0101010u, false });
+    uint32_t colour = 0xFF2030C8u;  // red (red in the low byte)
+    if (classStunned(*boss))
+        colour = blink ? 0xFF40C8E6u : 0xFF206478u;
+    else if (boss->invulnerable)
+        colour = 0xFF808080u;
+    const float inner = kWidth - 4;
+    if (v.bossBarLost > v.bossBarShown)
+        rects.push_back({ kX + 2 + inner * v.bossBarShown, kY + 2, inner * (v.bossBarLost - v.bossBarShown), kHeight - 4, 0,
+                          0, 0, 0, 0xFFB4C8F0u, false });
+    if (v.bossBarShown > 0)
+        rects.push_back({ kX + 2, kY + 2, inner * v.bossBarShown, kHeight - 4, 0, 0, 0, 0, colour, false });
+}
+
 // Whether the text a script shows is a subtitle waiting for the use button
 // (function 154)
 bool messageIsSubtitle(const Viewer& v)
@@ -4584,6 +4718,7 @@ void showQuestion(Viewer& v)
     const uint64_t now = milliseconds();
     static uint64_t before = now;
     addAimingScreen(v, rects, int(std::min<uint64_t>(now - before, 100)));
+    addBossLifeBar(v, rects);
     before = now;
     setOverlay(rects);
 }
@@ -7414,15 +7549,20 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
     // mode 3), before the level's script sets its volumes
     v.musicFiles.clear();
     v.musicChannels.clear();
+    v.scripts.freeMusicChannels();
     for (const std::string& file : g.musicFiles) {
         v.music.loadFile(v.data, file);
-        v.musicFiles.push_back(file);
+        v.scripts.musicFileLoaded(file);
+        keepMusicFile(v, file);
     }
-    for (const SavedMusicChannel& saved : g.musicChannels) {
-        v.music.play(saved.channel, saved.sequence, saved.left, saved.right, saved.section, saved.repeats);
-        v.scripts.setMusicChannel(saved.channel, saved.sequence);
-        v.musicChannels.push_back(saved);
-    }
+    // Only the channels whose sequence is still in a file loaded (games
+    // saved before kept those of levels long left, and they took every
+    // channel)
+    for (const SavedMusicChannel& saved : g.musicChannels)
+        if (v.music.play(saved.channel, saved.sequence, saved.left, saved.right, saved.section, saved.repeats)) {
+            v.scripts.setMusicChannel(saved.channel, saved.sequence);
+            v.musicChannels.push_back(saved);
+        }
     if (v.logicLoaded)
         v.scripts.startScript(v.logic.levelScript);
     markLevelVisited(v);
@@ -8463,9 +8603,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         playLogLine("tools menu: " + std::string(step < 0 ? "up" : step > 0 ? "down" : "") + (choose ? " choose" : "")
                     + (close ? " close" : ""));
     // HD backgrounds, HD textures, lip sync, improved flashlight,
-    // anisotropic, film grain, Dreamcast music, export backgrounds, export
-    // textures, close
-    constexpr int kRows = 10;
+    // anisotropic, film grain, Dreamcast music, boss life bar, export
+    // backgrounds, export textures, close
+    constexpr int kRows = 11;
     v.toolsRow = (v.toolsRow + step + kRows * 8) % kRows;
     // The mouse: over a button it is the chosen one; let go on it, chosen
     ToolsMenuMouse mouse;
@@ -8489,6 +8629,7 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
                          + text(v.settings.anisotropicFiltering ? OwnText::On : OwnText::Off),
                      text(OwnText::FilmGrain) + ": " + text(v.settings.filmGrain ? OwnText::On : OwnText::Off),
                      text(OwnText::DreamcastMusic) + ": " + text(v.settings.dreamcastMusic ? OwnText::On : OwnText::Off),
+                     text(OwnText::BossLifeBar) + ": " + text(v.settings.bossLifeBar ? OwnText::On : OwnText::Off),
                      text(OwnText::ExportBackgrounds), text(OwnText::ExportTextures), text(OwnText::Close) };
     view.chosen = v.toolsRow;
     const BackgroundExport& e = v.backgroundExport;
@@ -8575,7 +8716,13 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         v.music.setDreamcast(v.settings.dreamcastMusic);
         playLog(v, std::string("Dreamcast music ") + (v.settings.dreamcastMusic ? "on" : "off"));
     }
+    // The special monsters' life bar, on or off
     if (choose && v.toolsRow == 7) {
+        v.settings.bossLifeBar = !v.settings.bossLifeBar;
+        saveSettings(v.settings);
+        playLog(v, std::string("boss life bar ") + (v.settings.bossLifeBar ? "on" : "off"));
+    }
+    if (choose && v.toolsRow == 8) {
         v.backgroundExport.start(v.data);
         // And the menus' pictures (a few, at once; ours)
         const std::string menus = userDataFolder() + "\\Exports\\Menus";
@@ -8583,9 +8730,9 @@ bool toolsFrame(Viewer& v, const std::vector<int>& codes, const std::vector<KeyP
         std::filesystem::create_directories(std::filesystem::u8path(menus), error);
         playLog(v, "menu pictures exported: " + std::to_string(exportMenuPictures(v.menu, menus)));
     }
-    if (choose && v.toolsRow == 8)
+    if (choose && v.toolsRow == 9)
         v.textureExport.start(v.data);
-    if (toggle || close || (choose && v.toolsRow == 9)) {
+    if (toggle || close || (choose && v.toolsRow == 10)) {
         v.toolsOpen = false;
         hideToolsMenu();
         if (v.menu.screen == MenuScreen::Playing)

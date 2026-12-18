@@ -70,6 +70,9 @@ struct GameSettings {
     // Ours (F1): the music and the ambient sounds with the Dreamcast's
     // instruments (in the files of midi\; app/musicPlayer); off, the PC's
     bool dreamcastMusic = false;
+    // Ours (F1): a life bar for the special monsters fought (the flyer,
+    // Obed, Alan, Howard), over the top of the picture
+    bool bossLifeBar = true;
     // Ours (F1): the models' textures with mipmaps and anisotropic filtering
     bool anisotropicFiltering = true;
     GameControls controls = defaultGameControls();
