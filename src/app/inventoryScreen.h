@@ -74,6 +74,7 @@ struct InventoryScreen {
     int part = kPartWeapons;
     std::vector<InventoryEntry> entries;  // of the part
     int entry = 0;                        // chosen
+    int firstRow = 0;  // ours: the first row of items shown (the list scrolls past 4 rows)
     std::vector<int> actions;             // of the chosen item
     int action = 0;
     bool combining = false;  // choosing the second item of Combine

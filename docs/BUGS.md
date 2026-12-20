@@ -1126,3 +1126,8 @@ Qué pasó y cómo se resolvió en cada arreglo.
 
 - **Qué pasaba**: al arreglar la muerte del volador se vio que nuestro motor movía al monstruo con su animación de muerte. Repasados los demás monstruos especiales: sus reglas de daño (Howard `FUN_0043c263`, Howard láser `FUN_0043f441`, Alan `FUN_0042bcad`, Obed `FUN_004568f6`) son las del exe, pero las 13 funciones de muerte del exe (`+0x68` de cada clase: `FUN_0043ae2b`, `FUN_0043d8c7`, `FUN_00455ff7`, `FUN_004612ac`, `FUN_0045c01d`...) solo ponen la animación y ninguna llama a `FUN_0042f4db`, la que mueve al monstruo con su animación.
 - **Arreglo**: todos los monstruos mueren en su sitio (las clases con cerebro propio y las demás).
+
+## En el inventario, la novena arma se salía del cuadro (2026-12-20)
+
+- **Qué pasaba**: con 9 cosas en la pestaña de armas (5 armas y 4 cajas de munición), la novena se dibujaba debajo del cuadro. Es lo que hace el original: `FUN_004449e7` y `FUN_00444647` ponen cada cosa a la derecha de la anterior y bajan de fila sin límite, sin páginas ni desplazamiento; caben 4 filas (8 armas o 20 objetos).
+- **Arreglo** (mejora propia): se ven 4 filas; al elegir una cosa de más abajo la lista sube una fila, y al volver arriba baja. Una barra fina a la derecha del cuadro, en los colores del juego (el carril del color de la cuadrícula y la parte que se ve del gris de los textos), avisa de que hay más (`inventoryScreen.cpp`, `firstRow`).

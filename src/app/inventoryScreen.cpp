@@ -26,6 +26,25 @@ constexpr float kNameX = 0x28, kNameY = 0x154;                          // the p
 constexpr float kMessageX = 0x34, kMessageY = 0x118;                    // FUN_0044632b
 constexpr float kLifeX = 0x1BB, kLifeTop = 0x20, kLifeBottom = 0x59;    // FUN_004481c0
 constexpr int kLifeColumns = 0x9D;
+// Ours: the rows of items inside the panel (the game draws a fifth one under
+// it); past them the list scrolls, with a thin bar at the panel's right
+constexpr int kShownRows = 4;
+constexpr float kScrollX = 391, kScrollWidth = 2;
+
+// A part's items in a row: from 60, a weapon's 132 apart and others 66, a new
+// row past x 330 (FUN_004449e7, FUN_00444647)
+float itemStep(int part)
+{
+    return part == kPartWeapons ? 132.0f : 66.0f;
+}
+
+int itemsPerRow(int part)
+{
+    int count = 1;
+    for (float x = kItemsX + itemStep(part); x <= 0x18C - itemStep(part); x += itemStep(part))
+        count++;
+    return count;
+}
 
 uint32_t rgba(int r, int g, int b, int a = 255)
 {
@@ -374,6 +393,14 @@ bool stepInventoryScreen(InventoryScreen& s, float milliseconds)
     if (s.messageMilliseconds > 0 && (s.messageMilliseconds -= milliseconds) <= 0)
         s.message.clear();
     s.clock += milliseconds;
+    // Ours: the list scrolls a row when the chosen item leaves the rows shown
+    const int perRow = itemsPerRow(s.part), rows = (int(s.entries.size()) + perRow - 1) / perRow;
+    const int chosenRow = s.entry / perRow;
+    if (chosenRow < s.firstRow)
+        s.firstRow = chosenRow;
+    if (chosenRow >= s.firstRow + kShownRows)
+        s.firstRow = chosenRow - kShownRows + 1;
+    s.firstRow = std::clamp(s.firstRow, 0, std::max(rows - kShownRows, 0));
     for (; s.clock >= 1000.0f / 60.0f; s.clock -= 1000.0f / 60.0f) {
         // The rows of the menu (or of the actions): the chosen one at 8
         const bool onActions = s.step == InventoryStep::Actions;
@@ -474,11 +501,14 @@ std::vector<OverlayRect> inventoryRects(const InventoryScreen& s)
     // The items of the part (FUN_004449e7, FUN_00444647): from 60, 20, a
     // weapon's 132 apart, others 66, a row of 66 lower past x 330; the chosen
     // one in brackets (white while its actions are chosen), the others a
-    // little darker; how many under its right side
+    // little darker; how many under its right side. Ours: only the rows
+    // inside the panel, from the first one shown
     if (s.step != InventoryStep::Examine) {
-        const float step = s.part == kPartWeapons ? 132.0f : 66.0f;
+        const float step = itemStep(s.part);
+        const int perRow = itemsPerRow(s.part);
         float x = kItemsX, y = kItemsY;
-        for (size_t k = 0; k < s.entries.size(); k++) {
+        for (size_t k = size_t(s.firstRow) * size_t(perRow);
+             k < s.entries.size() && k < size_t(s.firstRow + kShownRows) * size_t(perRow); k++) {
             const InventoryEntry& e = s.entries[k];
             std::string picture = "ITEM_" + std::to_string(e.item);
             if (!placedPicture(s, picture))
@@ -498,6 +528,15 @@ std::vector<OverlayRect> inventoryRects(const InventoryScreen& s)
                 x = kItemsX;
                 y += kItemsRowStep;
             }
+        }
+        // Ours: a thin bar at the panel's right when there are more rows,
+        // in the game's colours (the grid's line, the labels' grey)
+        const int rows = (int(s.entries.size()) + perRow - 1) / perRow;
+        if (rows > kShownRows) {
+            const float top = kItemsY, height = kItemsRowStep * kShownRows - 2;
+            addBox(out, s, kScrollX, top, kScrollWidth, height, rgba(0x36, 0x37, 0x40));
+            addBox(out, s, kScrollX, top + height * float(s.firstRow) / float(rows), kScrollWidth,
+                   height * float(kShownRows) / float(rows), gameColour(0xB4B4B4, 1));
         }
     }
 
