@@ -26,6 +26,40 @@ struct TestPress {
 };
 std::vector<TestPress> s_testPresses;
 
+// The window brought to the front again (keepWindowInFront) until this time
+// (ms) while it has never had the focus; 0 once it had it
+uint64_t s_raiseUntil = 0;
+uint64_t s_lastRaise = 0;
+constexpr uint64_t kRaiseFor = 5000;
+constexpr uint64_t kRaiseEvery = 500;
+
+// Brings the window to the front even if Windows would rather not
+void forceRaise()
+{
+    SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+    SDL_RaiseWindow(s_window);
+    SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
+    s_lastRaise = SDL_GetTicks();
+}
+
+// Shown without the focus (Windows refused the first raise: the pad does
+// nothing then): tried again for a few seconds, until it has had it once.
+// Later, Alt+Tab to another program is left alone
+void keepWindowInFront()
+{
+    if (!s_raiseUntil || !s_window)
+        return;
+    const uint64_t now = SDL_GetTicks();
+    if ((SDL_GetWindowFlags(s_window) & SDL_WINDOW_INPUT_FOCUS) || now >= s_raiseUntil) {
+        s_raiseUntil = 0;
+        return;
+    }
+    if (now - s_lastRaise >= kRaiseEvery) {
+        forceRaise();
+        playLogLine("window raised again: no focus");
+    }
+}
+
 // DirectInput codes (the PC keyboard's scan codes, 0xE0 keys as 0x80 + code)
 // and the keys of SDL
 struct KeyCode {
@@ -135,10 +169,9 @@ void showWindow()
         // Its first showing only: to the front even if Windows would rather
         // not (the launcher that started it has closed by now), else the
         // window may stay behind and the pad does nothing until a click.
-        // Later, Alt+Tab to another program is left alone
-        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
-        SDL_RaiseWindow(s_window);
-        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
+        // If Windows still refuses, keepWindowInFront tries again
+        forceRaise();
+        s_raiseUntil = s_lastRaise + kRaiseFor;
     }
     SDL_SyncWindow(s_window);
 }
@@ -213,6 +246,7 @@ void keyDown(SDL_Scancode scancode, SDL_Keycode key, SDL_Keymod mod, bool repeat
 bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
 {
     keepPadOpen();
+    keepWindowInFront();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
@@ -220,6 +254,11 @@ bool pollWindowEvents(std::vector<KeyPress>& keys, std::vector<int>& codes)
         // In a test, nothing of the player's keyboard, mouse nor pad
         if (s_testing)
             continue;
+        // The pad only works with the focus: the play log notes it
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+            playLogLine("window focus gained");
+        else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+            playLogLine("window focus lost");
         gamepadEvent(event);
         // The pad on a touch screen, and the clicks a finger makes
         touchControlsEvent(event);

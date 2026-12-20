@@ -215,6 +215,12 @@ bool readSaveGame(const std::string& name, SaveGame& out)
     if (std::none_of(s.levels, s.levels + GameState::kLitLevels, [](uint8_t b) { return (b & 0x20) != 0; }))
         for (int k = 0; k < GameState::kLitLevels; k++)
             s.levels[k] |= 0x20;
+    // Saved when a new game gave the levels the value 0, not 1: the game
+    // never has 0 there (no script sets it, function 31), so 0 is the 1 of a
+    // new game (the hero's file of the level, Carnby01)
+    for (int k = 0; k < GameState::kLitLevels; k++)
+        if ((s.levels[k] & 0x0F) == 0)
+            s.levels[k] |= 0x01;
     return true;
 }
 

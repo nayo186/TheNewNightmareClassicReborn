@@ -2961,9 +2961,21 @@ void loadLevelParticles(Viewer& v, const char* file)
 
 void loadLogic(Viewer& v)
 {
-    std::vector<const char*> files;
-    if (v.character < v.characters.size())
-        files.push_back(v.characters[v.character].file);
+    // The hero's file of the level (loadLevelData, 0x44BEBD:
+    // \LEVELS\%d\%s%02d): its name and the level's value in the game's state
+    // (+0x274, low 4 bits, levelValue): 1 from a new game, the scripts change
+    // it as the story goes on (function 31: level 33's Carnby02 has other
+    // monsters). Ours: then the version 01, if that one is missing
+    std::vector<std::string> files;
+    if (v.character < v.characters.size()) {
+        const std::string own = v.characters[v.character].file;
+        const int level = currentLevel(v);
+        const int value = level >= 0 && level < 256 ? v.scripts.state().levels[level] & 0x0F : 1;
+        char number[8];
+        std::snprintf(number, sizeof(number), "%02d", std::max(value, 1));
+        files.push_back(own.substr(0, own.size() - 2) + number);
+        files.push_back(own);
+    }
     files.push_back("Carnby01");
     files.push_back("Aline01");
     v.logicLoaded = false;
@@ -2974,14 +2986,17 @@ void loadLogic(Viewer& v)
     v.inZone.clear();
     v.zonesIn.clear();
     v.actionZone = -1;
-    for (const char* file : files)
-        if ((v.logicLoaded = loadLevelLogic(v.data, currentLevel(v), file, v.logic))) {
+    for (const std::string& name : files)
+        if ((v.logicLoaded = loadLevelLogic(v.data, currentLevel(v), name, v.logic))) {
+            const char* file = name.c_str();
+            playLog(v, "level file " + name);
             loadSkeletonModels(v.data, currentLevel(v), file, v.levelModels);
             v.effectModels = loadEffectModels(v.data, currentLevel(v), file);
             // The hero as this level's file has it (its clothes): the model of
             // +0x38C of its bank (loadLevelData -> initHero), if it is the
             // hero's own file and has the same skeleton
-            if (v.character < v.characters.size() && file == v.characters[v.character].file
+            const bool ownFile = v.character < v.characters.size() && &name - files.data() < 2;
+            if (ownFile
                 && v.logic.heroModel >= 0 && size_t(v.logic.heroModel) < v.levelModels.size()) {
                 SkeletonModel& hero = v.characters[v.character].model;
                 const SkeletonModel& own = v.levelModels[size_t(v.logic.heroModel)];
@@ -3119,6 +3134,28 @@ void recallObjects(Viewer& v)
             o.visible = (kept & 2) != 0;
             o.shadowVisible = (kept & 4) != 0;
         }
+    }
+    // Ours: the Charms of Saving of Carnby's levels 3 and 145 (their things
+    // kept at 131 and 66) are both taken only while story bit 3 is off (zone
+    // 4 of level 3, zone 12 of level 145); once one is taken the other can
+    // never be, so it is not shown either
+    struct SharedCharm {
+        int level;
+        int memory;
+    };
+    constexpr SharedCharm kSharedCharms[] = { { 3, 131 }, { 145, 66 } };
+    constexpr int kSharedCharmStory = 3;
+    if (v.character != 0 || !(v.scripts.state().story[kSharedCharmStory >> 3] & (1 << (kSharedCharmStory & 7))))
+        return;
+    for (const SharedCharm& charm : kSharedCharms) {
+        if (charm.level != currentLevel(v))
+            continue;
+        for (LevelObject& o : v.logic.objects)
+            if (o.memory == charm.memory && o.visible) {
+                o.visible = false;
+                o.shadowVisible = false;
+                playLog(v, "charm already taken elsewhere: not shown");
+            }
     }
 }
 
@@ -7520,6 +7557,7 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
     clearScreenEffects(v);
     v.scripts.freeMusicChannels();
     changeLevel(v, 0);
+    v.scripts.state() = g.state;  // its level's value chooses the level's file
     loadLogic(v);
     setHeroRadio(v);
     v.scripts.state() = g.state;
@@ -7624,6 +7662,7 @@ void startNewGame(Viewer& v, int hero)
     clearScreenEffects(v);
     changeLevel(v, 0);
     showCamera(v);
+    v.scripts.state() = GameState();  // its level's value chooses the level's file
     loadLogic(v);
     v.scripts.state() = GameState();  // a new game: nothing carried, nothing happened
     // and the scripts' variables of the game back to 0 (the flags of what

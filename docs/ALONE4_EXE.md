@@ -204,7 +204,7 @@ Cada luz es un objeto con: tipo (+0x00), encendida (+0x08), posición (+0x0C), c
 | `0x430D7A`, `0x431007` | Empezar una escena y ejecutar un bloque (órdenes con `0x8000`: vigilantes, "out of watchers!"). |
 | `0x430DFF` | Un fotograma de la escena: los vigilantes que acaban arrancan su bloque; sin ninguno, acaba. |
 | `0x44DA0A` | Paso del juego: al acabar la escena, el script `+0x2BEC`. |
-| `0x431D29` | Partida nueva: los primeros 0x98 niveles con la marca 0x20 (se pueden iluminar) en su byte del estado (`+0x274`). |
+| `0x431D29` | Partida nueva: los primeros 0x98 niveles con la marca 0x20 (se pueden iluminar) y el valor que recibe (1, desde `0x479B03`) en su byte del estado (`+0x274`): el valor elige el archivo del nivel (`Carnby01`), `0x44BEBD`. |
 | `0x4320E7` (`isLevelLit`), `0x44BD50` | Un nivel está iluminado con las marcas 0x20 y 0x10. `0x44BD50` (función 35 de los scripts, orden 51 de las escenas y una tecla de depuración de `0x44D73C`) cambia la 0x10 y, si cambia la luz, recolorea sus luces y pide otra vez la cámara: `loadCamera` (`0x44C0CE`) carga `view_NNB` en lugar de `view_NND`. |
 | `0x44E12B`, `0x44E256` | Los temporizadores de los scripts (funciones 88 y 89): dos bancos de 8 en el juego (`+0x1E1C` y `+0x1E5C`, milisegundos y script). Cada fotograma bajan y, al pasar de 0, arrancan su script numerado del nivel actual. `0x44E256` los borra: `changeLevel` solo el banco 0; `0x44D29F` los dos. |
 | `0x4C5B68` | Tabla de las 54 órdenes (empezar, ¿sigue?). |

@@ -1032,6 +1032,7 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba**: al pulsar Jugar, a veces la ventana del juego (en pantalla completa) quedaba sin foco y el mando no hacía nada hasta hacer clic en ella.
 - **Por qué**: Windows solo deja ponerse delante a un programa que ha abierto el que está delante. El launcher abre el juego y se cierra enseguida; el juego muestra su ventana unos segundos después, y para entonces Windows puede negarse. SDL no pasa el mando a una ventana sin foco.
 - **Arreglo**: el launcher le pasa al juego su permiso para ponerse delante (`AllowSetForegroundWindow`) y el juego, la primera vez que muestra su ventana, se pone delante a la fuerza (`SDL_HINT_FORCE_RAISEWINDOW` de SDL, solo en ese momento: luego Alt+Tab no se toca; nunca en las pruebas con `--test-steps`). El mando sigue sin funcionar con la ventana sin foco, a propósito.
+- **Volvió a pasar (2026-12-20)**: abriendo con F5 desde Visual Studio (Visual Studio → launcher → juego), el mando se abrió bien (`pad opened` en `play.log`), pero no hizo nada hasta hacer Alt+Tab y volver. Un solo intento de ponerse delante no basta: Windows puede negarse. **Arreglo**: si la ventana sigue sin foco, el juego lo intenta otra vez cada medio segundo durante 5 segundos, hasta que lo tiene una vez (después, Alt+Tab no se toca). `play.log` apunta "window focus gained/lost" y cada nuevo intento ("window raised again: no focus"), para saber si fue esto.
 
 ## La foto de la vitrina se veía con trozos blancos al examinarla (2026-12-17)
 
@@ -1131,3 +1132,14 @@ Qué pasó y cómo se resolvió en cada arreglo.
 
 - **Qué pasaba**: con 9 cosas en la pestaña de armas (5 armas y 4 cajas de munición), la novena se dibujaba debajo del cuadro. Es lo que hace el original: `FUN_004449e7` y `FUN_00444647` ponen cada cosa a la derecha de la anterior y bajan de fila sin límite, sin páginas ni desplazamiento; caben 4 filas (8 armas o 20 objetos).
 - **Arreglo** (mejora propia): se ven 4 filas; al elegir una cosa de más abajo la lista sube una fila, y al volver arriba baja. Una barra fina a la derecha del cuadro, en los colores del juego (el carril del color de la cuadrícula y la parte que se ve del gris de los textos), avisa de que hay más (`inventoryScreen.cpp`, `firstRow`).
+
+## Los niveles no cambiaban de monstruos al avanzar la historia (2026-12-20)
+
+- **Qué pasaba**: al volver a sitios ya visitados salían los monstruos del principio (en el nivel 33, perros zombi en vez de OPHTALMICIDE). Cada nivel tiene un valor en el estado de la partida (`+0x274 + nivel`, 4 bits bajos) y el juego abre el archivo `\LEVELS\<nivel>\<Carnby o Aline><valor con 2 cifras>` (`0x44BEBD`, `levelValue` `0x432076`). Una partida nueva pone 1 en todos los niveles (`0x431D29`, llamada con 1 desde `0x479B03`) y la función 31 de los scripts lo cambia (niveles 8, 33, 42, 63, 68 y 126). Nosotros cargábamos siempre `Carnby01` y una partida nueva ponía 0.
+- **Arreglo**: el nivel se carga con el archivo de su valor (y `01` si faltara); la partida nueva pone 1 y las partidas guardadas con 0 pasan a 1 (ningún script pone 0); al cargar una partida, su estado se pone antes de leer el nivel. El registro de juego dice qué archivo se cargó (`level file Carnby02`).
+- Los cambios van en cadena y muchos los hacen los scripts de las versiones `02`: el nivel 141 pasa el 33 a la 2, el 33 (versión 2) pasa el 131 a la 2 y el 131 (versión 2) el 30, donde esperan 5 híbridos. Con Aline cambian los niveles 5, 8, 11, 17, 18, 21, 23, 25, 53, 59, 125 a 129 y 132.
+
+## Un amuleto de guardado en el suelo que no se podía coger (2026-12-20)
+
+- **Qué pasaba**: en el nivel 145 (el jardín), el amuleto de guardado del suelo no hacía nada al usarlo. No es un error nuestro: el juego hace lo mismo. Cada amuleto del suelo se coge solo si su bit de la historia (funciones 179 y 180, `+0x1080`) está apagado, y cada uno tiene el suyo (20 en los niveles de Carnby), salvo los del nivel 3 (zona 4, cosa con memoria 131) y del nivel 145 (zona 12, memoria 66), que comparten el bit 3: cogido uno, el otro se sigue viendo pero no se puede coger nunca.
+- **Arreglo (propio)**: al hacer el nivel (`recallObjects`), con Carnby y el bit 3 encendido, el amuleto de esos dos niveles no se muestra. Si no se ha cogido ninguno, los dos se ven y se puede coger cualquiera. El registro de juego lo dice ("charm already taken elsewhere: not shown").

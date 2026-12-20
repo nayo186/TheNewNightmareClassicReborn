@@ -27,8 +27,10 @@
 // The state of the game the scripts change (the game's object at
 // game + 0x100, FUN_00432020): kept from level to level
 struct GameState {
-    // A new game: the first 0x98 levels can be lit (FUN_00431d29)
-    GameState() { std::fill(levels, levels + kLitLevels, uint8_t(0x20)); }
+    // A new game: the first 0x98 levels can be lit, each with the value 1
+    // (FUN_00431d29, called with 1 by 0x479B03): the hero's file of the
+    // level, Carnby01 (loadLevelData, 0x44BEBD)
+    GameState() { std::fill(levels, levels + kLitLevels, uint8_t(0x21)); }
     static constexpr int kLitLevels = 0x98;
     uint8_t levels[256] = {};      // per level (+0x274): low 4 bits a value, 0x10 lit, 0x20 can be lit
     uint8_t story[16] = {};        // bits of what has happened (+0x1080; functions 179, 180)
