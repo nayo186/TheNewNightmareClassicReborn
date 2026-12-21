@@ -1143,3 +1143,35 @@ Qué pasó y cómo se resolvió en cada arreglo.
 
 - **Qué pasaba**: en el nivel 145 (el jardín), el amuleto de guardado del suelo no hacía nada al usarlo. No es un error nuestro: el juego hace lo mismo. Cada amuleto del suelo se coge solo si su bit de la historia (funciones 179 y 180, `+0x1080`) está apagado, y cada uno tiene el suyo (20 en los niveles de Carnby), salvo los del nivel 3 (zona 4, cosa con memoria 131) y del nivel 145 (zona 12, memoria 66), que comparten el bit 3: cogido uno, el otro se sigue viendo pero no se puede coger nunca.
 - **Arreglo (propio)**: al hacer el nivel (`recallObjects`), con Carnby y el bit 3 encendido, el amuleto de esos dos niveles no se muestra. Si no se ha cogido ninguno, los dos se ven y se puede coger cualquiera. El registro de juego lo dice ("charm already taken elsewhere: not shown").
+
+## En el pantano, las ondas del agua salían en el cielo (2026-12-20)
+
+- **Qué pasaba**: en el nivel 144 (el pantano junto al avión), al andar por el agua los anillos de las ondas salían arriba, sobre el avión, y no a los pies de Carnby.
+- **Por qué**: la altura del agua sale del punto que elige la función 44, pero el juego no usa su z tal cual: antes lo gira con los tres números que lo acompañan, cuartos de vuelta (`0x4189A1`). Nosotros los leíamos como ángulos sin usar y tomábamos la z. El punto 1 del nivel 144 tiene z = 0 y un cuarto de vuelta sobre x: su altura es su y, −204,6 (36 cm por encima de los pies de Carnby, a −239). Con z = 0, el agua quedaba 2,4 m por encima y el anillo, que va en la cadera si está bajo el agua, salía a esa altura.
+- **Arreglo**: los puntos del agua se guardan girados como en el juego (`turnedWaterPoint` en `levelLogic.cpp`). Cambian cuatro puntos de todos los niveles: el 1 del 144, el 1 del 140 (`Carnby01` y `Carnby04`) y el 0 del 15 de Aline; los demás son (0, 0, 1) y no cambian.
+
+## El viento de la costa se cortaba en cada vuelta de su bucle (2026-12-20)
+
+- **Qué pasaba**: en el nivel 41 (la costa, cámara 10), el viento de fondo (la secuencia `vent_c` de `jardinc0`, en el canal de música 2) se notaba al repetirse: un pequeño corte en cada vuelta.
+- **Por qué**: sus notas no se sueltan nunca y sus muestras (`Indus10C` cada 0,83 s, `Bass07C` cada 1,39 s) se repiten enteras. Las muestras de `Sound2` están comprimidas (IMA ADPCM) y el último bloque de cada una se rellena con silencio: de 18 a 35 ms. El largo de verdad lo dice el bloque `fact` del WAV, y Miles lo usa (`Mss32.dll`, en el archivo `0x27712`: con él calcula cuántas muestras salen al descomprimir). SDL, en cambio, lo ignora si no se le pide: cada vuelta repetía también el silencio del relleno.
+- **Arreglo**: `loadSound` (`audio.cpp`) pide a SDL que corte cada sonido donde dice su `fact` (`SDL_HINT_WAVE_FACT_CHUNK` = `truncate`). Comprobado: las tres muestras del viento se cargan con 35.654, 60.361 y 57.624 muestras, las de su `fact`. Vale para todos los sonidos de `Sound2`.
+- **Probado y quitado**: una mejora propia para que las vueltas de los bucles de las secuencias se notaran menos (las notas que aún suenan, apagadas en 0,8 s en vez de 0,13 s). No se oía ninguna diferencia: el corte era el de las muestras.
+
+## Los sonidos lejanos sonaban más fuerte que en el juego (2026-12-20)
+
+- **Qué pasaba**: buscando el viento se vio que los pasos de las ratas del nivel 41, a unos 22 m y un piso más abajo, se oían a un cuarto del volumen, unas 4 veces por segundo.
+- **Por qué**: el volumen de un sonido hecho en un punto del mundo (`0x418C9A`) baja con la distancia a la cámara entre 4 y 15 m, hasta un tercio; **más allá de 15 m el juego lo deja en el mínimo, 8 de 127 a cada lado**. Nosotros seguíamos en un tercio también más lejos: los sonidos lejanos sonaban unas 4 veces más fuerte que en el juego.
+- **Arreglo**: `playSampleAt` (`main.cpp`) hace lo mismo que el exe: más de 15 m, 8 a cada lado; si no, la cuenta del exe con números enteros, y 10 o menos pasa a 8.
+
+## La lente azul no revelaba el símbolo de la pared (2026-12-20)
+
+- **Qué pasaba**: en el nivel 41 (la cámara 10, la cueva de las calaveras), con la lente azul en la linterna la pared se veía como siempre; en GOG aparece un símbolo rojo donde alumbra la linterna.
+- **Por qué**: la lente no cambia nada en el dibujo de la luz. Lo hace la carga de la cámara: los scripts entran en esa cámara con la función 199, que es «poner la cámara» con una marca del nivel; con esa marca y la mano izquierda 3 (la lente), el juego lee los archivos de la cámara N + 30 (`view_40`, `view_40D`, `view_40S`), cuyo fondo iluminado trae el símbolo (`0x44C1AD`). Nosotros tratábamos la 199 como la 3.
+- **Arreglo**: la 199 pide la cámara con la marca (`requestCamera(camera, true)`); `showCameraNumber` la guarda (nivel y cámara) solo si la cámara cambia, como `0x44BD11`; `showCamera` lee los archivos de N + 30 si la marca es de esa cámara y la mano izquierda es la 3. Como en el juego, hay que entrar en la cámara con la lente ya puesta. El registro de juego lo dice (`camera 10 with the blue lens: files of 40`). Los fondos HD no traen esas cámaras: se ve el fondo del juego.
+
+## Al cargar una partida volvía un monstruo muerto (2026-12-20)
+
+- **Qué pasaba**: al cargar una partida guardada en el nivel 41 (la costa), aparecía el híbrido que se había matado mucho antes.
+- **Por qué**: no era un fallo de la partida (guardaba al híbrido muerto: presencia 2, sin vida). El script de entrada del nivel cuenta las entradas (variable 752, hasta 7) y en la quinta hace volver al híbrido (funciones 194 y 192). El juego, al cargar, vuelve a entrar en el nivel (`0x44E938` aviso 3 → `0x44DCEF`, `0x44DD12`) y su script corre como en cualquier entrada: la partida, guardada con la cuenta en 4, la subía a 5 y el híbrido volvía cada vez que se cargaba. El original hace lo mismo.
+- **Arreglo (propio)**: cargar no cuenta como entrar. El script del nivel sigue arrancando (la música, lo que vigila después), pero tras su primera pasada (`runFrame` en el momento, en `loadGame`) se devuelven las variables de los scripts, los actores y los objetos a como estaban al guardar. El registro de juego lo dice ("game loaded: the level's entry undone (ours)"). Tras esa pasada también se descarta lo que el script pidió a la música y la tabla de canales de los scripts vuelve a la de la partida: en la primera versión, las ratas que esa pasada sacaba hacían sonar la música de tensión (`act_b1`, script numerado 0, que pone el bit 44/26); al devolver las variables el bit volvía a 0 y el script ya no la paraba nunca.
+- **Además (propio)**: la partida guarda si su cámara se pidió con la marca de la lente (función 199; línea `lenscamera 1`). Al cargar, el juego pide la cámara sin ella (`0x44BD11` con 0) y lo que revela la lente no se veía hasta volver a entrar; ahora se ve al momento.

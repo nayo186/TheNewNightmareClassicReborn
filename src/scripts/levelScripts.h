@@ -175,6 +175,10 @@ public:
     // a camera (functions 3, 199), a level to go to (4), a marked place of
     // the level to put the character at (72)
     int takeCameraRequest();
+    // Whether the camera asked for came from function 199: the level's
+    // mark (+0x1C, FUN_0044bd11) that loads the camera's files N + 30 when
+    // the hero holds the blue lens (left hand 3, loadCamera 0x44C1AD)
+    bool cameraRequestWithLens() const { return cameraRequestLens_; }
     int takeLevelRequest();
     int takeMarkerRequest();
 
@@ -351,7 +355,11 @@ public:
     void setHeroMark340(bool on) { heroMark340_ = on; }
 
     // For the functions of the game (scripts/levelScripts.cpp)
-    void requestCamera(int camera) { cameraRequest_ = camera; }
+    void requestCamera(int camera, bool lens)
+    {
+        cameraRequest_ = camera;
+        cameraRequestLens_ = lens;
+    }
     void requestLevel(int level) { levelRequest_ = level; }
     void requestMarker(int marker) { markerRequest_ = marker; }
     int ask(int text, int answers);  // the answer once given, -1 while waiting
@@ -388,6 +396,7 @@ private:
     std::vector<ScriptNative> functions_;
     std::vector<int> missing_;
     int cameraRequest_ = -1, levelRequest_ = -1, markerRequest_ = -1;
+    bool cameraRequestLens_ = false;
     int usedItem_ = -1;
     std::vector<SoundRequest> sounds_;
     int soundChannel_ = 0;

@@ -221,7 +221,7 @@ Las 203 funciones del juego que llaman los scripts de los niveles (instrucción 
 | 196 | `466521` | 1 | 3 | 0 | 4 | hecha | Actor de 0xD0: ¿está presente? (`+0x2B2` == 1) |
 | 197 | `466553` | 16 | 91 | 0 | 4 | hecha | Actor de 0xD0: ¿está ausente? (== 0) |
 | 198 | `466582` | 23 | 152 | 0 | 4 | hecha | Actor de 0xD0: ¿acabó o murió? (== 2) |
-| 199 | `4665B4` | 5 | 24 | 0 | — | hecha | Poner la cámara N (con otra marca para el nivel) |
+| 199 | `4665B4` | 5 | 24 | 0 | — | hecha | Poner la cámara N con la marca de la lente (`FUN_0044bd11` con 1, nivel `+0x1C`): si el héroe lleva la lente azul (mano izquierda 3), se cargan los archivos de la cámara N + 30 (`0x44C1AD`) |
 | 200 | `4665FC` | 4 | 5 | 0 | — | hecha | Marca del personaje (+0x340; uso sin estudiar) |
 | 201 | `466638` | 0 | 0 | 0,4 | — | hecha | Pasa al modelo un valor que nada pone: no hace nada |
 | 202 | `466668` | 1 | 2 | — | 4 | hecha | Lo que lleva el personaje en la mano izquierda (lefthand\<héroe>\handN, juego +0x1DF0) |

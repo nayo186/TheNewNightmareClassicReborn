@@ -363,6 +363,10 @@ int loadSound(const std::string& path)
     Uint32 length = 0;
     // Through readDataFile: the language pack in use may have it
     std::vector<uint8_t> file;
+    // A compressed sound (IMA ADPCM) ends where its fact chunk says, as Miles
+    // decodes it: its last block is padded with up to 35 ms of silence, a
+    // gap heard each time a sound going round starts again
+    SDL_SetHint(SDL_HINT_WAVE_FACT_CHUNK, "truncate");
     if (!readDataFile(path, file) || !SDL_LoadWAV_IO(SDL_IOFromConstMem(file.data(), file.size()), true, &spec, &data, &length))
         return -1;
     const int number = keepSound(spec, data, int(length));

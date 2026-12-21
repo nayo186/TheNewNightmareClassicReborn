@@ -28,6 +28,9 @@ struct SaveGame {
     int hero = 0;          // 0 Carnby, 1 Aline
     int level = 1;
     int camera = -1;
+    // Ours: its camera was asked for with the level's lens mark (function
+    // 199): loaded again so, the blue lens shows what it reveals there
+    bool lensCamera = false;
     float place[3] = {};   // the feet, in the world
     float heading = 0;
     bool flashlightOn = true;

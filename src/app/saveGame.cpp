@@ -61,6 +61,8 @@ bool writeSaveGame(const std::string& name, const SaveGame& g)
     out << "place " << g.place[0] << ' ' << g.place[1] << ' ' << g.place[2] << '\n' << "heading " << g.heading << '\n';
     out << "flashlight " << (g.flashlightOn ? 1 : 0) << '\n';
     out << "hands " << g.leftHand << ' ' << g.rightHand << '\n';
+    if (g.lensCamera)
+        out << "lenscamera 1\n";
     const GameState& s = g.state;
     out << "life " << s.life << '\n';
     out << "levels " << toHex(s.levels, sizeof s.levels) << '\n';
@@ -140,6 +142,11 @@ bool readSaveGame(const std::string& name, SaveGame& out)
             out.flashlightOn = on != 0;
         } else if (key == "hands")
             in >> out.leftHand >> out.rightHand;
+        else if (key == "lenscamera") {
+            int on = 0;
+            in >> on;
+            out.lensCamera = on != 0;
+        }
         else if (key == "life")
             in >> s.life;
         else if (key == "levels" || key == "story" || key == "done" || key == "objects" || key == "variables") {

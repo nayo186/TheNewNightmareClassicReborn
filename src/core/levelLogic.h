@@ -386,7 +386,8 @@ struct LevelLogic {
     int bloodSystem = -1;
     // The points of the water's surface (+0x3D4, +0x3A4 how many; 0x20 bytes
     // each for the game, FUN_0044a113): function 44 of the scripts takes one,
-    // and its height + 2 is the water's (DAT_00505768, 0x4BC4B0)
+    // and its height + 2 is the water's (DAT_00505768, 0x4BC4B0). Each is
+    // kept as the game keeps it, turned by its quarter turns (FUN_004189a1)
     std::vector<std::array<float, 3>> waterPoints;
     // The slots of the level's sound bank (-1: none) for the game's sounds
     // (+0x34 of the DRAM: 32 general ones, FUN_0044cac0) and for the 24

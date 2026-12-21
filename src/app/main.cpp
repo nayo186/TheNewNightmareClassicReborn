@@ -261,6 +261,10 @@ struct Viewer {
     size_t levelIndex = 0;
     std::vector<int> cameras;
     size_t cameraIndex = 0;
+    // The level's mark for the blue lens (+0x1C, function 199): the level and
+    // camera it was asked for with (-1 none); with the hero holding the lens,
+    // that camera's files are N + 30 (loadCamera, 0x44C1AD)
+    int lensLevel = -1, lensCamera = -1;
     LightMode light = LightMode::Flashlight;
     bool shown = false;
     ViewScene scene;
@@ -939,6 +943,20 @@ void showTitle(const Viewer& v)
 
 bool levelLit(const Viewer& v);
 
+// The number of the hand the hero holds in the left (lefthand\<hero>\handN,
+// the game's +0x1DF0; function 202), -1 none
+int heroLeftHand(const Viewer& v)
+{
+    if (v.character >= v.characters.size())
+        return -1;
+    const Character& c = v.characters[v.character];
+    if (c.leftHand >= c.leftHands.size())
+        return -1;
+    const std::string& name = c.leftHands[c.leftHand].name;
+    const size_t at = name.rfind("hand");
+    return at != std::string::npos ? std::atoi(name.c_str() + at + 4) : -1;
+}
+
 // Loads both pictures of the current camera (dark and lit) and updates the
 // title. With the level's lights on, the dark one is the room with them on
 // (view_NNB; loadCamera, 0x44C0CE), if the camera has it
@@ -946,8 +964,15 @@ void showCamera(Viewer& v)
 {
     stopPadRumble();  // loadCamera stops the pad shaking (FUN_0043540e)
     ViewPicture dark, lit;
-    const int camera = v.cameras.empty() ? 0 : v.cameras[v.cameraIndex];
-    v.scripts.setShownCamera(camera);
+    const int shownCamera = v.cameras.empty() ? 0 : v.cameras[v.cameraIndex];
+    v.scripts.setShownCamera(shownCamera);
+    // Asked for with the lens's mark and the hero holding the blue lens
+    // (hand 3): the files of camera N + 30, its scene and its pictures (the
+    // level still calls it N; loadCamera, 0x44C1AD)
+    const bool lens = v.lensLevel == currentLevel(v) && v.lensCamera == shownCamera && heroLeftHand(v) == 3;
+    const int camera = shownCamera + (lens ? 30 : 0);
+    if (lens)
+        playLogLine("camera " + std::to_string(shownCamera) + " with the blue lens: files of " + std::to_string(camera));
     v.shownLightsOn = levelLit(v);
     const ViewLayer darkLayer =
         v.shownLightsOn && !v.cameras.empty()
@@ -2019,8 +2044,9 @@ void poseMovers(Viewer& v, std::vector<PosedPiece>& out)
 
 // Plays a slot of the level's sound bank made by something at a place of
 // the world (FUN_00418c9a): louder on the side of the screen it is on (the
-// other side down to 60 of 127), and lower away from the camera past 4 m
-// (down to 8). nullptr: everywhere at full volume. loop: it goes round
+// other side down to 60 of 127), lower away from the camera past 4 m (to a
+// third at 15 m), and past 15 m only 8 a side. nullptr: everywhere at full
+// volume. loop: it goes round
 // until stopped. The voice, or -1
 int playSampleAt(Viewer& v, int sample, const float* place, int note = 60, int least = 0, bool loop = false)
 {
@@ -2039,10 +2065,17 @@ int playSampleAt(Viewer& v, int sample, const float* place, int note = 60, int l
                 left = std::clamp(int((640 - x) * 127 / 320), 60, 127);
         }
         const float distance = std::sqrt(inCamera[0] * inCamera[0] + inCamera[1] * inCamera[1] + inCamera[2] * inCamera[2]);
-        if (distance > 400) {
-            const float d = std::min(distance, 1500.0f);
-            left = std::max(int(left - (d - 400) * left * 2 / 3300), 8);
-            right = std::max(int(right - (d - 400) * right * 2 / 3300), 8);
+        // (past 15 m, 0x4787E5 with 1500: only the least, 8 a side)
+        if (distance > 1500) {
+            left = right = 8;
+        } else if (distance > 400) {
+            const int d = int(distance) - 400;
+            left -= d * left * 2 / 3300;
+            right -= d * right * 2 / 3300;
+            if (left <= 10)
+                left = 8;
+            if (right <= 10)
+                right = 8;
         }
     }
     left = std::max(left, least);
@@ -2534,12 +2567,15 @@ bool placeCharacter(Viewer& v, float pictureX, float pictureY)
 
 // Shows a camera of the level by its number, if it has it and it is not the
 // one shown
-void showCameraNumber(Viewer& v, int number)
+void showCameraNumber(Viewer& v, int number, bool lens = false)
 {
     const auto found = std::find(v.cameras.begin(), v.cameras.end(), number);
     if (found == v.cameras.end() || size_t(found - v.cameras.begin()) == v.cameraIndex)
         return;
     v.cameraIndex = size_t(found - v.cameras.begin());
+    // The lens's mark, as asked (FUN_0044bd11 keeps it only when the camera changes)
+    v.lensLevel = lens ? currentLevel(v) : -1;
+    v.lensCamera = lens ? number : -1;
     showCamera(v);
 }
 
@@ -3196,6 +3232,7 @@ void goToLevel(Viewer& v, int level)
     clearScreenEffects(v);
     v.cameras = cameraNumbers(v.data, currentLevel(v));
     v.cameraIndex = 0;
+    v.lensLevel = v.lensCamera = -1;
     showCamera(v);
     loadLogic(v);
     recallObjects(v);
@@ -3670,17 +3707,7 @@ public:
         int degrees = int(std::lround(std::atan2(forwardY, forwardX) * 180.0f / 3.14159265f));
         return (degrees % 360 + 360) % 360;
     }
-    int leftHand() const override
-    {
-        if (v_.character >= v_.characters.size())
-            return -1;
-        const Character& c = v_.characters[v_.character];
-        if (c.leftHand >= c.leftHands.size())
-            return -1;
-        const std::string& name = c.leftHands[c.leftHand].name;
-        const size_t at = name.rfind("hand");
-        return at != std::string::npos ? std::atoi(name.c_str() + at + 4) : -1;
-    }
+    int leftHand() const override { return heroLeftHand(v_); }
     uint32_t inputBits(bool pressed) const override { return pressed ? v_.inputPressed : v_.inputHeld; }
 
 private:
@@ -4467,7 +4494,7 @@ void stepLevel(Viewer& v, float frameMilliseconds)
     stepEffects(v, int(frameMilliseconds));
     const int camera = v.scripts.takeCameraRequest();
     if (camera >= 0)
-        showCameraNumber(v, camera);
+        showCameraNumber(v, camera, v.scripts.cameraRequestWithLens());
     const int marker = v.scripts.takeMarkerRequest();
     if (marker >= 0 && size_t(marker) < v.logic.markers.size()) {
         // Function 72: the character at a marked place of the level
@@ -7455,6 +7482,7 @@ bool saveGameTo(Viewer& v, const std::string& name)
     g.hero = int(v.character);
     g.level = currentLevel(v);
     g.camera = v.cameraIndex < v.cameras.size() ? v.cameras[v.cameraIndex] : -1;
+    g.lensCamera = v.lensLevel == g.level && v.lensCamera == g.camera;
     g.place[0] = v.mover.x;
     g.place[1] = v.mover.y;
     g.place[2] = v.mover.z;
@@ -7581,6 +7609,10 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
     v.stepKnown = false;
     const auto camera = std::find(v.cameras.begin(), v.cameras.end(), g.camera);
     v.cameraIndex = camera != v.cameras.end() ? size_t(camera - v.cameras.begin()) : 0;
+    // The level's load asks for it without the lens's mark (FUN_0044bd11
+    // with 0); ours: with it, if it was so when saved
+    v.lensLevel = g.lensCamera ? g.level : -1;
+    v.lensCamera = g.lensCamera ? g.camera : -1;
     showCamera(v);
     showViewerTextures(v);
     // The music that played, again (the game's state keeps it; FUN_0044e938
@@ -7601,8 +7633,35 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
             v.scripts.setMusicChannel(saved.channel, saved.sequence);
             v.musicChannels.push_back(saved);
         }
-    if (v.logicLoaded)
-        v.scripts.startScript(v.logic.levelScript);
+    // Ours: loading is not entering the level again. The game enters it
+    // (FUN_0044e938 mode 3 goes to the level, FUN_0044dd12) and its script
+    // runs as on any entry: what it changes there at once (level 41 counts
+    // the entries and at the fifth brings a dead hybrid back) happened
+    // again at each load. Its script still runs (its music, what it watches
+    // after), but after its first pass the scripts' variables, the actors
+    // and the things are put back as the game was saved
+    if (v.logicLoaded && v.scripts.startScript(v.logic.levelScript)) {
+        const std::vector<uint8_t> variables = v.scripts.variables();
+        const std::vector<LevelActor> actors = v.logic.actors;
+        const std::vector<LevelObject> objects = v.logic.objects;
+        v.scripts.runFrame(0.0f);
+        v.scripts.variables() = variables;
+        v.logic.actors = actors;
+        v.logic.objects = objects;
+        // And what it asked of the music there (the tension music of level
+        // 41 started for monsters put back away, and then never stopped:
+        // its mark that it plays was put back off): what plays is the save's
+        v.scripts.takeMusicRequests();
+        for (int channel = 0; channel < MusicPlayer::kSlots; channel++) {
+            const auto saved = std::find_if(v.musicChannels.begin(), v.musicChannels.end(),
+                                            [&](const SavedMusicChannel& c) { return c.channel == channel; });
+            if (saved != v.musicChannels.end())
+                v.scripts.setMusicChannel(channel, saved->sequence);
+            else if (!v.scripts.musicChannelSequence(channel).empty())
+                v.scripts.freeMusicChannel(channel);
+        }
+        playLog(v, "game loaded: the level's entry undone (ours)");
+    }
     markLevelVisited(v);
     showTitle(v);
     return true;

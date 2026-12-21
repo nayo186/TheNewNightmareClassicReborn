@@ -1,6 +1,7 @@
 #include "levelLogic.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 
@@ -58,6 +59,35 @@ float readFloat(const uint8_t* p)
     float value;
     std::memcpy(&value, p, 4);
     return value;
+}
+
+// A point of the water's surface as the game keeps it (FUN_004189a1): the
+// point (+0) turned by a matrix made of quarter turns (+0xC, 3 floats, each
+// times pi / 2): about x by the second (FUN_00413b10), then about y by the
+// first (FUN_00413bc0), then about z by the third (FUN_00413c70), each turn
+// applied to the columns of every row; the point is a row times it
+// (FUN_00403d20). Level 144's point 1, (0, 1, 0), takes its height from y
+std::array<float, 3> turnedWaterPoint(const uint8_t* p)
+{
+    float m[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    // Turns columns a and b of every row: a' = c a - s b, b' = s a + c b
+    auto turn = [&m](int a, int b, float angle) {
+        const float c = std::cos(angle), s = std::sin(angle);
+        for (auto& row : m) {
+            const float ra = row[a], rb = row[b];
+            row[a] = c * ra - s * rb;
+            row[b] = s * ra + c * rb;
+        }
+    };
+    constexpr float kQuarter = 1.5707963705062866f;
+    turn(1, 2, readFloat(p + 0x10) * kQuarter);
+    turn(2, 0, readFloat(p + 0x0C) * kQuarter);
+    turn(0, 1, readFloat(p + 0x14) * kQuarter);
+    const float at[3] = { readFloat(p), readFloat(p + 4), readFloat(p + 8) };
+    std::array<float, 3> out = {};
+    for (int j = 0; j < 3; j++)
+        out[size_t(j)] = at[0] * m[0][j] + at[1] * m[1][j] + at[2] * m[2][j];
+    return out;
 }
 
 // A count of the header (i16), as a size, at most the number of things read
@@ -281,9 +311,9 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
     out.bloodSystem = int8_t(block[0x3F9]);
     const int waterCount = readI16(block + 0x3A4);
     const uint32_t water = readU32(block + 0x3D4);
-    for (int k = 0; water != 0 && k < waterCount && water + 0x20 * size_t(k) + 12 <= size; k++) {
+    for (int k = 0; water != 0 && k < waterCount && water + 0x20 * size_t(k) + 0x18 <= size; k++) {
         const uint8_t* p = block + water + 0x20 * size_t(k);
-        out.waterPoints.push_back({ readFloat(p), readFloat(p + 4), readFloat(p + 8) });
+        out.waterPoints.push_back(turnedWaterPoint(p));
     }
 
     // The slots of the sound bank for the general sounds and the actors'

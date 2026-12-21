@@ -54,10 +54,17 @@ void setBit(uint8_t& b, uint8_t bit, bool on)
 // ---------------------------------------------------------------------------
 // The functions of the game (numbers of the table at 0x4C7878; docs/SCRIPTS.md)
 
-// 3, 199: show the camera of argument 0 (FUN_00462d39, FUN_004665b4)
+// 3, 199: show the camera of argument 0 (FUN_00462d39, FUN_004665b4); 199
+// with the level's mark for the blue lens (FUN_0044bd11 with 1)
 NativeResult setCamera(ScriptMachine& m, void* c)
 {
-    scriptsOf(c).requestCamera(m.argument(0));
+    scriptsOf(c).requestCamera(m.argument(0), false);
+    return NativeResult::Continue;
+}
+
+NativeResult setLensCamera(ScriptMachine& m, void* c)
+{
+    scriptsOf(c).requestCamera(m.argument(0), true);
     return NativeResult::Continue;
 }
 
@@ -1334,7 +1341,8 @@ LevelScripts::LevelScripts() : variables_(kGameVariables, 0), functions_(kFuncti
     for (size_t k = 0; k < kMachineCount; k++)
         machines_.push_back(std::make_unique<ScriptMachine>(kStackSize, &variables_));
     ScriptNative* f = functions_.data();
-    f[3] = f[199] = setCamera;
+    f[3] = setCamera;
+    f[199] = setLensCamera;
     f[29] = f[49] = f[50] = f[54] = f[55] = f[83] = f[114] = doNothing;
     f[28] = f[30] = resultZero;
     f[4] = goToLevel;
