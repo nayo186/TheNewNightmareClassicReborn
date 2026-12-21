@@ -20,10 +20,10 @@ namespace fs = std::filesystem;
 // The pack published: its file name (game and version), where it is and its
 // exact size. A new version: change these three; the old file is removed when
 // the new one arrives (every file of the same prefix, "nayo_NewNightmare*.texture")
-const char* const kPackName = "nayo_NewNightmareV2.texture";
+const char* const kPackName = "nayo_NewNightmareV3.texture";
 const char* const kPackPrefix = "nayo_NewNightmare";
-const char* const kPackUrl = "https://drive.usercontent.google.com/download?id=1IjC495KO9tQCq0iNyQsiff_5lFsAGZqx&export=download&confirm=t";
-const uint64_t kPackSize = 486185810;
+const char* const kPackUrl = "https://drive.usercontent.google.com/download?id=1WTQJhHFzMtWDNmgfafabgXlIgauoLel2&export=download&confirm=t";
+const uint64_t kPackSize = 725724796;
 
 std::atomic<int> s_state{ -1 };  // -1: look at UserData
 std::atomic<bool> s_running{ false };
