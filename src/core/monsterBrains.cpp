@@ -2432,6 +2432,23 @@ bool classHidesBody(const LevelActor& a)
     }
 }
 
+float classRadius(int kind)
+{
+    switch (classOf(kind)) {
+    case MonsterClass::Alan: return 50;          // FUN_0042ae40
+    case MonsterClass::Arracheur: return 100;    // FUN_0042c010
+    case MonsterClass::Arachnocide: return 15;   // FUN_0042d0c0
+    case MonsterClass::Howard: return 80;        // FUN_0043ad20
+    case MonsterClass::HowardLaser: return 80;   // FUN_0043d7b0
+    case MonsterClass::Hybride: return 30;       // FUN_0043f710
+    case MonsterClass::Obed: return 80;          // FUN_00455ee0
+    case MonsterClass::Ophtalmicide: return 40;  // FUN_00457ae0
+    case MonsterClass::Ratlux: return 10;        // FUN_00460670
+    case MonsterClass::Triceraptor: return 10;   // FUN_00467290
+    default: return 45;                          // FUN_0042eb60
+    }
+}
+
 bool classIsSpecial(const LevelActor& a)
 {
     switch (classOf(a.kind)) {

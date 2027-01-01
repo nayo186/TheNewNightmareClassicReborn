@@ -202,6 +202,15 @@ void PropertyPlayer::step(ModelLook& look, int milliseconds)
     time_ += milliseconds;
 }
 
+void PropertyPlayer::replay(ModelLook& look)
+{
+    if (!playing())
+        return;
+    const int played = time_;
+    time_ = 0;
+    step(look, played);
+}
+
 void PropertyPlayer::start(const PropertyAnimation* animation, LightLook& look)
 {
     start(animation);

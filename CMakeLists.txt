@@ -116,7 +116,7 @@ if(EXISTS "${FFMPEG_DIR}/include/libavcodec/avcodec.h")
     target_include_directories(ffmpeg INTERFACE "${FFMPEG_DIR}/include")
     foreach(lib avcodec avformat avutil swresample swscale)
         if(ANDROID)
-            # One folder for each kind of phone (arm64-v8a), as the app keeps them
+            # One folder for each kind of phone (arm64-v8a, armeabi-v7a), as the app keeps them
             target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/${ANDROID_ABI}/lib${lib}.so")
         elseif(WIN32)
             target_link_libraries(ffmpeg INTERFACE "${FFMPEG_DIR}/lib/${lib}.lib")

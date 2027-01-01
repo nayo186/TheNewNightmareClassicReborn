@@ -13,7 +13,7 @@ and nasm), with import libraries Visual Studio links with. --linux builds it
 with the system's gcc (and nasm). On a Mac (with Xcode's command line tools)
 --macos builds it once for Apple Silicon and once for Intel, joined into one
 set of .dylib files for both (macOS 11 and newer). --android builds it for
-64-bit ARM phones (Android 7 and newer) with Android's NDK for Linux or macOS
+ARM phones of 64 and 32 bits (Android 7 and newer) with Android's NDK for Linux or macOS
 (ANDROID_NDK_HOME; in WSL on Windows). Each takes a few minutes.
 
 The whole FFmpeg of BtbN's builds (about 110 MB, every format) can still be
@@ -45,9 +45,14 @@ SOURCE_URL = "https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz"
 SOURCE_SHA256 = "b072aed6871998cce9b36e7774033105ca29e33632be5b6347f3206898e0756a"
 MACOS_ARCHITECTURES = ("arm64", "x86_64")
 MACOS_MINIMUM = "11.0"
-# Android: the phones the app is built for (android/app/build.gradle), its
-# oldest Android (API level 24: Android 7) and its NDK
-ANDROID_ABI = "arm64-v8a"
+# Android: the phones the app is built for (android/app/build.gradle): each
+# kind with FFmpeg's architecture, the start of the NDK's compiler's name and
+# its own options; its oldest Android (API level 24: Android 7)
+ANDROID_ABIS = [
+    ("arm64-v8a", "aarch64", "aarch64-linux-android", []),
+    # 32-bit Android (many TV boxes run it on 64-bit chips)
+    ("armeabi-v7a", "arm", "armv7a-linux-androideabi", ["--cpu=armv7-a", "--enable-neon", "--enable-pic"]),
+]
 ANDROID_API = 24
 SMALL_FFMPEG = [
     "--enable-shared", "--disable-static",
@@ -240,8 +245,8 @@ def build_windows(target, source_file=None):
 
 
 def build_android(target, source_file=None):
-    """Builds the small FFmpeg for 64-bit ARM phones into target:
-    include/, lib/arm64-v8a/lib*.so (the names the app asks for) and its
+    """Builds the small FFmpeg for ARM phones, 64 and 32 bits, into target:
+    include/, lib/<kind>/lib*.so (the names the app asks for) and its
     licence"""
     ndk = os.environ.get("ANDROID_NDK_HOME", "")
     host = "darwin-x86_64" if sys.platform == "darwin" else "linux-x86_64"
@@ -249,41 +254,45 @@ def build_android(target, source_file=None):
     if not ndk or not os.path.isdir(tools):
         sys.exit("Android's NDK for %s was not found: set ANDROID_NDK_HOME" % host)
     work, source = unpack_source(source_file, "ffmpeg-android-")
-    folder = os.path.join(work, "build")
-    prefix = os.path.join(work, "install")
-    os.makedirs(folder)
     bin_folder = os.path.join(tools, "bin")
     # Pages of 16 KB, as Android 15 and newer phones may have
     options = ["--extra-ldflags=-Wl,-z,max-page-size=16384"]
-    run([os.path.join(source, "configure"), "--prefix=" + prefix,
-         "--enable-cross-compile", "--target-os=android", "--arch=aarch64",
-         "--cc=" + os.path.join(bin_folder, "aarch64-linux-android%d-clang" % ANDROID_API),
-         "--cxx=" + os.path.join(bin_folder, "aarch64-linux-android%d-clang++" % ANDROID_API),
-         "--nm=" + os.path.join(bin_folder, "llvm-nm"), "--ar=" + os.path.join(bin_folder, "llvm-ar"),
-         "--ranlib=" + os.path.join(bin_folder, "llvm-ranlib"), "--strip=" + os.path.join(bin_folder, "llvm-strip"),
-         "--sysroot=" + os.path.join(tools, "sysroot")] + options + SMALL_FFMPEG, folder)
-    run(["make", "-j", str(os.cpu_count() or 4)], folder)
-    run(["make", "install"], folder)
-
     if os.path.isdir(target):
         shutil.rmtree(target)
-    libraries = os.path.join(target, "lib", ANDROID_ABI)
-    os.makedirs(libraries)
-    for library in LIBRARIES:
-        # Android keeps an app's libraries by their plain name (libavcodec.so),
-        # the name FFmpeg's Android build gives them inside too
-        name = "lib" + library + ".so"
-        built = os.path.join(prefix, "lib", name)
-        if not os.path.isfile(built):
-            sys.exit("%s: not built" % name)
-        shutil.copy2(built, os.path.join(libraries, name))
-        subprocess.run([os.path.join(bin_folder, "llvm-strip"), "--strip-unneeded", os.path.join(libraries, name)],
-                       check=True)
-        shutil.copytree(os.path.join(prefix, "include", "lib" + library),
-                        os.path.join(target, "include", "lib" + library))
-    write_licence(source, target, "Android (%s, API level %d)" % (ANDROID_ABI, ANDROID_API), options + SMALL_FFMPEG)
+    for abi, arch, compiler, own in ANDROID_ABIS:
+        folder = os.path.join(work, "build-" + abi)
+        prefix = os.path.join(work, "install-" + abi)
+        os.makedirs(folder)
+        run([os.path.join(source, "configure"), "--prefix=" + prefix,
+             "--enable-cross-compile", "--target-os=android", "--arch=" + arch,
+             "--cc=" + os.path.join(bin_folder, "%s%d-clang" % (compiler, ANDROID_API)),
+             "--cxx=" + os.path.join(bin_folder, "%s%d-clang++" % (compiler, ANDROID_API)),
+             "--nm=" + os.path.join(bin_folder, "llvm-nm"), "--ar=" + os.path.join(bin_folder, "llvm-ar"),
+             "--ranlib=" + os.path.join(bin_folder, "llvm-ranlib"), "--strip=" + os.path.join(bin_folder, "llvm-strip"),
+             "--sysroot=" + os.path.join(tools, "sysroot")] + own + options + SMALL_FFMPEG, folder)
+        run(["make", "-j", str(os.cpu_count() or 4)], folder)
+        run(["make", "install"], folder)
+        libraries = os.path.join(target, "lib", abi)
+        os.makedirs(libraries)
+        for library in LIBRARIES:
+            # Android keeps an app's libraries by their plain name
+            # (libavcodec.so), the name FFmpeg's Android build gives them
+            # inside too
+            name = "lib" + library + ".so"
+            built = os.path.join(prefix, "lib", name)
+            if not os.path.isfile(built):
+                sys.exit("%s: not built" % name)
+            shutil.copy2(built, os.path.join(libraries, name))
+            subprocess.run([os.path.join(bin_folder, "llvm-strip"), "--strip-unneeded", os.path.join(libraries, name)],
+                           check=True)
+            # The headers are the same for both (the 64-bit ones are kept)
+            if not os.path.isdir(os.path.join(target, "include", "lib" + library)):
+                shutil.copytree(os.path.join(prefix, "include", "lib" + library),
+                                os.path.join(target, "include", "lib" + library))
+        print(len(LIBRARIES), "libraries for Android", abi, "in", os.path.normpath(libraries))
+    kinds = ", ".join(abi for abi, _, _, _ in ANDROID_ABIS)
+    write_licence(source, target, "Android (%s, API level %d)" % (kinds, ANDROID_API), options + SMALL_FFMPEG)
     shutil.rmtree(work, ignore_errors=True)
-    print(len(LIBRARIES), "libraries for Android", ANDROID_ABI, "in", os.path.normpath(target))
 
 
 def main():

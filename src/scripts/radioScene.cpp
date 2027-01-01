@@ -229,7 +229,7 @@ bool RadioScene::startOrder(int order, size_t at, RadioActions& actions)
         actions.playVoice(argument(at, 1));
         break;
     case 16:
-        actions.giveItem(argument(at, 1));
+        actions.showObject(argument(at, 0), argument(at, 1) != 0);
         break;
     case 17:
         actions.animateObject(argument(at, 0), argument(at, 1));

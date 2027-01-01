@@ -39,7 +39,8 @@ android {
                 arguments "-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
                           "-DNEWNIGHTMARE_DEV_TOOLS=" + devTools, "-DNEWNIGHTMARE_VERSION=" + newNightmareVersion
                 targets "NewNightmare"
-                abiFilters 'arm64-v8a'
+                // 64-bit phones and 32-bit Android (many TV boxes): one APK for both
+                abiFilters 'arm64-v8a', 'armeabi-v7a'
             }
         }
     }
@@ -69,7 +70,7 @@ android {
     sourceSets.main {
         // SDL's Java classes, used as they come
         java.srcDirs += ['../../ThirdParty/SDL/android-project/app/src/main/java']
-        // FFmpeg's libraries (lib/arm64-v8a/libavcodec.so...), next to libmain.so
+        // FFmpeg's libraries (lib/arm64-v8a/libavcodec.so, lib/armeabi-v7a/...), next to libmain.so
         jniLibs.srcDirs += ['../../ThirdParty/ffmpeg-android/lib']
         // The licences (assets/licenses), put there by tools/makeRelease.py --android
         assets.srcDirs += ['build/licenseAssets']

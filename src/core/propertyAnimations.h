@@ -71,6 +71,9 @@ public:
     void finish(ModelLook& look);
     // A frame: the keys of these milliseconds change the look
     void step(ModelLook& look, int milliseconds);
+    // The keys played so far again, on a look made anew (the model shown or
+    // hidden meanwhile: what the animation set stays set)
+    void replay(ModelLook& look);
     // The same for a light: start (its reach from the animation's start
     // value, FUN_0041d9be), end at once, and a frame
     void start(const PropertyAnimation* animation, LightLook& look);

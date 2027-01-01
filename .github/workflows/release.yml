@@ -159,7 +159,7 @@ jobs:
         if: env.TAG != ''
         run: gh release upload "$TAG" "release/NewNightmareClassicReborn-${TAG#v}-macos.tar.gz" --clobber
 
-  # Android 7 or newer, 64-bit phones. Signed with the project's key (secrets
+  # Android 7 or newer, 64 and 32-bit ARM. Signed with the project's key (secrets
   # ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD): Android only
   # updates the app with one signed with the same key
   android:

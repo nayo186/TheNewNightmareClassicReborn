@@ -600,6 +600,7 @@ struct Viewer {
     // +0xD0)
     int boltMissLoop = -1;
     float muzzle[3] = {};
+    float muzzleFrame[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };  // findMuzzle: the axes of the weapon's systems
     int muzzleFlash = 0;
     // The left stick (freeStick): the camera it is seen from while held
     bool stickHeld = false;
@@ -627,6 +628,7 @@ struct Viewer {
         PropertyPlayer player;
         ModelLook look;
         ActorPresence was = ActorPresence::Away;  // the frame before: dying starts its group 4
+        bool wasShown = false;                    // the frame before: shown again, its look starts anew
         // The light a PHOTOSAURE, OPHTALMICIDE, ALAN or OBED leaves as it
         // dies (FUN_00459347, FUN_00459405): the effects' model 5 or 6 of the
         // level's bank (effectModel) at its bone 1, its animation 0 once, with a property animation;
@@ -2450,7 +2452,13 @@ void poseLevelActors(const Viewer& v, std::vector<PosedPiece>& out)
     if (!v.logicLoaded)
         return;
     for (const LevelActor& actor : v.logic.actors) {
-        if (!actor.shown || actor.model < 0 || size_t(actor.model) >= v.levelModels.size())
+        // Drawn as its model's look says (the game draws the model by its own
+        // flag: FUN_00416ea6): hidden, while an animation on its model shows
+        // it (its going away with its effect fading out)
+        const size_t index = size_t(&actor - v.logic.actors.data());
+        const bool fading = index < v.actorEffects.size() && v.actorEffects[index].player.playing()
+                            && v.actorEffects[index].look.shown;
+        if ((!actor.shown && !fading) || actor.model < 0 || size_t(actor.model) >= v.levelModels.size())
             continue;
         const SkeletonModel& model = v.levelModels[size_t(actor.model)];
         std::vector<BoneMatrix> bones;
@@ -2914,7 +2922,10 @@ void loadLevelParticles(Viewer& v, const char* file)
                                            : nullptr;
         ParticleEmitter emitter(system);
         std::memcpy(emitter.place, thing.place, sizeof(thing.place));
-        emitter.turn = thing.angles[2];
+        // Turned by its three angles (FUN_00417b2a, FUN_0041f891: its matrix
+        // turned about z, y and x as a model's bone), the only turn of its
+        // effects of kinds 2 and 3 (FUN_0041fb29 through FUN_00420850)
+        turnLikeBone(thing.angles, emitter.frame);
         v.thingEmitters.push_back(std::move(emitter));
         v.thingShown.push_back((thing.flags & 1) ? -1 : 0);
     }
@@ -3802,10 +3813,10 @@ public:
         logSpeaker(v_, how);
     }
     bool voicePlaying() const override { return v_.voiceHandle >= 0 && ::voicePlaying(v_.voiceHandle); }
-    void giveItem(int item) override
+    void showObject(int object, bool shown) override
     {
-        takeItem(v_.scripts.state().inventory, item, 1, v_.scripts.weapons());
-        v_.scripts.notePickup(item, 1);
+        if (object >= 0 && size_t(object) < v_.logic.objects.size())
+            v_.logic.objects[size_t(object)].visible = shown;
     }
     void setFlashlight(bool on) override
     {
@@ -3836,7 +3847,11 @@ public:
                                        : std::string("-");
         playLog(v_, "scene: sound slot " + std::to_string(slot) + " " + sample);
     }
-    void giveItemTold(int item) override { giveItem(item); }
+    void giveItemTold(int item) override
+    {
+        takeItem(v_.scripts.state().inventory, item, 1, v_.scripts.weapons());
+        v_.scripts.notePickup(item, 1);
+    }
     bool textBoxShown() const override { return !v_.notice.empty() || v_.pickupOn; }
     void setOther(int other, bool on) override
     {
@@ -4264,6 +4279,28 @@ void stepActorEffects(Viewer& v, int milliseconds)
         if (startsDying)
             actor.effectGroup = 4;
         effects.was = actor.presence;
+        // Shown again (its method +0x30 with 1, FUN_004526fa: FUN_00418fe6 on
+        // its model): its look starts anew, shown and as the game's. The
+        // HYBRIDE of level 63 goes away with its effect (order 4, the group
+        // 12, that hides it) and comes back with order 1: hidden, it grabbed
+        // the hero unseen
+        if (actor.shown && !effects.wasShown) {
+            if (!effects.look.shown)
+                playLog(v, "actor " + std::to_string(k) + " shown again: its look, hidden by an effect, anew");
+            effects.player.start(nullptr);
+            effects.look = ModelLook();
+        }
+        // Hidden (its method +0x30 with 0): its look anew and hidden, but an
+        // animation playing on its model goes on, and may show it (the
+        // HYBRIDE goes away with its effect, the group 12: hidden at once by
+        // its +0x64, FUN_004517e8, its animation shows it 1.2 s, in a flat
+        // colour that fades to black)
+        if (!actor.shown && effects.wasShown) {
+            effects.look = ModelLook();
+            effects.look.shown = false;
+            effects.player.replay(effects.look);
+        }
+        effects.wasShown = actor.shown;
         if (actor.effectGroup >= 0) {
             startActorEffects(v, k, actor.effectGroup);
             actor.effectGroup = -1;
@@ -4352,6 +4389,7 @@ void stepEffects(Viewer& v, int milliseconds)
     }
     for (ParticleEmitter& e : v.weaponEmitters) {
         std::memcpy(e.place, v.muzzle, sizeof(v.muzzle));
+        std::memcpy(e.frame, v.muzzleFrame, sizeof(v.muzzleFrame));
         e.step(milliseconds);
     }
     for (ParticleEmitter& e : v.boltEmitters)
@@ -5014,7 +5052,7 @@ void stepProjectiles(Viewer& v, int milliseconds)
             bool actor = false;
             for (const LevelActor& a : v.logic.actors)
                 if (a.presence == ActorPresence::Here && a.shown && a.life != 0
-                    && std::hypot(a.body.x - p.place[0], a.body.y - p.place[1], a.body.z + 80 - p.place[2]) < kCharacterRadius + 50)
+                    && std::hypot(a.body.x - p.place[0], a.body.y - p.place[1], a.body.z + 80 - p.place[2]) < classRadius(a.kind) + 50)
                     actor = true;
             if (actor || (!p.grenade && wall))
                 blowUp = true;
@@ -5056,11 +5094,11 @@ void stepProjectiles(Viewer& v, int milliseconds)
                 std::memcpy(e.frame, axes, sizeof(axes));  // turned as thrown (+0x44)
                 e.keepEmitting();
             }
-            const float reach = kCharacterRadius + (p.grenade ? 300.0f : 200.0f);
             for (size_t k = 0; k < v.logic.actors.size(); k++) {
                 LevelActor& a = v.logic.actors[k];
                 if (a.presence != ActorPresence::Here || !a.shown || a.life == 0)
                     continue;
+                const float reach = classRadius(a.kind) + (p.grenade ? 300.0f : 200.0f);
                 const float d = std::hypot(a.body.x - p.place[0], a.body.y - p.place[1], a.body.z + aimHeight(a.kind) - p.place[2]);
                 if (d >= reach)
                     continue;
@@ -5252,8 +5290,10 @@ void steadyFire(Viewer& v, const Character& character, const WeaponCharacteristi
     auto hurt = [&](size_t k, float distance) {
         LevelActor& a = v.logic.actors[k];
         const NpcCharacteristics* npc = a.kind >= 0 && a.kind < kNpcKinds ? &v.npcs[size_t(a.kind)] : nullptr;
-        if (hurtActor(a, weapon->damage * ticks, npc, distance, weapon->number))
+        if (hurtActor(a, weapon->damage * ticks, npc, distance, weapon->number)) {
+            playLog(v, "stream reaches actor " + std::to_string(k) + ": its life " + std::to_string(a.life));
             actorHit(v, k, weapon->impact);
+        }
     };
     if (weaponClass == kLightningWeapon)
         return;
@@ -5268,7 +5308,7 @@ void steadyFire(Viewer& v, const Character& character, const WeaponCharacteristi
         const float at[3] = { a.body.x, a.body.y, a.body.z + aimHeight(a.kind) };
         const float fromMuzzle = std::hypot(at[0] - v.muzzle[0], at[1] - v.muzzle[1], at[2] - v.muzzle[2]);
         const float fromStream = std::hypot(at[0] - stream[0], at[1] - stream[1], at[2] - stream[2]);
-        if (fromMuzzle < kCharacterRadius + 50 || fromStream < kCharacterRadius + 40)
+        if (fromMuzzle < classRadius(a.kind) + 50 || fromStream < classRadius(a.kind) + 40)
             hurt(k, fromMuzzle);
     }
 }
@@ -5550,8 +5590,15 @@ std::vector<GlowQuad> particleQuads(const Viewer& v)
             if (s->shape == ParticleShape::Sprite) {
                 if (!project(p.place, x, y, depth))
                     continue;
-                const float half = focal * p.size / 8192.0f / depth;
-                const float cs = std::cos(p.angle) * half, sn = std::sin(p.angle) * half;
+                // Its corners as the game's (FUN_0041e6df): at its angle and
+                // a quarter turn on, focal x size / 8192 / depth from its
+                // middle; at the particles' start angle of -45 degrees
+                // (FUN_0041f0b7) a square of side that x 1.41, its picture
+                // upright. Taken as a square of side that x 2, level 63's
+                // arc between two poles went past them
+                const float half = focal * p.size / 8192.0f / depth * 0.70710678f;
+                const float turned = p.angle + 0.78539816f;
+                const float cs = std::cos(turned) * half, sn = std::sin(turned) * half;
                 const float dx[4] = { -cs + sn, cs + sn, -cs - sn, cs - sn }, dy[4] = { -sn - cs, sn - cs, -sn + cs, sn + cs };
                 for (int k = 0; k < 4; k++) {
                     q.x[k] = x + dx[k];
@@ -6477,6 +6524,23 @@ void findMuzzle(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bo
     }
     float turn[9];
     turnAboutZ(v.mover.heading, turn);
+    // The axes its systems are let out with (FUN_00469af0): those of the
+    // weapon's bone 2 (FUN_00417d64), its barrel along x; the weapon's bones
+    // are not turned, so the wrist's. Aline's weapons are made along -z:
+    // turned 90 degrees about y for her (the game asks whether the hero is
+    // Carnby, FUN_00434197)
+    const BoneMatrix& w = bones[size_t(wrist)];
+    float axes[3][3];
+    for (int k = 0; k < 3; k++) {
+        const bool carnby = std::strcmp(c.file, "Carnby01") == 0;
+        axes[0][k] = carnby ? w.m[0][k] : -w.m[2][k];
+        axes[1][k] = w.m[1][k];
+        axes[2][k] = carnby ? w.m[2][k] : w.m[0][k];
+    }
+    for (int row = 0; row < 3; row++)
+        for (int axis = 0; axis < 3; axis++)
+            v.muzzleFrame[3 * row + axis] = turn[3 * row] * axes[axis][0] + turn[3 * row + 1] * axes[axis][1]
+                                            + turn[3 * row + 2] * axes[axis][2];
     v.muzzle[0] = turn[0] * local[0] + turn[1] * local[1] + turn[2] * local[2] + v.mover.x;
     v.muzzle[1] = turn[3] * local[0] + turn[4] * local[1] + turn[5] * local[2] + v.mover.y;
     v.muzzle[2] = turn[6] * local[0] + turn[7] * local[1] + turn[8] * local[2] + v.mover.z;
@@ -6507,7 +6571,7 @@ void weaponFired(Viewer& v, const Character& c)
     }
     for (ParticleEmitter& e : v.weaponEmitters) {
         std::memcpy(e.place, v.muzzle, sizeof(v.muzzle));
-        e.turn = v.mover.heading;
+        std::memcpy(e.frame, v.muzzleFrame, sizeof(v.muzzleFrame));
         e.keepEmitting();
     }
     // Its light's animation starts again (FUN_0041775d on its pairs of kind 3)

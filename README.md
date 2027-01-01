@@ -41,7 +41,7 @@ The New Nightmare runs on Darkworks' own engine: 3D characters over prerendered 
 - **Windows** 10 or 11, 64-bit, with a graphics card that supports Direct3D 11 (or Direct3D 12 or Vulkan).
 - Or **Linux**, 64-bit, from 2023 or newer (glibc 2.38: Ubuntu 24.04, Fedora 39, SteamOS 3.6 and later), with Vulkan or OpenGL 3.3.
 - Or **macOS** 11 or newer, Apple Silicon or Intel (experimental, see [On macOS](#on-macos-experimental)).
-- Or **Android** 7 or newer, 64-bit (arm64), with about 1.5 GB free (experimental, see [On Android](#on-android-experimental)).
+- Or **Android** 7 or newer, 64 or 32-bit (arm64 or armv7), with about 1.5 GB free (experimental, see [On Android](#on-android-experimental)).
 - Your own copy of *Alone in the Dark: The New Nightmare* for PC: the GOG edition (English, Spanish or French), the Steam one (English) or the CD.
 - Nothing else to install: no .NET, no Visual C++ Redistributable, no DirectX setup, no Linux packages. Unpack and run the launcher.
 
@@ -105,7 +105,7 @@ Everything else works as on Windows and Linux: the options, the controllers, the
 
 ### On Android (experimental)
 
-**The Android version is new and experimental**, for phones and tablets with Android 7 or newer (64-bit, arm64). Reports are very welcome: please open an issue with your device's model, its Android version and `UserData/play.log` (in `Android/data/com.classicreborn.newnightmare/files/`).
+**The Android version is new and experimental**, for phones and tablets with Android 7 or newer (64-bit arm64, or 32-bit armv7 such as many TV boxes; on a 32-bit device, if the game runs short of memory, try turning HD backgrounds off). Reports are very welcome: please open an issue with your device's model, its Android version and `UserData/play.log` (in `Android/data/com.classicreborn.newnightmare/files/`).
 
 1. Download `NewNightmareClassicReborn-<version>-android.apk` on the phone and open it to install it (Android asks to allow installing apps from your browser or file manager).
 2. **The game files.** Copy the whole folder of the game (with its `levels` folder), from the GOG version for Windows installed on a PC, anywhere on the phone (for example in `Download`), with a cable or a memory card. You can also copy the whole `UserData` folder of the PC version, with your copy of the game, saves and backgrounds.
@@ -205,7 +205,7 @@ UserData/
 ├── play.log                      the log of the last session (play.prev.log: the one before)
 ├── quick.sav                     the quick save (F5)
 ├── save00.sav ... save15.sav     the talisman's slots
-├── nayo_NewNightmareV3.texture   the improved backgrounds, if downloaded
+├── nayo_NewNightmareV4.texture   the improved backgrounds, if downloaded
 ├── Languages/                    language packs (French.language...)
 ├── Backgrounds/ Masks/
 │   Textures/ Menus/              your own pictures (see the modding guide)
@@ -217,7 +217,7 @@ Updates are downloaded to an `Update` folder next to the launcher, removed the n
 
 ## Improved backgrounds and modding
 
-**Improved backgrounds in one click**: in the launcher, **HD backgrounds** → **Download**. The game's backgrounds redrawn at 2560×1920 come in one file (`nayo_NewNightmareV3.texture`, about 730 MB) that goes to `UserData`; **Remove** deletes it. It is a work in progress: the cameras not done yet look as in the original. In the game, **F1** → **HD backgrounds** turns them on and off, to compare.
+**Improved backgrounds in one click**: in the launcher, **HD backgrounds** → **Download**. The game's backgrounds redrawn at 2560×1920 come in one file (`nayo_NewNightmareV4.texture`, about 1.2 GB) that goes to `UserData`; **Remove** deletes it. It is a work in progress: the cameras not done yet look as in the original. In the game, **F1** → **HD backgrounds** turns them on and off, to compare.
 
 **Making your own**:
 
@@ -312,7 +312,7 @@ cd android
 gradlew assembleDebug
 ```
 
-`getFFmpeg.py --android` builds the same small FFmpeg as on macOS for arm64 phones into `ThirdParty/ffmpeg-android`. The game and the launcher are one library (`libmain.so`) in one app: the launcher runs first and Play goes on into the game. Android cannot compile the shaders while building: `python tools/makeAndroidShaders.py` compiles them on the PC (OpenGL ES and Vulkan) into `src/platform/shaders/android`. `python tools/makeRelease.py <version> --android` builds the signed `.apk` for players (the key is given with the environment variables `CLASSIC_REBORN_KEYSTORE`, `CLASSIC_REBORN_KEYSTORE_PASSWORD`, `CLASSIC_REBORN_KEY_ALIAS` and `CLASSIC_REBORN_KEY_PASSWORD`).
+`getFFmpeg.py --android` builds the same small FFmpeg as on macOS for arm64 and armv7 phones into `ThirdParty/ffmpeg-android`. The game and the launcher are one library (`libmain.so`) in one app: the launcher runs first and Play goes on into the game. Android cannot compile the shaders while building: `python tools/makeAndroidShaders.py` compiles them on the PC (OpenGL ES and Vulkan) into `src/platform/shaders/android`. `python tools/makeRelease.py <version> --android` builds the signed `.apk` for players (the key is given with the environment variables `CLASSIC_REBORN_KEYSTORE`, `CLASSIC_REBORN_KEYSTORE_PASSWORD`, `CLASSIC_REBORN_KEY_ALIAS` and `CLASSIC_REBORN_KEY_PASSWORD`).
 
 The Python tools find the game in the folder given with `--data`, in the `NEWNIGHTMARE_DATA` environment variable, or in a folder `aitd4-data` next to the repository. The Ghidra scripts (`tools/ghidra/run.ps1`) use `GHIDRA_INSTALL_DIR`.
 

@@ -55,6 +55,11 @@ bool classHidesBody(const LevelActor& a);
 // (FUN_00467290) clears it: it flies, up and down as its animations go
 bool classKeepsToFloor(const LevelActor& a);
 
+// The actor's radius (+0x50): 45 for the base class (FUN_0042eb60), set
+// again by the constructors of some classes. The plasma, the rockets and the
+// grenades reach an actor within it (FUN_0046aef7, FUN_0045ea52, FUN_0045fe4e)
+float classRadius(int kind);
+
 // Ours (the boss life bar): whether the class is one of the special monsters
 // fought (TRICERAPTOR, OBED_TRANSFORME, ALAN_TRANSFORME, the HOWARDs)
 bool classIsSpecial(const LevelActor& a);

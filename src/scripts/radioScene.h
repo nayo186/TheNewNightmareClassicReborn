@@ -54,8 +54,10 @@ public:
     // 13: a voice of xa\ (FUN_00480e32), and whether it still plays
     virtual void playVoice(int voice) = 0;
     virtual bool voicePlaying() const = 0;
-    // 16: the hero takes an item (FUN_00448833, then "You take...")
-    virtual void giveItem(int item) = 0;
+    // 16: an object of the level shown or hidden (FUN_0042ff0a: FUN_00468ad8,
+    // as function 38 of the scripts; level 63's door of bars goes as the
+    // last lever is pulled)
+    virtual void showObject(int object, bool shown) = 0;
     // 20: a particle system thing of the level shown for some milliseconds
     // (FUN_0044f81d: the light of the other hero far away)
     virtual void showThing(int thing, int milliseconds) = 0;

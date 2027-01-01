@@ -7,8 +7,8 @@ play:
   macOS:       NewNightmareClassicReborn-<version>-macos.tar.gz (run on a Mac:
                one program for Apple Silicon and Intel, macOS 11 or newer)
   Android:     NewNightmareClassicReborn-<version>-android.apk (--android:
-               Gradle's release build of android/, for 64-bit ARM phones,
-               Android 7 or newer)
+               Gradle's release build of android/, for ARM phones of 64
+               and 32 bits, Android 7 or newer)
 
 It configures its own build folder (build/release, build/release-linux,
 build/release-macos or $BUILD_DIR) without the development tools (NEWNIGHTMARE_DEV_TOOLS=OFF) and
@@ -137,7 +137,8 @@ def make_android(version):
     if not os.path.isfile(os.environ.get('CLASSIC_REBORN_KEYSTORE', '')):
         print("The project's signing key is missing (CLASSIC_REBORN_KEYSTORE)")
         return 1
-    if not os.path.isdir(os.path.join(ROOT, 'ThirdParty', 'ffmpeg-android', 'lib')):
+    if not all(os.path.isdir(os.path.join(ROOT, 'ThirdParty', 'ffmpeg-android', 'lib', abi))
+               for abi in ('arm64-v8a', 'armeabi-v7a')):
         print('FFmpeg is missing: python3 tools/getFFmpeg.py --android (in WSL, with the NDK for Linux)')
         return 1
     project = os.path.join(ROOT, 'android')
