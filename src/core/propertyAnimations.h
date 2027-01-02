@@ -57,7 +57,9 @@ struct ModelLook {
 struct LightLook {
     bool shown = false;
     uint8_t colour[3] = {};  // 0..255, the key's value as it is (FUN_004184cd)
-    bool lightsScene = true;  // its +0x40 is 0 (FUN_00419e50)
+    // Its +0x40 is 0: it lights the models too (FUN_0041b100); the scene's
+    // mesh, every light on (FUN_0041c6d0)
+    bool lightsModels = true;
     float reach = 0;          // cm (+0x30; FUN_00418566)
 };
 

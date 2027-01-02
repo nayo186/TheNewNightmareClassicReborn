@@ -173,8 +173,9 @@ struct Brain {
         turnBy = left * (1.0f - std::pow(1.0f - perFrame, s.milliseconds * kFramesPerMillisecond));
     }
     void turnToHero() { turnTo(s.hero); }
-    // FUN_00403249: the way straight to a point is free of walls (a body at
-    // the height of its middle)
+    // FUN_00403249: the way straight to a point is free of walls (its body
+    // moved there against the scenery only: the actors' body is 20 cm round
+    // at 100 over its feet, FUN_00450d8d)
     bool lineFree(const float* point) const
     {
         const float here[3] = { body.x, body.y, body.z };
@@ -184,7 +185,7 @@ struct Brain {
     {
         if (!s.collision)
             return true;
-        const float from[3] = { start[0], start[1], start[2] + 60.0f }, to[3] = { point[0], point[1], point[2] + 60.0f };
+        const float from[3] = { start[0], start[1], start[2] + 100.0f }, to[3] = { point[0], point[1], point[2] + 100.0f };
         float out[3];
         return !moveSphere(*s.collision, from, to, 20.0f, out);
     }
@@ -266,9 +267,17 @@ struct Brain {
         };
         if (near(ways[size_t(a.wayPoints.back())].place))
             return true;
-        if (a.wayAt + 1 < a.wayPoints.size() && near(ways[size_t(a.wayPoints[a.wayAt])].place)
-            && lineFree(ways[size_t(a.wayPoints[a.wayAt + 1])].place))
-            a.wayAt++;
+        // Ours: past 2 s going round its point (the next one not seen by a
+        // few centimetres, as from point 11 to 0 of level 88) it goes on to
+        // the next anyway, sliding along the walls
+        if (a.wayAt + 1 < a.wayPoints.size() && near(ways[size_t(a.wayPoints[a.wayAt])].place)) {
+            if (lineFree(ways[size_t(a.wayPoints[a.wayAt + 1])].place) || a.roundWayPoint > 2000) {
+                a.wayAt++;
+                a.roundWayPoint = 0;
+            } else
+                a.roundWayPoint += s.milliseconds;
+        } else
+            a.roundWayPoint = 0;
         turnTo(ways[size_t(a.wayPoints[a.wayAt])].place);
         return false;
     }
@@ -2482,11 +2491,15 @@ bool classKeepsToFloor(const LevelActor& a)
 
 int classAppearAnimation(const LevelActor& a)
 {
+    // The next one with its record's mark 4 (+0x2C8), but the RATLUX's (the
+    // PHOTOSAURE of levels 80 and 90: its 0x16 is one frame, it acts while
+    // still a shadow, as in the game)
+    const int other = a.otherAppear ? 1 : 0;
     switch (classOf(a.kind)) {
-    case MonsterClass::Photosaure: return 0x15;    // FUN_0045cdc8 (0x16 with +0x2C8)
-    case MonsterClass::Ophtalmicide: return 2;  // FUN_00457c1b
-    case MonsterClass::Ratlux: return 7;        // FUN_0046074b
-    case MonsterClass::Arracheur: return 0xC;   // FUN_0042c13f
+    case MonsterClass::Photosaure: return 0x15 + other;   // FUN_0045cdc8
+    case MonsterClass::Ophtalmicide: return 2 + other;   // FUN_00457c1b
+    case MonsterClass::Ratlux: return 7;                 // FUN_0046074b
+    case MonsterClass::Arracheur: return 0xC + other;    // FUN_0042c13f
     default: return -1;
     }
 }

@@ -225,6 +225,7 @@ struct HeldPart {
     SkeletonModel flash;
     bool hasFlash = false;
     std::vector<ParticleSystem> systems;
+    std::vector<int> systemSlots;  // the pair (0 to 7) of each of systems
     int weaponClass = -1;  // loadWeaponClass
     // What it throws (loadWeaponProjectile): its model and its systems (the
     // ones as it flies, then the ones as it blows up)
@@ -576,6 +577,9 @@ struct Viewer {
         const HeldPart* part = nullptr;
         int state = 0, time = 0;
         float place[3] = {}, way[3] = {};
+        // Its axes as thrown, kept all its flight (+0x44, FUN_0045e893):
+        // row k the world's k of its way ahead, up and side
+        float frame[9] = { 1, 0, 0, 0, 0, 1, 0, -1, 0 };
         bool grenade = false;
         int damage = 0, weapon = 0, impact = 0, flyingVoice = -1;
         std::vector<ParticleEmitter> trail, blast;
@@ -693,6 +697,7 @@ struct Viewer {
     float lastHeroPlace[3] = {};
     float rainBox[3] = {};
     int flashLeft = 0;
+    int flashDuration = kFlashMilliseconds;  // what it fades over (+0x7EC, FUN_004227df)
     float flashStrength = 0;
     // Where each system's texture is in the glows' image (pixels: x, y)
     std::vector<std::array<int, 2>> systemPlaces;
@@ -1487,10 +1492,28 @@ std::vector<float> shadowVolumes(const std::vector<PosedPiece>& pieces, const Vi
         const auto add = [&](const std::vector<float>& from, int32_t v) {
             out.insert(out.end(), { from[3 * size_t(v)], from[3 * size_t(v) + 1], from[3 * size_t(v) + 2] });
         };
+        // The sides, ours: the game puts one on each edge of a facing
+        // triangle whose neighbour (its table, +0x58) does not face the light
+        // or is none. Some meshes have faces over others, their edges at the
+        // same places (the weapon in the hand during level 91's radio): a side
+        // came three times one way and once the other, the volume open, and a
+        // thin dark line from the hand across the doorway. Here the facing
+        // triangles' edges, by the places of their ends, cancel one way
+        // against the other, and a side goes on each edge left over: the
+        // volume always closed (the same where the table was right)
+        std::map<std::array<float, 3>, int32_t> samePlace;
+        std::vector<int32_t> place(count);
+        for (size_t v = 0; v < count; v++)
+            place[v] = samePlace.emplace(std::array<float, 3>{ world[3 * v], world[3 * v + 1], world[3 * v + 2] }, int32_t(v))
+                           .first->second;
+        std::map<std::pair<int32_t, int32_t>, int> edges;  // lower end first: + that way, - the other
         for (size_t t = 0; t < mesh.triangles.size(); t++) {
             if (!facing[t])
                 continue;
-            const std::array<int32_t, 3>& corner = mesh.triangles[t];
+            // (each corner by the first point at its place, caps and sides
+            // alike)
+            const int32_t corner[3] = { place[size_t(mesh.triangles[t][0])], place[size_t(mesh.triangles[t][1])],
+                                        place[size_t(mesh.triangles[t][2])] };
             add(nearPoints, corner[0]);
             add(nearPoints, corner[1]);
             add(nearPoints, corner[2]);
@@ -1498,10 +1521,16 @@ std::vector<float> shadowVolumes(const std::vector<PosedPiece>& pieces, const Vi
             add(farPoints, corner[2]);
             add(farPoints, corner[1]);
             for (int k = 0; k < 3; k++) {
-                const int32_t other = mesh.neighbours[t][k];
-                if (other >= 0 && facing[size_t(other)])
-                    continue;
-                const int32_t p = corner[size_t(k)], q = corner[size_t((k + 1) % 3)];
+                const int32_t p = corner[k], q = corner[(k + 1) % 3];
+                if (p < q)
+                    edges[{ p, q }]++;
+                else if (q < p)
+                    edges[{ q, p }]--;
+            }
+        }
+        for (const auto& [ends, times] : edges)
+            for (int n = 0; n < std::abs(times); n++) {
+                const int32_t p = times > 0 ? ends.first : ends.second, q = times > 0 ? ends.second : ends.first;
                 add(nearPoints, p);
                 add(farPoints, p);
                 add(farPoints, q);
@@ -1509,7 +1538,6 @@ std::vector<float> shadowVolumes(const std::vector<PosedPiece>& pieces, const Vi
                 add(farPoints, q);
                 add(nearPoints, q);
             }
-        }
     }
     return out;
 }
@@ -1799,35 +1827,7 @@ void poseBolts(const Viewer& v, std::vector<PosedPiece>& out)
     }
 }
 
-// What the weapons threw, flying: its model at its place, looking along its
-// way (its +y)
-// The axes of a thrown projectile, as it was thrown (its +0x44): row k the
-// world's k of its side, its way ahead and its up
-void projectileAxes(const Viewer::Projectile& p, float out[9])
-{
-    float ahead[3] = { p.way[0], p.way[1], p.way[2] };
-    float length = std::sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2]);
-    if (length < 1e-6f) {
-        ahead[0] = 0, ahead[1] = 1, ahead[2] = 0;
-        length = 1;
-    }
-    for (float& a : ahead)
-        a /= length;
-    float side[3] = { ahead[1], -ahead[0], 0 };  // ahead x up
-    const float sideLength = std::hypot(side[0], side[1]);
-    if (sideLength < 1e-4f)
-        side[0] = 1, side[1] = 0;
-    else
-        side[0] /= sideLength, side[1] /= sideLength;
-    const float up[3] = { side[1] * ahead[2] - side[2] * ahead[1], side[2] * ahead[0] - side[0] * ahead[2],
-                          side[0] * ahead[1] - side[1] * ahead[0] };
-    for (int k = 0; k < 3; k++) {
-        out[3 * k] = side[k];
-        out[3 * k + 1] = ahead[k];
-        out[3 * k + 2] = up[k];
-    }
-}
-
+// What the weapons threw, flying: its model at its place, with its axes
 void poseProjectiles(const Viewer& v, std::vector<PosedPiece>& out)
 {
     for (const Viewer::Projectile& p : v.projectiles) {
@@ -1839,7 +1839,14 @@ void poseProjectiles(const Viewer& v, std::vector<PosedPiece>& out)
         PosedPiece piece{ &model, {} };
         piece.fullBright = true;
         skinVertices(model, bones, piece.vertices);
-        projectileAxes(p, piece.turn);
+        // Its model is long along its z (the photopulser's beam: thin at 0,
+        // wide at 180): z its way ahead, its tail at its place (the game
+        // gives its models the axes turned over, FUN_00417c5c with 1)
+        for (int k = 0; k < 3; k++) {
+            piece.turn[3 * k] = -p.frame[3 * k + 2];
+            piece.turn[3 * k + 1] = p.frame[3 * k + 1];
+            piece.turn[3 * k + 2] = p.frame[3 * k];
+        }
         std::memcpy(piece.place, p.place, sizeof(piece.place));
         piece.firstTexture = firstTextureOf(v, &model);
         out.push_back(std::move(piece));
@@ -2930,6 +2937,8 @@ void findMuzzle(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bo
 void heroSplashes(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bones, int frameMilliseconds);
 void heroBlood(Viewer& v, const std::vector<BoneMatrix>& bones, int frameMilliseconds);
 void weaponFired(Viewer& v, const Character& c);
+void useWeaponEmitters(Viewer& v, const HeldPart& part);
+void startMuzzleLight(Viewer& v, const HeldPart& part);
 // The lights the weapons' and actors' property animations drive that are on
 // now, with their places (animatedLights)
 struct ShownLight {
@@ -4060,10 +4069,9 @@ public:
     }
     void flash(int strength, int milliseconds) override
     {
-        // FUN_004194b5: its strength, fading over the lightning's time
-        (void)milliseconds;
+        // FUN_004194b5: its strength, fading over its time (FUN_00423059)
         v_.flashStrength = float(std::clamp(strength, 0, 255)) / 255.0f;
-        v_.flashLeft = kFlashMilliseconds;
+        v_.flashDuration = v_.flashLeft = std::max(milliseconds, 1);
     }
     void shakeScreen(int amplitude, int milliseconds) override
     {
@@ -4380,7 +4388,9 @@ void stepActorEffects(Viewer& v, int milliseconds)
         if (!any)
             continue;
         float place[3] = { actor.body.x, actor.body.y, actor.body.z + 100 };
-        if (actor.shown && actor.model >= 0 && size_t(actor.model) < v.levelModels.size()
+        // From its model's bone even hidden (FUN_00454472 does not look at
+        // +0x27C): a dead dog is hidden, its effects still come out of its body
+        if (actor.model >= 0 && size_t(actor.model) < v.levelModels.size()
             && !actor.body.pose.place.empty()) {
             std::vector<BoneMatrix> bones;
             buildSkeleton(v.levelModels[size_t(actor.model)], actor.body.pose, bones);
@@ -4438,7 +4448,7 @@ void stepEffects(Viewer& v, int milliseconds)
                 v.waterHeight = v.logic.waterPoints[size_t(r.a)][2] + 2.0f;
         } else {
             v.flashStrength = float(r.a) / 255.0f;
-            v.flashLeft = kFlashMilliseconds;
+            v.flashDuration = v.flashLeft = kFlashMilliseconds;
         }
     }
     for (ParticleEmitter& e : v.weaponEmitters) {
@@ -5076,6 +5086,26 @@ void throwProjectile(Viewer& v, const HeldPart& part, const WeaponCharacteristic
     }
     for (int k = 0; k < 3; k++)
         p.way[k] = way[k] * speed;
+    // Its axes (FUN_0046a639): with someone aimed at, looking at them
+    // (FUN_00475896 with 0 and up z: its way, its side z x way, and its
+    // way x up); else the weapon's bone 2's (FUN_00469af0), its barrel
+    // along its way: ours, from the wrist, leans, so looking along its way
+    // too
+    {
+        float side[3] = { way[1], -way[0], 0 };
+        const float length = std::hypot(side[0], side[1]);
+        if (length > 1e-6f) {
+            side[0] /= length;
+            side[1] /= length;
+            const float up[3] = { side[1] * way[2] - side[2] * way[1], side[2] * way[0] - side[0] * way[2],
+                                  side[0] * way[1] - side[1] * way[0] };
+            for (int k = 0; k < 3; k++) {
+                p.frame[3 * k] = way[k];
+                p.frame[3 * k + 1] = up[k];
+                p.frame[3 * k + 2] = side[k];
+            }
+        }
+    }
     const auto at = v.projectileSystemsAt.find(&part);
     if (at != v.projectileSystemsAt.end()) {
         for (size_t k = 0; k < part.trailSystems.size() && at->second + k < v.particleSystems.size(); k++)
@@ -5104,14 +5134,13 @@ void stepProjectiles(Viewer& v, int milliseconds)
     for (Viewer::Projectile& p : v.projectiles) {
         p.time += milliseconds;
         bool blowUp = false;
-        // Its particles' axes: x its way ahead (the column 0 of its +0x44,
-        // its +0x248), z up
-        float turn[9], axes[9];
-        projectileAxes(p, turn);
+        // Its particles' axes (its +0x44 as it is, its +0x248): x its way
+        // ahead, z up
+        float axes[9];
         for (int k = 0; k < 3; k++) {
-            axes[3 * k] = turn[3 * k + 1];
-            axes[3 * k + 1] = -turn[3 * k];
-            axes[3 * k + 2] = turn[3 * k + 2];
+            axes[3 * k] = p.frame[3 * k];
+            axes[3 * k + 1] = -p.frame[3 * k + 2];
+            axes[3 * k + 2] = p.frame[3 * k + 1];
         }
         const float from[3] = { p.place[0], p.place[1], p.place[2] };
         if (p.state == 1) {
@@ -5242,14 +5271,33 @@ void steadyFire(Viewer& v, const Character& character, const WeaponCharacteristi
     // going round) and, let go after more than a second, its bullets go and
     // it throws its pulse at 2 cm a millisecond with its sound +0xC
     // (FUN_0046cb6c, FUN_0046c697); let go sooner, nothing
+    // Its effects (FUN_0046c968, FUN_0046c697): as it starts charging all
+    // stop and the ones of its pairs 0 to 3 go off (its light and smoke at
+    // the muzzle); charged, past the second, the ones of its pairs 4 to 7
+    // go on and on, until it is let go. Let go charged, those stop and the
+    // pulse goes with a flash of 200 fading over a second (FUN_004194b5);
+    // let go sooner, its pair 1 stops
     if (weaponClass == kPulsarWeapon) {
+        if (character.rightHand >= character.rightHands.size())
+            return;
+        const HeldPart& part = character.rightHands[character.rightHand];
+        useWeaponEmitters(v, part);
+        const size_t ready = std::min(part.muzzleSystems, v.weaponEmitters.size());
         if (firing) {
             if (!v.charging) {
                 v.charging = true;
                 v.chargeTime = 0;
                 v.fireLoop = playWeaponSound(v, 2, true);
+                for (ParticleEmitter& e : v.weaponEmitters)
+                    e.stop();
+                for (size_t k = 0; k < ready; k++)
+                    v.weaponEmitters[k].keepEmitting();
+                startMuzzleLight(v, part);
             }
             v.chargeTime += milliseconds;
+            if (v.chargeTime > 1000)
+                for (size_t k = ready; k < v.weaponEmitters.size(); k++)
+                    v.weaponEmitters[k].keepEmitting();
             return;
         }
         if (v.charging) {
@@ -5259,11 +5307,20 @@ void steadyFire(Viewer& v, const Character& character, const WeaponCharacteristi
             v.fireLoop = -1;
             int& bullets = clipOf(v, *weapon);
             const int used = std::max(weapon->bulletsPerShot, 1);
-            if (v.chargeTime > 1000 && bullets >= used && character.rightHand < character.rightHands.size()) {
-                bullets -= used;
-                playWeaponSound(v, 0);
-                throwProjectile(v, character.rightHands[character.rightHand], *weapon, 2.0f);
-                weaponFired(v, character);
+            if (v.chargeTime > 1000) {
+                for (size_t k = ready; k < v.weaponEmitters.size(); k++)
+                    v.weaponEmitters[k].stop();
+                if (bullets >= used) {
+                    bullets -= used;
+                    playWeaponSound(v, 0);
+                    throwProjectile(v, part, *weapon, 2.0f);
+                    v.flashStrength = 200.0f / 255.0f;
+                    v.flashDuration = v.flashLeft = 1000;
+                }
+            } else {
+                for (size_t k = 0; k < v.weaponEmitters.size(); k++)
+                    if (k < part.systemSlots.size() && part.systemSlots[k] == 1)
+                        v.weaponEmitters[k].stop();
             }
         }
         return;
@@ -5445,12 +5502,13 @@ void showLight(Viewer& v)
         }
         setMirror(mirror, v.scene.mirror.rect, mirrorPlace, mirrorAim);
     }
-    // The lights of type 2 that reach the camera's scene: those of the list
-    // +0x3C8 (their field +0x40 at 0; FUN_0041c6d0, FUN_00419e50)
+    // The lights of type 2 that reach the camera's scene: every one on, those
+    // of the list +0x3C8 and the weapons' and actors' (FUN_0041c6d0,
+    // FUN_00419e50; their +0x40 says only if they light the models too)
     std::vector<SceneLight> sceneLights;
     // The lightning (FUN_00423059) is one of them in the game: a light of
     // type 2 at the world's origin reaching 100000 cm (its +0x40 at 0: it
-    // lights the scene), its strength going down to nothing along its time
+    // lights the models too), its strength going down to nothing along its time
     // (FUN_004227df). Ours: the same light over the whole picture. The game
     // lights only its mesh, the same everywhere, so its pieces show where they
     // do not match the picture (the coarse cone of the tower of level 132
@@ -5458,12 +5516,12 @@ void showLight(Viewer& v)
     // lights the sky too. Its strength as on the mesh: 2 x its colour, up to 1
     float flash = 0;
     if (v.sceneShown && v.light == LightMode::Flashlight && v.flashLeft > 0)
-        flash = 2.0f * v.flashStrength * float(v.flashLeft) / float(kFlashMilliseconds);
+        flash = 2.0f * v.flashStrength * float(v.flashLeft) / float(v.flashDuration);
     setFlash(flash);
     if (v.sceneShown && v.light == LightMode::Flashlight)
         for (size_t k = 0; k < v.otherLights.size() && k < v.logic.others.size(); k++) {
             const LightLook& look = v.otherLights[k].look;
-            if (!look.shown || !look.lightsScene || look.reach <= 0
+            if (!look.shown || look.reach <= 0
                 || look.colour[0] + look.colour[1] + look.colour[2] == 0)
                 continue;
             SceneLight light;
@@ -5475,8 +5533,6 @@ void showLight(Viewer& v)
         }
     if (v.sceneShown && v.light == LightMode::Flashlight)
         for (const ShownLight& shown : animatedLights(v)) {
-            if (!shown.look->lightsScene)
-                continue;
             SceneLight light;
             worldToCamera(v.scene, shown.place, light.place);
             light.reach = shown.look->reach;
@@ -6106,12 +6162,16 @@ std::vector<PointLight> levelLights(const Viewer& v)
     if (v.flashLeft > 0) {
         PointLight light;
         for (float& c : light.colour)
-            c = v.flashStrength * float(v.flashLeft) / float(kFlashMilliseconds);
+            c = v.flashStrength * float(v.flashLeft) / float(v.flashDuration);
         light.reach = 100000.0f;
         lights.push_back(light);
     }
     // The weapons' and actors' lights their animations drive
     for (const ShownLight& shown : animatedLights(v)) {
+        // Not with its +0x40 (FUN_0041b100): the PHOTOSAURE's light as it
+        // appears lights only the floor round it, its shadow dark on it
+        if (!shown.look->lightsModels)
+            continue;
         PointLight light;
         std::memcpy(light.place, shown.place, sizeof(light.place));
         for (int i = 0; i < 3; i++)
@@ -6122,7 +6182,7 @@ std::vector<PointLight> levelLights(const Viewer& v)
     // The lights of the list +0x3C8 (type 2; FUN_0044f99f)
     for (size_t k = 0; k < v.otherLights.size() && k < v.logic.others.size(); k++) {
         const LightLook& look = v.otherLights[k].look;
-        if (!look.shown || look.reach <= 0)
+        if (!look.shown || look.reach <= 0 || !look.lightsModels)
             continue;
         PointLight light;
         std::memcpy(light.place, v.logic.others[k].place, sizeof(light.place));
@@ -6631,13 +6691,10 @@ void findMuzzle(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bo
     v.muzzle[2] = turn[6] * local[0] + turn[7] * local[1] + turn[8] * local[2] + v.mover.z;
 }
 
-// A shot (FUN_0046a0e2): the weapon's flash shown a moment (its model,
-// FUN_00416ea6) and its smoke let out (its systems, FUN_0041775d)
-void weaponFired(Viewer& v, const Character& c)
+// The emitters of the weapon's systems (its pairs of kind 1), made once
+// for the weapon held
+void useWeaponEmitters(Viewer& v, const HeldPart& part)
 {
-    if (c.rightHand >= c.rightHands.size())
-        return;
-    const HeldPart& part = c.rightHands[c.rightHand];
     if (v.weaponEmittersOf != &part) {
         v.weaponEmitters.clear();
         v.boltEmitters.clear();
@@ -6654,20 +6711,36 @@ void weaponFired(Viewer& v, const Character& c)
         }
         v.weaponEmittersOf = &part;
     }
+}
+
+// Its light at the muzzle starts again (FUN_0041775d on its first pair of
+// kind 3 of 0 to 3)
+void startMuzzleLight(Viewer& v, const HeldPart& part)
+{
+    if (part.muzzleLights.empty())
+        return;
+    const int a = part.muzzleLights[0];
+    if (a >= 0 && size_t(a) < part.lightAnimations.size()) {
+        v.muzzleLight.player.finish(v.muzzleLight.look);
+        v.muzzleLight.player.start(&part.lightAnimations[size_t(a)], v.muzzleLight.look);
+        v.muzzleLight.look.shown = true;
+    }
+}
+
+// A shot (FUN_0046a0e2): the weapon's flash shown a moment (its model,
+// FUN_00416ea6) and its smoke let out (its systems, FUN_0041775d)
+void weaponFired(Viewer& v, const Character& c)
+{
+    if (c.rightHand >= c.rightHands.size())
+        return;
+    const HeldPart& part = c.rightHands[c.rightHand];
+    useWeaponEmitters(v, part);
     for (ParticleEmitter& e : v.weaponEmitters) {
         std::memcpy(e.place, v.muzzle, sizeof(v.muzzle));
         std::memcpy(e.frame, v.muzzleFrame, sizeof(v.muzzleFrame));
         e.keepEmitting();
     }
-    // Its light's animation starts again (FUN_0041775d on its pairs of kind 3)
-    if (!part.muzzleLights.empty()) {
-        const int a = part.muzzleLights[0];
-        if (a >= 0 && size_t(a) < part.lightAnimations.size()) {
-            v.muzzleLight.player.finish(v.muzzleLight.look);
-            v.muzzleLight.player.start(&part.lightAnimations[size_t(a)], v.muzzleLight.look);
-            v.muzzleLight.look.shown = true;
-        }
-    }
+    startMuzzleLight(v, part);
     v.muzzleFlash = 70;  // about two frames of the game
 }
 
@@ -6681,7 +6754,9 @@ void loadHeldParts(const std::string& data, const std::vector<std::string>& file
             int flash = -1;
             std::vector<int> systems;
             part.muzzleSystems = 0;
-            if (loadWeaponEffects(data, file, flash, systems, &part.muzzleSystems, &part.muzzleLights, &part.boltLights)) {
+            std::vector<int> slots;
+            if (loadWeaponEffects(data, file, flash, systems, &part.muzzleSystems, &part.muzzleLights, &part.boltLights,
+                                  &slots)) {
                 loadPropertyAnimationsOf(data, file, part.lightAnimations);
                 if (flash > 0 && size_t(flash) < models.size()) {
                     part.flash = std::move(models[size_t(flash)]);
@@ -6689,9 +6764,11 @@ void loadHeldParts(const std::string& data, const std::vector<std::string>& file
                 }
                 std::vector<ParticleSystem> all;
                 loadParticleSystemsOf(data, file, all);
-                for (int k : systems)
-                    if (k >= 0 && size_t(k) < all.size())
-                        part.systems.push_back(all[size_t(k)]);
+                for (size_t k = 0; k < systems.size(); k++)
+                    if (systems[k] >= 0 && size_t(systems[k]) < all.size()) {
+                        part.systems.push_back(all[size_t(systems[k])]);
+                        part.systemSlots.push_back(slots[k]);
+                    }
             }
             loadWeaponActions(data, file, part.actions);
             loadWeaponSounds(data, file, part.soundSlots);
@@ -7153,7 +7230,8 @@ bool equipInventoryItem(Viewer& v, int item)
 }
 
 // Reloads a weapon (FUN_0044766e, FUN_00448e6d): bullets from its box of
-// ammunition into its clip, up to the clip's
+// ammunition into its clip, up to the clip's (nothing if it is full); the
+// box goes when empty, but for the charger 0x5A
 bool reloadInventoryItem(Viewer& v, int item)
 {
     if (v.character >= v.characters.size())
@@ -7164,9 +7242,33 @@ bool reloadInventoryItem(Viewer& v, int item)
             continue;
         int& clip = clipOf(v, w);
         const int box = itemCount(inventory, w.ammunitionItem);
-        const int moved = std::min(std::max(w.clipBullets - clip, 0), box);
-        if (moved <= 0)
+        if (clip >= w.clipBullets || box <= 0)
             return false;
+        // 'w' (the plasma gun's): how many clips; one fills it
+        if (w.ammunitionItem == 0x77) {
+            if (box > 1)
+                setItemCount(inventory, w.ammunitionItem, box - 1);
+            else
+                dropItem(inventory, w.ammunitionItem);
+            clip = w.clipBullets;
+            return true;
+        }
+        // 'Z' (the photopulser's and light gun's charger): a gauge, 33 a
+        // clip; what is left stays in it, and empty it stays (the crystals
+        // fill it again)
+        if (w.ammunitionItem == 0x5A) {
+            const int bullets = box * w.clipBullets / 0x21;
+            const int room = w.clipBullets - clip;
+            if (bullets > room) {
+                setItemCount(inventory, w.ammunitionItem, (bullets - room) * 0x21 / w.clipBullets);
+                clip = w.clipBullets;
+            } else {
+                clip += bullets;
+                setItemCount(inventory, w.ammunitionItem, 0);
+            }
+            return true;
+        }
+        const int moved = std::min(w.clipBullets - clip, box);
         clip += moved;
         if (box - moved > 0)
             setItemCount(inventory, w.ammunitionItem, box - moved);
@@ -9648,8 +9750,8 @@ int main(int argc, char* argv[])
     int startLevel = -1, startCamera = -1;
     int startHero = 0;  // --hero carnby|aline, with --level
     TestSteps testSteps;  // --test-steps, --test-shots
-    float startAt[3] = {};
-    int startAtGiven = 0;  // how many of x, y, z
+    float startAt[4] = {};
+    int startAtGiven = 0;  // how many of x, y, z and the heading (degrees)
     std::string startRadio;  // --radio: a scene of the radio (or cs\) at the start, to test (",N": the script after it)
     std::string recordMusicTo;  // --record-music: the music of a test kept in that WAV
     bool originalKeys = false;
@@ -9686,7 +9788,7 @@ int main(int argc, char* argv[])
         else if (std::strcmp(argv[i], "--hero") == 0 && i + 1 < argc)
             startHero = std::strcmp(argv[++i], "aline") == 0 ? 1 : 0;
         else if (std::strcmp(argv[i], "--at") == 0 && i + 1 < argc)
-            startAtGiven = std::sscanf(argv[++i], "%f,%f,%f", &startAt[0], &startAt[1], &startAt[2]);
+            startAtGiven = std::sscanf(argv[++i], "%f,%f,%f,%f", &startAt[0], &startAt[1], &startAt[2], &startAt[3]);
         else if (std::strcmp(argv[i], "--radio") == 0 && i + 1 < argc)
             startRadio = argv[++i];
         else if (std::strcmp(argv[i], "--test-steps") == 0 && i + 1 < argc)
@@ -9849,8 +9951,10 @@ int main(int argc, char* argv[])
         // To test: the hero at a place of the world (x, y), on its floor
         viewer.mover.x = startAt[0];
         viewer.mover.y = startAt[1];
-        if (startAtGiven == 3)
+        if (startAtGiven >= 3)
             viewer.mover.z = startAt[2];  // on the floor under that height
+        if (startAtGiven == 4)
+            viewer.mover.heading = startAt[3] * 3.14159265f / 180.0f;  // facing (-sin, cos)
         if (viewer.logic.hasCollision)
             standOnFloor(viewer.mover, viewer.logic.collision);
     }

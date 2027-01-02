@@ -287,13 +287,13 @@ void turnColumns(BoneMatrix& m, int a, int b, float angle, bool aFirst)
 // The shadow mesh of a model (+0x38: bones, vertices, triangles and two
 // lists of triangle groups for the game's drawing, not needed here; +0x4C
 // the bones (0x24 bytes, the vertices at +0x1C, +0x20), +0x50 the vertices
-// (3 floats), +0x54 the triangles and +0x58 their neighbours (3 i32 each)).
+// (3 floats), +0x54 the triangles and +0x58 their neighbours (3 i32 each;
+// not read: shadowVolumes finds the edges by the places of their ends)).
 // The game warns when it has not the model's bones ("pivots")
 bool readShadow(Reader& r, size_t at, uint32_t modelVertexCount, ShadowMesh& out)
 {
     const uint32_t boneCount = r.u32(at + 0x38), vertexCount = r.u32(at + 0x3C), triangleCount = r.u32(at + 0x40);
     const uint32_t bones = r.u32(at + 0x4C), vertices = r.u32(at + 0x50), triangles = r.u32(at + 0x54);
-    const uint32_t neighbours = r.u32(at + 0x58);
     if (!r.ok || boneCount == 0)
         return r.ok;
     if (boneCount > 256 || vertexCount > modelVertexCount + 65536 || triangleCount > 65536)
@@ -305,13 +305,10 @@ bool readShadow(Reader& r, size_t at, uint32_t modelVertexCount, ShadowMesh& out
     for (uint32_t v = 0; v < vertexCount; v++)
         out.vertices[v] = { r.f32(vertices + 12 * v), r.f32(vertices + 12 * v + 4), r.f32(vertices + 12 * v + 8) };
     out.triangles.resize(triangleCount);
-    out.neighbours.resize(triangleCount);
     for (uint32_t t = 0; t < triangleCount; t++)
         for (int k = 0; k < 3; k++) {
             out.triangles[t][k] = int32_t(r.u32(triangles + 12 * t + 4 * k));
-            out.neighbours[t][k] = int32_t(r.u32(neighbours + 12 * t + 4 * k));
-            if (out.triangles[t][k] < 0 || uint32_t(out.triangles[t][k]) >= vertexCount
-                || out.neighbours[t][k] < -1 || out.neighbours[t][k] >= int32_t(triangleCount))
+            if (out.triangles[t][k] < 0 || uint32_t(out.triangles[t][k]) >= vertexCount)
                 return false;
         }
     return r.ok;
@@ -761,10 +758,12 @@ bool loadWeaponProjectile(const std::string& dataFolder, const std::string& rela
 
 bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativePath, int& flashModel,
                        std::vector<int>& systems, size_t* muzzleSystems,
-                       std::vector<int>* muzzleLights, std::vector<int>* boltLights)
+                       std::vector<int>* muzzleLights, std::vector<int>* boltLights, std::vector<int>* systemSlots)
 {
     flashModel = -1;
     systems.clear();
+    if (systemSlots)
+        systemSlots->clear();
     std::vector<uint8_t> data;
     if (!readDataFile((std::filesystem::path(dataFolder) / relativePath).string(), data) || data.size() < 12 + 0x24
         || std::memcmp(data.data(), "WEAP", 4) != 0)
@@ -773,8 +772,11 @@ bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativ
     for (size_t k = 0; k < 8; k++) {
         if (k == 4 && muzzleSystems)
             *muzzleSystems = systems.size();
-        if (data[12 + 0x14 + 2 * k] == 1)
+        if (data[12 + 0x14 + 2 * k] == 1) {
             systems.push_back(int(int8_t(data[12 + 0x15 + 2 * k])));
+            if (systemSlots)
+                systemSlots->push_back(int(k));
+        }
         std::vector<int>* lights = k < 4 ? muzzleLights : boltLights;
         if (data[12 + 0x14 + 2 * k] == 3 && lights)
             lights->push_back(int(int8_t(data[12 + 0x15 + 2 * k])));

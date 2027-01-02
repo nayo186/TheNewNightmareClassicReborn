@@ -135,7 +135,7 @@ struct ModelTexture {
 struct ShadowMesh {
     std::vector<std::array<uint32_t, 2>> boneVertices;  // first, end
     std::vector<std::array<float, 3>> vertices;
-    std::vector<std::array<int32_t, 3>> triangles, neighbours;
+    std::vector<std::array<int32_t, 3>> triangles;
 };
 
 struct SkeletonModel {
@@ -285,10 +285,11 @@ bool loadWeaponActions(const std::string& dataFolder, const std::string& relativ
 // What a weapon shows as it fires (FUN_004696f5 with its WEAP chunk): +0x04
 // the model of its bank that is the flash at its muzzle (-1: none; shown on
 // a shot, FUN_0046a0e2), and from +0x14 eight pairs of a kind and a number:
-// kind 1, a particle system of its bank let out on a shot (its smoke)
+// kind 1, a particle system of its bank let out on a shot (its smoke); systemSlots: the pair of each of systems
 bool loadWeaponEffects(const std::string& dataFolder, const std::string& relativePath, int& flashModel,
                        std::vector<int>& systems, size_t* muzzleSystems = nullptr,
-                       std::vector<int>* muzzleLights = nullptr, std::vector<int>* boltLights = nullptr);
+                       std::vector<int>* muzzleLights = nullptr, std::vector<int>* boltLights = nullptr,
+                       std::vector<int>* systemSlots = nullptr);
 
 // Reads the models with a skeleton of any file with a G3DB bank after other
 // chunks (lefthand\carnby\hand1: HAND; weapon\carnby\weapon0: WEAP...),

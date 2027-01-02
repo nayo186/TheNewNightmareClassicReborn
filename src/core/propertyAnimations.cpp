@@ -252,7 +252,7 @@ void PropertyPlayer::step(LightLook& look, int milliseconds)
         if (track.kind == 0)
             look.shown = key->value[0] != 0;
         else if (track.kind == 6)
-            look.lightsScene = key->value[0] == 0;
+            look.lightsModels = key->value[0] == 0;
     }
     time_ += milliseconds;
 }

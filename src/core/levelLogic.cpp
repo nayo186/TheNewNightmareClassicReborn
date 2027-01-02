@@ -344,6 +344,7 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
             actor.model = readI16(p);
             actor.kind = readI16(p + 8);
             actor.memory = readI16(p + 0xA);
+            actor.otherAppear = (uint16_t(readI16(p + 6)) & 4) != 0;
             for (int i = 0; i < 3; i++) {
                 actor.place[i] = readFloat(p + 0x18 + 4 * size_t(i));
                 actor.angles[i] = readFloat(p + 0x24 + 4 * size_t(i));

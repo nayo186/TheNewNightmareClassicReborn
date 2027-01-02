@@ -195,6 +195,7 @@ struct LevelActor {
     int model = -1;         // in the level's bank
     int kind = 0;           // its class (+8)
     int memory = -1;        // its slot among the actors kept from level to level (+0xA of its record)
+    bool otherAppear = false;  // its record's +6 & 4 (+0x2C8, FUN_00450c42): its class's other way in
     float place[3] = {};    // world
     float angles[3] = {};   // radians, turned as the things with a model
     ActorPresence presence = ActorPresence::Away;
@@ -304,6 +305,9 @@ struct LevelActor {
     // +0x284 how many, +0x288 their numbers), and the one it goes to now
     std::vector<int> wayPoints;
     size_t wayAt = 0;
+    // Ours: how long it has gone round its point without seeing the next
+    // one straight (followScriptsWay)
+    float roundWayPoint = 0;
     // Stuck (+0x24C, FUN_00451e79): it has not moved a whole centimetre for
     // more than 10 frames of the game (+0x248 counts them); its brain then
     // looks for another way. Where it was last seen moving, and since when

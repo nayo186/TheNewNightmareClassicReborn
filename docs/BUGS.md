@@ -1251,3 +1251,60 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Arreglo**: como el exe; sin el tope de 40.
 - **Cómo se comprobó**: nivel 79 con la pistola lumínica de la partida del jugador: la barra empieza llena y baja al 80 % y al 60 % al disparar, dentro de su marco.
 
+## Las luces de un monstruo muerto flotaban a un metro del suelo
+
+- **Qué pasaba**: al matar un perro, su nube de luz azul se quedaba flotando a media altura, lejos del cuerpo tendido en el suelo.
+- **Por qué**: las partículas de un actor salen de un hueso de su modelo (el 3 en los perros). Si el cuerpo estaba oculto, usábamos en su lugar un punto un metro sobre sus pies. Al acabar de morir el perro se oculta, pero sus partículas siguen saliendo un rato.
+- **Arreglo**: como el exe (`0x454472`), las partículas salen siempre del hueso del modelo, esté el cuerpo oculto o no.
+- **Cómo se comprobó**: nivel 79 con la pistola lumínica. Antes, al morir el perro, la nube pasaba de 31 cm a 96 cm de altura; ahora se queda en el suelo, donde muere.
+
+
+## El cargador de la pistola lumínica desaparecía al vaciarse
+
+- **Qué pasaba**: al recargar la pistola lumínica hasta vaciar su cargador de reserva, este desaparecía del inventario y los cristales que se recogían después no servían para nada: el arma ya no se podía recargar.
+- **Por qué**: tratábamos todas las municiones como cajas de balas que se quitan al vaciarse. El exe (`0x448E6D`) tiene tres clases: el cargador `0x5A` (90, el de la pistola lumínica y el fotopulsador) es una carga en tercios (33 = un cargador del arma; los cristales, el objeto `0x7C`, suman 33 hasta 100) que **se queda vacío en el inventario**; la munición `0x77` (119, la del cañón de plasma) cuenta cargadores: cada recarga gasta uno y llena el arma; las demás son balas sueltas y la caja se quita al vaciarse. Con el cañón de plasma, tres cargadores daban tres disparos.
+- **Arreglo**: la recarga como el exe, con sus tres clases; sin recarga si el arma ya está llena.
+- **Cómo se comprobó**: nivel 79. Pistola lumínica con la reserva al 40 %: la primera recarga la llena (125) y deja 6 %; la segunda pone 22 y deja 0 %, con el cargador aún en el inventario. Cañón de plasma con 3 cargadores: queda lleno (100) y con 2.
+
+## El fotopulsador no avisaba al cargarse
+
+- **Qué pasaba**: manteniendo el disparo del fotopulsador no se veía ni se oía nada hasta soltarlo; no había forma de saber cuándo estaba listo. El destello azul del arma salía al soltar.
+- **Por qué**: no copiábamos sus efectos de carga. El exe (`0x46C968`, `0x46C697`, `0x46CB6C`), al empezar a cargar, para todos los efectos del arma y enciende los de sus huecos 0 a 3 (su luz y sus partículas en la boca del arma); pasado un segundo enciende sin parar los de los huecos 4 a 7 (el aviso de «listo») hasta soltar. Al soltar cargado los apaga, lanza el pulso y hace un destello de pantalla de fuerza 200 que se apaga en un segundo (`0x4194B5`); soltado antes, apaga el hueco 1. Además, nuestro destello de pantalla duraba siempre 100 ms, sin mirar la duración pedida.
+- **El sonido de carga**: es la muestra `0255_a` (y el clic sin munición, `0265_b`), que no existe en ninguna edición de PC (GOG, Steam, rusa, portuguesa): el juego original tampoco la suena.
+- **Arreglo**: los efectos de carga y de «listo» como el exe, y el destello con su duración.
+- **Cómo se comprobó**: partida del jugador (nivel 146, fotopulsador): al pulsar sale el destello azul del arma; pasado el segundo, chispas continuas; al soltar, el pulso y el destello blanco que se apaga en un segundo.
+
+## Los monstruos planta aparecían de golpe y tardaban en atacar
+
+- **Qué pasaba**: los PHOTOSAURE no se veían casi nada al aparecer y luego salían de golpe; se quedaban quietos 4,7 s.
+- **Por qué (dos fallos)**:
+  - Su efecto de aparición enciende también una luz gris que crece durante 5 s (grupo 8, la animación de luz 2), con su `+0x40` a 1. Creíamos que eso era «no alumbra el decorado», pero en el exe la malla del decorado se alumbra con **todas** las luces de tipo 2 encendidas (`0x41C6D0`, sin mirar `+0x40`), y `+0x40` solo quita la luz a los **modelos** (`0x41B100`, `lightModelVerticesOnScreen`: solo con `+0x40` a 0). Sin esa luz en el suelo, la silueta oscura del monstruo (solo oscurece lo de detrás: mezcla `0`, `0x301`, color plano × textura, `GL_MODULATE`) no se distinguía.
+  - Su método de aparición (`0x45CDC8`) pide la animación `0x15` o, con la marca 4 de `+6` de su registro (`0x450C42` → `+0x2C8`), la `0x16`. Usábamos siempre la `0x15` (4,7 s). Los de los niveles 80 y 90 tienen la marca, y su `0x16` dura un fotograma: actúan mientras aún son sombra (los del 85 no la tienen).
+- **Primer intento**: poner solo la marca, sin la luz: atacaban sin verse nada. Se deshizo y, al arreglar la luz, se volvió a poner: el jugador confirmó en GOG que no esperan a verse enteros.
+- **Arreglo**: el decorado se alumbra con todas las luces animadas encendidas; los modelos, solo con las de `+0x40` a 0 (también las de la lista `+0x3C8`). Y la marca se lee del registro: el PHOTOSAURE, el OPHTALMICIDE (`0x457C1B`: 2 o 3) y el ARRACHEUR (`0x42C13F`: `0xC` o `0xD`) eligen su animación con ella.
+- **Sin explicar**: en GOG se quedan quietos un momento al principio; aquí echan a andar a los 0,2 s. `changeAnimation` (`0x4287D0`) no cambia de animación si no hay transición desde la actual, pero el monstruo empieza sin ninguna (`0x417EEA` no hace nada).
+- **Cómo se comprobó**: nivel 90, cámara 5: crece un resplandor en el suelo bajo cada uno, su silueta avanza oscura sobre él y ataca antes de verse entera (2,6 s).
+
+## Una sombra en el aire durante la radio del nivel 91
+
+- **Qué pasaba**: en la escena de radio del nivel 91 (cámara 1, ante la puerta), una franja oscura fina salía de la mano derecha del héroe (con el arma) y cruzaba en diagonal el hueco oscuro de la puerta hasta el suelo.
+- **Por qué**: el volumen de sombra del arma quedaba abierto. Como el exe (`0x48A1A0`), poníamos un lateral en cada borde de un triángulo que mira a la luz si su vecino (la tabla `+0x58` de la malla de sombra) no mira a la luz o no existe. La malla de sombra del arma tiene caras superpuestas, con bordes en los mismos sitios: el mismo lateral salía tres veces en un sentido y una en el otro, y esa franja sobrante contaba en la plantilla.
+- **Cómo se encontró**: cargando el `quick.sav` del jugador en ese momento; quitando la sombra de cada pieza (desaparecía sin la mano derecha); volcando los triángulos de los volúmenes de un fotograma y comprobando con Python que cada borde tuviera pareja (el cuerpo y la otra mano, sí; el arma, 8 bordes sin pareja). Dos ideas descartadas por las pruebas: el alargamiento del volumen (1000 cm, igual en todas las piezas) y el recorte junto a la cámara (nada se acercaba a menos de 3,6 m).
+- **Arreglo (propio)**: los bordes de los triángulos que miran a la luz se juntan por la posición de sus extremos, se anulan un sentido contra el otro y solo lleva lateral cada borde que sobra. El volumen queda siempre cerrado; donde la tabla de vecinos era buena, el resultado es el mismo. La tabla ya no se lee.
+- **Cómo se comprobó**: la partida del jugador, con sombras suaves y originales: sin la franja; la sombra del héroe en el suelo del nivel 90, igual que antes.
+
+## El rayo del fotopulsador salía vertical
+
+- **Qué pasaba**: al soltar el fotopulsador cargado, el haz del pulso salía recto hacia arriba desde el arma en vez de ir hacia donde apunta el héroe.
+- **Por qué**: el modelo del haz es largo a lo largo de su eje z (fino en 0, ancho hacia los 180 cm: la cola y la cabeza), y lo girábamos con el z hacia arriba.
+- **Intentos fallidos**: (1) copiar sin más la matriz del exe (`+0x44`: x hacia delante, y arriba, z a un lado) dejó el haz de lado, perpendicular al vuelo, y parecía no salir del arma: el exe da esa matriz tal cual a las partículas pero **traspuesta** a los modelos (`0x417C5C` → `0x405626` con 1). (2) Sin blanco, la matriz de nuestro cañón (sacada de la muñeca del héroe, no del hueso 2 del arma que usa el exe, `0x469AF0`) va inclinada: el haz salía en diagonal.
+- **Arreglo**: cada proyectil guarda al salir su dirección (hacia el blanco o hacia donde vuela); el modelo pone su z en esa dirección con la cola en el punto del proyectil, como ya hacían los rayos del arma lumínica; las partículas siguen con x hacia delante y z arriba.
+- **Cómo se comprobó**: partida del jugador (nivel 88, cámara 3), disparando hacia seis direcciones: la cola sale del cañón, la cabeza ancha va delante y el haz sigue la línea del disparo.
+
+## Un ARRACHEUR se quedaba dando vueltas en el nivel 88 y no atacaba
+
+- **Qué pasaba**: en el nivel 88, el ARRACHEUR que persigue al héroe por el mapa de caminos (puntos 7 → 8 → 9 → 10 → 11 → 0 → 1) llegaba al punto 11 y se quedaba girando allí (en un círculo de unos 20 cm), sin seguir ni atacar.
+- **Por qué**: para pasar al punto siguiente hay que estar a menos de 150 cm del actual y ver el siguiente en línea recta (`0x453A6F`: el cuerpo del actor movido hasta allí contra el escenario, `0x403249`). Entre el 11 y el 0 el túnel hace una curva y la línea recta roza su pared por pocos centímetros: solo se ve desde una pequeña zona al noreste del 11, y el monstruo llega por el noroeste. Nuestras reglas son las del exe (misma prueba, esfera de 20 cm, `0x401955`, `0x405E13`); no encontramos la diferencia, seguramente unos centímetros en el camino de llegada.
+- **También**: la prueba de línea libre de los monstruos se hacía con la esfera a 60 cm del suelo; el cuerpo de los actores la tiene a 100 (`0x450D8D`). Ahora usa 100, como el exe (no bastaba para este caso).
+- **Arreglo (propio)**: si pasa más de 2 s dando vueltas junto a su punto sin ver el siguiente, pasa al siguiente igualmente; al andar resbala por las paredes y sigue el túnel.
+- **Cómo se comprobó**: partida del jugador (save14, nivel 88): el monstruo pasa el punto 11 a los 2 s, ve al héroe desde el punto 0 y va a atacarlo.

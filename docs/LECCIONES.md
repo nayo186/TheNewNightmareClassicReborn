@@ -871,3 +871,22 @@ Lo aprendido al rehacer el motor de *Alone in the Dark: The New Nightmare* que p
 - Los valores de los cuerpos de choque (altura desde la que se busca el suelo, radio) pueden ser distintos para cada tipo de personaje aunque la función sea la misma: buscar todas las llamadas a la función que los fija antes de reutilizar los del héroe. Aquí los monstruos buscaban el suelo desde más arriba, y eso arreglaba solo los sitios de aparecer mal puestos en los datos del nivel.
 
 - Un indicador de la interfaz que «no cambia» puede estar bien dibujado pero con un tope propio: aquí un máximo de 40 dibujos escondía toda bajada por encima de 40. Antes de poner topes de seguridad, mirar en el original qué se muestra de verdad (aquí, un porcentaje para las armas con la marca de indicador de su tabla).
+
+- Los valores de reserva («si no hay postura, un metro sobre los pies») se notan cuando el caso raro es el normal: un cuerpo oculto sigue teniendo huesos. Antes de poner una reserva, mirar si el original consulta la condición; aquí no miraba si el modelo estaba visible.
+
+- Una regla general («la caja de munición se quita al vaciarse») puede tener excepciones por objeto en el original. Al copiar una función del exe, mirar cada comparación con una constante (aquí los objetos `0x5A` y `0x77`): suelen ser tipos con reglas propias.
+
+- Si un sonido «no suena», comprobar que su archivo existe en los datos del juego antes de buscar el fallo en el motor: aquí el ejecutable nombra muestras que ninguna edición de PC trae (restos de otras versiones). Vale la pena listar de una vez todos los nombres del ejecutable que no tienen archivo.
+
+- Antes de «arreglar» algo que el jugador no pidió, separar su queja en partes: aquí la queja era solo que el monstruo aparecía de golpe (que se quedara quieto estaba bien), y cambiar la animación de aparición siguiendo una marca del exe lo hizo atacar siendo aún invisible. Si el código leído contradice lo que el jugador ve en el original, falta una pieza: no cambiar lo que ya se comportaba como el original hasta encontrarla.
+
+- Antes de copiar una matriz de giro del exe, mirar cómo la pasa a cada cosa: aquí la misma matriz va tal cual a las partículas y traspuesta a los modelos. Y mirar la forma del modelo (hacia qué eje es largo, qué extremo es la punta) antes de decidir su orientación: un modelo alargado deja ver enseguida un eje cambiado, una bola o una nube de humo lo esconden.
+
+- Una matriz aproximada (aquí la del cañón sacada de la muñeca del héroe) puede valer para algo pequeño (chispas en la boca del arma) y fallar para algo largo (un haz). Probar un cambio de orientación disparando en varias direcciones, no en una sola.
+
+- Un monstruo que «no ataca» puede estar girando en un punto del mapa de caminos: registrar su posición cada segundo (y la lista de puntos) lo muestra enseguida, y dibujar el camino sobre el mapa de choques enseña por qué no ve el siguiente. Probar una cuadrícula de posiciones de salida dice si el paso es estrecho por pocos centímetros (entonces cualquier diferencia mínima con el original lo rompe).
+
+- El significado de una marca deducido de un solo caso (aquí «+0x40 a 0: la luz alumbra el decorado», visto en el relámpago) puede ser otro: buscar **todas** las lecturas de ese campo en el exe. Aquí la única lectura estaba en el dibujo de los modelos, y el decorado no lo miraba.
+
+- Para un fallo que solo sale en la partida del jugador, pedirle que guarde justo ahí (aquí con F5) y cargar su partida en la prueba: se ahorra horas de buscar la postura, el ángulo y lo que lleva en las manos.
+- Una marca rara de una sombra por volumen (plantilla) se aísla quitando la sombra de cada pieza una por una, y se confirma volcando los triángulos del volumen y comprobando que cada borde aparece tantas veces en un sentido como en el otro (volumen cerrado). Las mallas de los juegos viejos pueden tener caras superpuestas: sacar los laterales de la tabla de vecinos falla con ellas; juntar los bordes por la posición de sus extremos y anular los de sentidos opuestos no falla nunca.
