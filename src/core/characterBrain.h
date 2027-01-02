@@ -18,6 +18,9 @@
 // centre this high over the feet (FUN_00433bf5)
 constexpr float kCharacterRadius = 20.0f;
 constexpr float kCharacterCentreHeight = 60.0f;
+// The actors' (FUN_00450c42: FUN_0040294d with 100 and 20); the hero's and
+// the scenes' characters' are 60 and 20 (FUN_00433e7c, FUN_0042968b)
+constexpr float kActorCentreHeight = 100.0f;
 
 // The buttons of the brain (FUN_00436130 makes them from the controls)
 constexpr uint32_t kButtonForward = 0x01;
@@ -76,6 +79,9 @@ const char* characterStateName(CharacterState state);
 // (centimetres, z up; the feet). Heading in radians about z: at 0 it looks
 // along +y, more is to its left
 struct CharacterMover {
+    // How high above its feet its sphere goes and its floor is looked for
+    // from (the +0x64 of its collision body, FUN_004032c2)
+    float centreHeight = kCharacterCentreHeight;
     CharacterState state = CharacterState::Idle;
     CharacterState nextState = CharacterState::Idle;  // from the next frame on (FUN_00435ffc)
     int animation = -1;

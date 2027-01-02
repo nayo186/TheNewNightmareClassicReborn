@@ -384,6 +384,7 @@ bool loadLevelLogic(const std::string& dataFolder, int level, const std::string&
             actor.body.y = actor.place[1];
             actor.body.z = actor.place[2];
             actor.body.heading = actor.angles[2];
+            actor.body.centreHeight = kActorCentreHeight;
             out.actors.push_back(actor);
         }
 

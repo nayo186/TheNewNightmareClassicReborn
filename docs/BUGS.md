@@ -1230,3 +1230,24 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Arreglo (propio)**: en esa escena se deja fuera esa única orden; el anciano sigue en el suelo mientras Aline lo atiende.
 - **Cómo se comprobó**: `--level 77` con capturas: Aline se arrodilla sobre el anciano, la escena acaba a los 135 s, sale el vídeo 36 y a los 156 s se está en el nivel 78.
 
+## El rayo de la pistola lumínica salía lejos de la pistola
+
+- **Qué pasaba**: con la pistola lumínica de Carnby (la de rayo, `weapon8`), el rayo nacía bastante por debajo y a un lado de la pistola, así que parecía ir en otra dirección, aunque los monstruos morían igual.
+- **Por qué**: tomábamos la boca del arma como el centro de los puntos de su fogonazo. El fogonazo de esta arma es el propio rayo, un modelo de 2,4 m de largo, y su centro queda lejos de la mano. El exe (`0x469AF0`) pone la boca, el fogonazo y los sistemas de partículas en el **hueso 2** del modelo del arma (`0x417D64`). En las demás armas el fallo era pequeño: su fogonazo salía unos centímetros hacia dentro del cañón.
+- **Arreglo**: la boca es el hueso 2 del arma, y el fogonazo se dibuja ahí con los ejes de la muñeca (girado 90° para Aline, como el exe).
+- **Cómo se comprobó**: la partida del jugador en el nivel 79 con la pistola lumínica: el rayo sale de la punta y llega al monstruo; el revólver de Carnby (nivel 79) y el de Aline (nivel 27) con el fogonazo en la boca del cañón.
+
+## Un perro atacaba desde debajo del suelo
+
+- **Qué pasaba**: en el nivel 79, un perro que volvía a aparecer tras morir lo hacía casi un metro por debajo del suelo. Desde ahí mordía al héroe, pero no se le podía disparar.
+- **Por qué**: su sitio de aparecer (el 4) está a z = −92, y el suelo de ese punto a −3. El exe pone al actor en el sitio tal cual (`0x454975`) y en su paso (`0x451E79` → `0x4032C2`) lo pega al suelo buscándolo hacia abajo desde **100 cm** por encima de sus pies (`0x40294D` con 100 para los actores; 60 para el héroe). Nosotros usábamos 60 para todos: desde −32 no había suelo debajo y el perro se quedaba a −92.
+- **Arreglo**: cada cuerpo lleva su altura del centro; la de los actores es 100, como el exe.
+- **Cómo se comprobó**: nivel 79, el perro puesto en su sitio 4 (−92) sube al suelo (−3) en el primer paso y se le ve correr hacia el héroe.
+
+## La barra de munición de algunas armas no bajaba
+
+- **Qué pasaba**: apuntando con la pistola lumínica, abajo a la izquierda salía una barra larga que no bajaba al disparar.
+- **Por qué**: dibujábamos un trocito por cada disparo del cargador, hasta 40. La pistola lumínica tiene 125, así que la barra se veía llena hasta bajar de 40. Esa arma (y el fotopulsador, la bengala y el arma de plasma) tiene en su tabla la marca de **indicador**: el exe (`0x46D992`) no cuenta balas, sino las centésimas que quedan del cargador (balas × 100 / lo que cabe), de 2 píxeles cada una, dentro de un marco de 200 píxeles con una marca en el medio (`0x4161ED`).
+- **Arreglo**: como el exe; sin el tope de 40.
+- **Cómo se comprobó**: nivel 79 con la pistola lumínica de la partida del jugador: la barra empieza llena y baja al 80 % y al 60 % al disparar, dentro de su marco.
+

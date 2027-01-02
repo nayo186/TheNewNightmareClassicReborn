@@ -57,7 +57,7 @@ void keepApart(CharacterMover& body, const float hero[3], const CollisionMap* co
         body.y = to[1];
         return;
     }
-    const float from[3] = { body.x, body.y, body.z + kCharacterCentreHeight };
+    const float from[3] = { body.x, body.y, body.z + body.centreHeight };
     const float target[3] = { to[0], to[1], from[2] };
     float end[3];
     moveSphere(*collision, from, target, kCharacterRadius, end);

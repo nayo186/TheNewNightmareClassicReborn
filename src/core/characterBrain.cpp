@@ -305,7 +305,7 @@ const char* characterStateName(CharacterState state)
 
 void standOnFloor(CharacterMover& c, const CollisionMap& collision)
 {
-    const float centre[3] = { c.x, c.y, c.z + kCharacterCentreHeight };
+    const float centre[3] = { c.x, c.y, c.z + c.centreHeight };
     float floorZ;
     int kind = -1;
     const CollisionPiece* piece = nullptr;
@@ -443,7 +443,7 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
     const float dz = onFloor ? 0.0f : move[2];
     if (collision) {
         // Through the walls of the map, then onto its floor (FUN_00434d31)
-        const float from[3] = { c.x, c.y, c.z + kCharacterCentreHeight };
+        const float from[3] = { c.x, c.y, c.z + c.centreHeight };
         float to[3] = { c.x + dx, c.y + dy, from[2] + dz };
         // First the others (FUN_004029ee with its flag 2): where their
         // spheres overlap, it goes back by the overlap, away from them
@@ -463,7 +463,7 @@ AnimationClock moveBody(CharacterMover& c, const SkeletonModel& model, int wante
         if (onFloor)
             standOnFloor(c, *collision);
         else
-            c.z = end[2] - kCharacterCentreHeight;
+            c.z = end[2] - c.centreHeight;
     } else {
         c.x += dx;
         c.y += dy;

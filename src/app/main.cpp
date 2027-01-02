@@ -1281,6 +1281,45 @@ void blendHeroLight(const SkeletonModel& model, std::vector<ModelVertex>& vertic
             anchors[3 * k + i] = values[k][i];
 }
 
+// The weapon's muzzle (FUN_00469af0): its bone 2 (FUN_00417d64), in the
+// place of the wrist; false if the weapon has no such bone
+bool muzzleOfPart(const HeldPart& part, float out[3])
+{
+    if (part.model.bones.size() < 3)
+        return false;
+    for (int k = 0; k < 3; k++)
+        out[k] = part.model.bones[2].rest[k];
+    return true;
+}
+
+// A weapon's flash (its +0xC, FUN_00417a55) at its muzzle, with the axes of
+// the wrist: its barrel along x; Aline's weapons are made along -z, so her
+// flash is turned 90 degrees about y (FUN_004752ed with -90 when the hero is
+// not Carnby, FUN_00434197). Weapons without a muzzle: as they are made
+void attachFlash(const HeldPart& part, bool carnby, const BoneMatrix& wrist, std::vector<ModelVertex>& out)
+{
+    float muzzle[3] = {};
+    if (!muzzleOfPart(part, muzzle)) {
+        attachVertices(part.flash, wrist, out);
+        return;
+    }
+    out = part.flash.vertices;
+    for (ModelVertex& v : out) {
+        const float p[3] = { carnby ? v.x : v.z, v.y, carnby ? v.z : -v.x };
+        const float n[3] = { carnby ? v.nx : v.nz, v.ny, carnby ? v.nz : -v.nx };
+        float at[3];
+        for (int k = 0; k < 3; k++)
+            at[k] = muzzle[k] + p[k];
+        const float (&m)[4][4] = wrist.m;
+        v.x = at[0] * m[0][0] + at[1] * m[1][0] + at[2] * m[2][0] + m[3][0];
+        v.y = at[0] * m[0][1] + at[1] * m[1][1] + at[2] * m[2][1] + m[3][1];
+        v.z = at[0] * m[0][2] + at[1] * m[1][2] + at[2] * m[2][2] + m[3][2];
+        v.nx = n[0] * m[0][0] + n[1] * m[1][0] + n[2] * m[2][0];
+        v.ny = n[0] * m[0][1] + n[1] * m[1][1] + n[2] * m[2][1];
+        v.nz = n[0] * m[0][2] + n[1] * m[1][2] + n[2] * m[2][2];
+    }
+}
+
 std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<BoneMatrix>& bones, bool flash = false,
                                       bool blendLight = false)
 {
@@ -1314,7 +1353,7 @@ std::vector<PosedPiece> poseCharacter(const Character& c, const std::vector<Bone
         if (!hand.left && flash && hand.parts[hand.chosen].hasFlash) {
             PosedPiece shown{ &hand.parts[hand.chosen].flash, {} };
             shown.fullBright = true;
-            attachVertices(*shown.model, bones[size_t(wrist)], shown.vertices);
+            attachFlash(hand.parts[hand.chosen], std::strcmp(c.file, "Carnby01") == 0, bones[size_t(wrist)], shown.vertices);
             pieces.push_back(std::move(shown));
         }
     }
@@ -4614,7 +4653,7 @@ const WeaponCharacteristics* heldWeapon(const Character& c);
 
 // The aiming screen, while the aim key is held with a weapon (FUN_0043a655):
 // the bullets in the clip from x 32, 59 pixels over the bottom, one picture
-// each (FUN_004161ed), and the life bar: a beat going over a 146 x 8 band
+// each (FUN_004161ed; a gauge for some weapons), and the life bar: a beat going over a 146 x 8 band
 // at the bottom right, fading behind, faster and of another colour as life
 // goes down (FUN_0041439b, FUN_004144c3)
 void addAimingScreen(Viewer& v, std::vector<OverlayRect>& rects, int milliseconds)
@@ -4632,16 +4671,33 @@ void addAimingScreen(Viewer& v, std::vector<OverlayRect>& rects, int millisecond
     if (!weapon || weapon->number < 0 || !controlHeld(v.gameKeys, kActionAim) || v.heroLed || v.radio.running()
         || !aimingState(v.mover.state) || v.scripts.question() || v.scripts.message() || v.scripts.document())
         return;
-    // The bullets
+    // The bullets (FUN_0046d992): one picture for each in the clip; a weapon
+    // with a gauge (flag 1 of its table, FUN_004699d9) shows instead what is
+    // left of its clip in hundredths (bullets x 100 / what it holds,
+    // FUN_004699f1), one picture each, in a frame 200 pixels wide with a mark
+    // in its middle (FUN_004161ed)
     const std::string name = std::string("BALLES_") + (c.file[0] == 'A' ? "aline" : "carnby") + std::to_string(weapon->number);
+    const int holds = weapon->shotsPerClip * weapon->bulletsPerShot;
     for (const TitleMenu::Placed& p : v.menu.placed) {
         if (p.name != name)
             continue;
-        const int bullets = clipOf(v, *weapon);
+        int count = clipOf(v, *weapon);
+        if (weapon->gauge && holds > 0)
+            count = count * 100 / holds;
         const float u0 = float(p.x) / float(v.menu.atlasWidth), u1 = float(p.x + p.width) / float(v.menu.atlasWidth);
         const float v0 = float(p.y) / float(v.menu.atlasHeight), v1 = float(p.y + p.height) / float(v.menu.atlasHeight);
-        for (int k = 0; k < std::min(bullets, 40); k++)
-            rects.push_back({ 32.0f + float(k * p.width), 421.0f, float(p.width), float(p.height), u0, v0, u1, v1, 0xFFFFFFFFu, true });
+        // Each 2 pixels wide in the gauge (its 100 fill the frame)
+        const int width = weapon->gauge ? 2 : p.width;
+        for (int k = 0; k < count && 32.0f + float(k * width) < 640.0f; k++)
+            rects.push_back({ 32.0f + float(k * width), 421.0f, float(width), float(p.height), u0, v0, u1, v1, 0xFFFFFFFFu, true });
+    }
+    if (weapon->gauge) {
+        // Its frame: white lines of a pixel, 41 to 35 pixels over the bottom
+        // at x 30 and 232, from 39 at x 131, and along 35 from 30 to 232
+        rects.push_back({ 30.0f, 439.0f, 1.0f, 6.0f, 0, 0, 0, 0, 0xFFFFFFFFu, false });
+        rects.push_back({ 232.0f, 439.0f, 1.0f, 6.0f, 0, 0, 0, 0, 0xFFFFFFFFu, false });
+        rects.push_back({ 131.0f, 441.0f, 1.0f, 4.0f, 0, 0, 0, 0, 0xFFFFFFFFu, false });
+        rects.push_back({ 30.0f, 445.0f, 203.0f, 1.0f, 0, 0, 0, 0, 0xFFFFFFFFu, false });
     }
     // The life bar: its head goes from 0 to 292, a tail of 3/4 of 146 behind
     constexpr float kColours[4][3] = { { 35, 188, 215 }, { 0, 255, 0 }, { 255, 128, 0 }, { 255, 0, 0 } };
@@ -6515,11 +6571,24 @@ void findMuzzle(Viewer& v, const Character& c, const std::vector<BoneMatrix>& bo
         return;
     const HeldPart& part = c.rightHands[c.rightHand];
     std::vector<ModelVertex> points;
-    attachVertices(part.hasFlash ? part.flash : part.model, bones[size_t(wrist)], points);
+    float muzzle[3];
+    if (muzzleOfPart(part, muzzle)) {
+        // The weapon's bone 2 (FUN_00469af0, FUN_00417d64)
+        ModelVertex at{};
+        at.x = muzzle[0], at.y = muzzle[1], at.z = muzzle[2];
+        SkeletonModel one;
+        one.vertices.push_back(at);
+        attachVertices(one, bones[size_t(wrist)], points);
+    } else
+        attachVertices(part.hasFlash ? part.flash : part.model, bones[size_t(wrist)], points);
     if (points.empty())
         return;
     float local[3] = {};
-    if (part.hasFlash) {
+    if (points.size() == 1) {
+        local[0] = points[0].x;
+        local[1] = points[0].y;
+        local[2] = points[0].z;
+    } else if (part.hasFlash) {
         for (const ModelVertex& p : points) {
             local[0] += p.x / float(points.size());
             local[1] += p.y / float(points.size());
