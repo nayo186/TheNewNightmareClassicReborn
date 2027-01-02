@@ -1206,3 +1206,27 @@ Qué pasó y cómo se resolvió en cada arreglo.
 - **Qué pasaba**: el chorro salía como una bola pegada a la boca del arma y casi nunca hería a nadie.
 - **Por qué**: dos fallos. (1) Las partículas del chorro aceleran por el eje x de su emisor, y el juego pone ese emisor con los ejes del hueso 2 del arma, que va a lo largo del cañón (`0x469AF0`, `0x417D64`; a las armas de Aline, hechas a lo largo de −z, las gira 90° sobre y, porque el juego pregunta si el héroe es Carnby, `0x434197`). Nosotros solo lo girábamos con el rumbo del héroe: el chorro iba hacia su costado. (2) El chorro quema a quien tenga su punto de apuntar a menos de **su radio** + 50 de la boca o + 40 del punto del chorro (`0x46AEF7`); el radio es el de cada clase (`+0x50`: 45 la base, 100 el ARRACHEUR, 15 las arañas...) y nosotros usábamos 20 para todos. El arma no apunta sola (columna «Autolock» 0 de `cweap.csv`, como en el original): hay que tener al monstruo delante y a poco más de metro y medio.
 - **Arreglo**: los sistemas del arma salen con los ejes de su cañón (`findMuzzle`, `muzzleFrame`); el radio de cada clase (`classRadius`), también para los cohetes y las granadas, que lo usan igual (`0x45EA52`, `0x45FE4E`, `0x45F4E7`). El registro dice cuándo el chorro alcanza a un actor.
+
+## Los giros de las escenas automáticas eran lentos, como de robot (2027-01-01)
+
+- **Qué pasaba**: en las escenas que llevan al héroe o a sus acompañantes (por ejemplo, la del nivel 73), cuando se giraban hacia un punto lo hacían despacio y a velocidad fija, y se veían robóticos.
+- **Por qué**: la escena da un tiempo para el giro (por ejemplo, 800 ms). Nosotros repartíamos el giro a partes iguales en todo ese tiempo. El juego (`0x438147` para el héroe, `0x42A36A` para los personajes de las escenas) en cada fotograma gira desde donde mira ahora una parte de lo que le falta, y esa parte es el tiempo pasado entre el tiempo total (`0x473D37`, por el camino corto). Así gira rápido al principio, frena al final y mira al punto mucho antes de que acabe el tiempo; al final mira justo al punto desde donde esté.
+- **Arreglo**: `turnTowards` en `src/app/main.cpp`, para el héroe y para los personajes de las escenas (que ahora guardan el punto, `turnPoint`, y lo miran desde donde estén, como el juego). Como nuestro juego va a los fotogramas de la pantalla, se calcula como lo haría el juego a 30 fotogramas por segundo, igual con cualquier pantalla.
+- **Cómo se comprobó**: escena del nivel 73 (`cs\c610_000`): un giro de 21° de 800 ms queda casi hecho a los 450 ms y termina suave.
+
+## Aline desaparecía al cargar una partida guardada mientras seguía a Carnby (2027-01-01)
+
+- **Qué pasaba**: con Aline siguiendo a Carnby en la cueva de los Abkanis (nivel 73), al cargar la partida Aline ya no estaba. Volvía a aparecer al salir al nivel 75.
+- **Por qué**: **el original hace lo mismo**. Los personajes de las escenas (lista `+0x3C0`) no se guardan: su parte de guardar y cargar (`0x42A60F`, hueco 5 de su tabla `0x4BD6E0`) no hace nada. Al cargar, el nivel se arma de nuevo y Aline empieza escondida (marca 0x01 apagada en el nivel 73); solo la sacan las escenas, que ya se habían visto. El script de entrada del nivel 75 la saca siempre y la pone a seguir al héroe (funciones 166, 168 y 175); el del 73 no.
+- **Arreglo (propio)**: la partida guarda a cada personaje de las escenas (línea `movers`: número, estado, posición y rumbo; el que hacía una animación una vez queda de pie) y al cargar vuelven tal cual. Las partidas anteriores no tienen esa línea y cargan como antes.
+- **Cómo se comprobó**: nivel 75 con Aline siguiendo: guardar con F5 y cargar con F8; el registro dice `1 characters of the scenes put back` y Aline sigue junto a Carnby.
+
+## La última escena del nivel 77 no acababa y el anciano no estaba en el suelo
+
+- **Qué pasaba**: en la escena final del nivel 77 (`cs\c703_131`) el enemigo se quedaba mirando al cielo, moviéndose sin fin, y no pasaba nada más (no salía el vídeo ni se iba al nivel 78). Antes, cuando Aline se arrodillaba a atender al anciano que acababa de caer, el anciano no estaba.
+- **Por qué (el final)**: la orden 37 de las escenas la teníamos como «nada», pero su función (`0x4306B7`) devuelve 1, y con eso el exe (`0x431007`) vacía los vigilantes de la escena (`0x4311F2`) y la escena se acaba. Sin ella, quedaba esperando la animación del enemigo, que se repite sin fin.
+- **Arreglo (el final)**: la orden 37 vacía los vigilantes y ningún bloque vuelve a empezar; la escena acaba, corre su script 0 (vídeo 36 y nivel 78).
+- **Por qué (el anciano)**: el bloque 6 de la escena manda al anciano (personaje 0) a la marca 0, el escondite fuera de la vista donde luego van también Carnby y Aline, justo cuando empieza la toma en que Aline camina hacia él. El archivo es igual en todas las ediciones y, por lo que se leyó del exe, lo hace. La escena de PS2 lo esconde después de la toma (su bloque 7), y en el juego de GOG se le ve en el suelo.
+- **Arreglo (propio)**: en esa escena se deja fuera esa única orden; el anciano sigue en el suelo mientras Aline lo atiende.
+- **Cómo se comprobó**: `--level 77` con capturas: Aline se arrodilla sobre el anciano, la escena acaba a los 135 s, sale el vídeo 36 y a los 156 s se está en el nivel 78.
+

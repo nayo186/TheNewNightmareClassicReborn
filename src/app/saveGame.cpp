@@ -92,6 +92,11 @@ bool writeSaveGame(const std::string& name, const SaveGame& g)
         for (const GameState::Timer& timer : bank)
             out << ' ' << timer.milliseconds << ' ' << timer.script;
     out << '\n' << "variables " << toHex(g.variables.data(), g.variables.size()) << '\n';
+    out << "movers " << g.movers.size();
+    for (const SavedMover& m : g.movers)
+        out << ' ' << m.index << ' ' << m.state << ' ' << m.place[0] << ' ' << m.place[1] << ' ' << m.place[2] << ' '
+            << m.heading;
+    out << '\n';
     return writeUserText(name + ".sav", out.str());
 }
 
@@ -202,6 +207,14 @@ bool readSaveGame(const std::string& name, SaveGame& out)
             for (auto& bank : s.timers)
                 for (GameState::Timer& timer : bank)
                     in >> timer.milliseconds >> timer.script;
+        } else if (key == "movers") {
+            size_t n = 0;
+            in >> n;
+            for (size_t k = 0; k < n && k < 256; k++) {
+                SavedMover m;
+                in >> m.index >> m.state >> m.place[0] >> m.place[1] >> m.place[2] >> m.heading;
+                out.movers.push_back(m);
+            }
         } else if (key == "chosen")
             in >> s.inventory.chosen;
         else if (key == "noted") {

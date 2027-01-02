@@ -133,7 +133,8 @@ struct LevelThing {
 //                                        from it, else stands
 //
 // It may also be going to a marked place (+0x24C: arrived once past it,
-// +0x24D) and turning to face one (+0x268), as the hero does
+// +0x24D) and turning to face one (+0x268; the place +0x274, the time so far
+// and in all +0x26C and +0x270), as the hero does
 struct LevelMover {
     float place[3] = {};   // world (+0)
     float angles[3] = {};  // radians (+0x0C)
@@ -144,8 +145,8 @@ struct LevelMover {
     bool going = false, arrived = false;
     float goingFrom[3] = {}, goingTo[3] = {};
     bool turning = false;
-    float turnFrom = 0, turnTo = 0, turnTime = 0, turnDuration = 0;
-    float turnPoint[3] = {};
+    float turnTime = 0, turnDuration = 0;
+    float turnPoint[3] = {};  // the marked place it turns to
     CharacterMover body;   // where it is and its animation
 };
 

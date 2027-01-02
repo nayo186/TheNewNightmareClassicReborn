@@ -167,6 +167,14 @@ private:
     std::vector<uint32_t> blocks_;
     Watcher watchers_[16];
     bool running_ = false;
+    bool ended_ = false;  // order 37 ended the scene: no block starts again
+    int block_ = -1;      // the block whose orders run
+    // Ours: in cs\c703_131 (level 77) block 6 sends the old man who just fell
+    // (character 0) to marked place 0, out of sight, as Aline walks to kneel
+    // by him; the PS2 scene does it only after the shot (its block 7) and in
+    // the GOG game he lies there while she tends him, so that one order is
+    // left out
+    bool keepsOldMan_ = false;
     int scriptAfter_ = -1;
     std::vector<int> missing_;
 };

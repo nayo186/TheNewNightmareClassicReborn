@@ -23,6 +23,17 @@ struct SavedMusicChannel {
     int heardLeft = -1, heardRight = -1;
 };
 
+// Ours: a character of the scenes of the level (its list +0x3C0), as it was:
+// the game keeps none of them (FUN_0042a60f, their part of saving, does
+// nothing), so one that followed the hero was gone after loading until a
+// level's entry brought it back (Aline in level 73, back in level 75)
+struct SavedMover {
+    int index = -1;
+    int state = 5;         // 0 standing ... 5 hidden, 6 following the hero
+    float place[3] = {};
+    float heading = 0;
+};
+
 struct SaveGame {
     std::string label;     // as the lists show it: "Carnby GREENHOUSE" (FUN_004500a6)
     int hero = 0;          // 0 Carnby, 1 Aline
@@ -40,6 +51,7 @@ struct SaveGame {
     std::vector<uint8_t> variables;  // the scripts' game variables
     std::vector<std::string> musicFiles;          // the files of midi\ loaded
     std::vector<SavedMusicChannel> musicChannels; // what plays
+    std::vector<SavedMover> movers;  // the scenes' characters (none in older saves)
 };
 
 // Writes a game to UserData\<name>.sav. False if it could not be written

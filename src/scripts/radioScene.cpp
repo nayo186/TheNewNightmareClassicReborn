@@ -1,6 +1,8 @@
 #include "radioScene.h"
 
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
 
 #include "dataFile.h"
 
@@ -29,6 +31,14 @@ bool RadioScene::start(const std::string& path, int scriptAfter, RadioActions& a
     if (blocks_.empty())
         return false;
     running_ = true;
+    ended_ = false;
+    {
+        // The last scene of level 77: see keepsOldMan_
+        std::string name = std::filesystem::path(path).filename().string();
+        for (char& c : name)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        keepsOldMan_ = name == "c703_131";
+    }
     scriptAfter_ = scriptAfter;
     startBlock(0, actions);
     return true;
@@ -57,8 +67,9 @@ void RadioScene::noteMissing(int order)
 
 void RadioScene::startBlock(int block, RadioActions& actions)
 {
-    if (block < 0 || size_t(block) >= blocks_.size())
+    if (ended_ || block < 0 || size_t(block) >= blocks_.size())
         return;
+    block_ = block;
     runFrom(0x10 + blocks_[size_t(block)], actions);
 }
 
@@ -90,6 +101,15 @@ void RadioScene::runFrom(size_t at, RadioActions& actions)
         at += 2;
         if (watcher)
             watcher->arguments = at;
+        if (order == 37) {
+            // The scene's end (FUN_004306b7 gives 1: FUN_00431007 then
+            // empties the watchers with FUN_004311f2 and the scene is over)
+            for (Watcher& w : watchers_)
+                w = Watcher();
+            paused_ = false;
+            ended_ = true;
+            return;
+        }
         const bool goOn = startOrder(order, at, actions);
         at += size;
         if (!goOn) {
@@ -115,7 +135,6 @@ bool RadioScene::startOrder(int order, size_t at, RadioActions& actions)
         actions.giveItemTold(argument(at, 1));
         break;
     case 18:  // nothing (FUN_00430003)
-    case 37:  // nothing (FUN_004306b7)
     case 40:  // nothing (FUN_004307af)
         break;
     case 19:
@@ -147,6 +166,8 @@ bool RadioScene::startOrder(int order, size_t at, RadioActions& actions)
         actions.moverTurnsTo(argument(at, 0), argument(at, 1), argument(at, 2));
         break;
     case 35:
+        if (keepsOldMan_ && block_ == 6 && argument(at, 0) == 0 && argument(at, 1) == 0)
+            break;  // ours: see keepsOldMan_
         actions.moverAt(argument(at, 0), argument(at, 1));
         break;
     case 36:

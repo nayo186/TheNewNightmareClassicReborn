@@ -203,7 +203,8 @@ Cada luz es un objeto con: tipo (+0x00), encendida (+0x08), posición (+0x0C), c
 |---|---|
 | `0x465B93` | Función 158 de los scripts: `FUN_0044eaa9` guarda el número de script (`+0x2BEC`), carga `radio\N` en `+0x1FD4` y arranca la escena (`+0x1EBC`). |
 | `0x430D7A`, `0x431007` | Empezar una escena y ejecutar un bloque (órdenes con `0x8000`: vigilantes, "out of watchers!"). |
-| `0x430DFF` | Un fotograma de la escena: los vigilantes que acaban arrancan su bloque; sin ninguno, acaba. |
+| `0x430DFF` | Un fotograma de la escena: los vigilantes que acaban arrancan su bloque; sin ninguno, acaba. Un vigilante cuya orden no tiene función «¿sigue?» acaba en el fotograma siguiente. |
+| `0x431007` | Arranca un bloque: lee cada orden (con vigilante si lleva `0x8000`), llama a su función de empezar y, **si devuelve 1**, vacía la escena con `0x4311F2` (cero vigilantes, se acaba). Solo la orden 37 (`0x4306B7`) devuelve 1. |
 | `0x44DA0A` | Paso del juego: al acabar la escena, el script `+0x2BEC`. |
 | `0x431D29` | Partida nueva: los primeros 0x98 niveles con la marca 0x20 (se pueden iluminar) y el valor que recibe (1, desde `0x479B03`) en su byte del estado (`+0x274`): el valor elige el archivo del nivel (`Carnby01`), `0x44BEBD`. |
 | `0x4320E7` (`isLevelLit`), `0x44BD50` | Un nivel está iluminado con las marcas 0x20 y 0x10. `0x44BD50` (función 35 de los scripts, orden 51 de las escenas y una tecla de depuración de `0x44D73C`) cambia la 0x10 y, si cambia la luz, recolorea sus luces y pide otra vez la cámara: `loadCamera` (`0x44C0CE`) carga `view_NNB` en lugar de `view_NND`. |
@@ -335,12 +336,12 @@ Cada luz es un objeto con: tipo (+0x00), encendida (+0x08), posición (+0x0C), c
 | `0x43C89F`, `0x43C908` | **Bandas de cine** (`+0xA06` de la pantalla de textos): entran o salen 3 píxeles por fotograma hasta 40. Función 61, orden 11. La orden 12 y la función 157 (`0x417376`, `DAT_00505B3C`) solo rehacen la imagen: con 1, `0x418845` pone `DAT_00505718` a 1 cada fotograma, pero **nada más del ejecutable lee ese byte** (buscado byte a byte en todo el exe; resto de la versión de consola); vuelven a poner la cámara con el mismo tamaño de pantalla (`0x413777`, `0x4139F3`) y rehacen el agua (`0x41C2D0`). En PC no se ve nada. |
 | `0x437870`, `0x4379DA`, `0x438920` | **Escaleras y cornisas**: el héroe (estado `+0x344` = 1) va por la línea entre dos puntos marcados; con los botones de `+0x380` toca la animación `+0x378` y avanza lo que esta lo mueve, con `+0x384` la `+0x37C` y retrocede, si no la `+0x374`; su giro pasa del de un extremo al del otro. La función 78 lo saca (estado 2). |
 | `0x43838F`, `0x438759` | Animación pedida (`+0x3B8`) con dos marcas de `placeHero` (`+0x3BC`, `+0x3BD`): sus movimientos y giros se aplican siempre; la primera elige si las paredes lo frenan (`moveWithCollisions` o `placeCollisionObject`), la segunda cómo se apoya en el suelo (`FUN_00434ea4` o `FUN_00403471`). |
-| `0x438014`, `0x438147` | Girarse hacia un punto marcado (o de espaldas, `+0x3D4`) en N ms. |
+| `0x438014`, `0x438147` | Girarse hacia un punto marcado (o de espaldas, `+0x3D4`) en N ms (`+0x3C4`; pasados `+0x3C0`): cada fotograma, desde donde mira (`+0x1C`) una parte tiempo pasado / total de lo que falta hasta el punto visto desde donde está (`0x473D37`: `a + (b − a) × t`, por el camino corto); acabado el tiempo, justo hacia el punto. Los personajes de las escenas igual (`0x42A36A`: punto `+0x274`, tiempo `+0x26C`/`+0x270`, girando `+0x268`). |
 | `0x4346C0` | Al disparar: el mando vibra (`0x80`, 10 fotogramas) y arranca el script numerado `+0x334` (función 155). |
 | `0x453878` | Al morir un actor arranca su script `+0x2A8` (función 121). |
 | `0x451853` (comportamiento 5) | El actor anda (animación 2) hasta el punto marcado `+0x274` (`0x4539ED`, por el mapa de caminos `+0x3D0`); al llegar (`0x453A6F`, a menos de `+0x25E`) arranca el script `+0x278`, se va (orden 3) y pasa a 0. Funciones 82 y 115, orden 39. |
 | `0x452768` | Método `+0x1C` de los actores: su vida (`+0x252`). Función 81. |
-| `0x429510`, `0x429855` | **Personajes de las escenas** (lista `+0x3C0`, objeto de 0x2AC): estado `+0x23C`: 0 de pie (animación 1), 1 anda (2), 2 corre (3), 3 animación 4, 4 la animación `+0x60` una vez, 5 oculto, 6 sigue al héroe (anda hasta 200 cm de él, corre a más de 400). Órdenes 30–35 y 45, funciones 168 y 175. |
+| `0x429510`, `0x429855` | **Personajes de las escenas** (lista `+0x3C0`, objeto de 0x2AC): estado `+0x23C`: 0 de pie (animación 1), 1 anda (2), 2 corre (3), 3 animación 4, 4 la animación `+0x60` una vez, 5 oculto, 6 sigue al héroe (anda hasta 200 cm de él, corre a más de 400). Órdenes 30–35 y 45, funciones 168 y 175. Tabla de funciones `0x4BD6E0`; su hueco 5, guardar y cargar (`0x42A60F`), no hace nada: **no se guardan en la partida**. |
 | `0x44F99F` | Partículas de la lista `+0x3C8` (objeto de 0x18), encendidas y apagadas (funciones 130, 131; órdenes 21, 22). |
 | `0x438410`, `0x438520`, `0x438624` | El héroe con el modelo de un objeto (órdenes 49, 50): los dos se ven 2 s y luego solo el nuevo. |
 | `0x46DC93`, `0x46DCC1`, `0x46D4E3` | Guardar el arma de la mano, devolverla, coger otra (órdenes 46–48). |
@@ -349,7 +350,7 @@ Cada luz es un objeto con: tipo (+0x00), encendida (+0x08), posición (+0x0C), c
 | `0x463767` | "Inserte el CD N" (función 41): espera el disco. |
 | `DAT_004C809C` | Marcas de prueba (valor inicial `0x11`): la pausa de desarrollo las cambia (bit 4 muestra HERO_POS, bit 3 munición infinita...); la función 186 pone el bit 0. |
 | `0x473A1A` | **Pantallas de puzle** (`int\MGnnn`, funciones 104 y 113): un bloque `DRAM` con sus propios scripts y una tabla de funciones de interfaz (clase de 0x24C, `0x46FA5F`); hecha (ver abajo). |
-| Tabla `0x4C5B68` | Las órdenes de las escenas: 14 sonido, 15 coger objeto y esperar el texto, 18/37/40 nada, 19 apagar cosa, 21/22 partículas, 30–35 y 45 personajes de las escenas, **36 el héroe a un punto marcado** (no la 37), 38/39/41/52/53 actores, 42 fundido que para, 43 relámpago, 44 temblor, 46–48 armas, 49/50 modelo de objeto. |
+| Tabla `0x4C5B68` | Las órdenes de las escenas: 14 sonido, 15 coger objeto y esperar el texto, 18/40 nada, **37 fin de la escena**, 19 apagar cosa, 21/22 partículas, 30–35 y 45 personajes de las escenas, **36 el héroe a un punto marcado** (no la 37), 38/39/41/52/53 actores, 42 fundido que para, 43 relámpago, 44 temblor, 46–48 armas, 49/50 modelo de objeto. |
 
 ## Los cerebros de los monstruos (2026-12-01)
 

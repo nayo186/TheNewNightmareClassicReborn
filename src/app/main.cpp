@@ -445,7 +445,7 @@ struct Viewer {
     int walkMarker = -1;
     float walkFrom[3] = {};
     bool turning = false;
-    float turnFrom = 0, turnTo = 0, turnTime = 0, turnDuration = 0;
+    float turnTo = 0, turnTime = 0, turnDuration = 0;
     // The marked place it turns to (or away from): at the end of the turn it
     // faces it from where it is then (FUN_00438147, +0x3C8, +0x3D4)
     int turnMarker = -1;
@@ -1946,6 +1946,20 @@ void stepLevelObjects(Viewer& v, float milliseconds)
     }
 }
 
+// A frame of a turn to a place (FUN_00438147, FUN_0042a36a): each frame the
+// game turns from where it faces now, the short way round, by the part of
+// the turn's time gone so far (FUN_00473d37). So it turns fast at first and
+// slows down, facing the place well before the time is over. Here as the
+// game does it at its 30 frames a second, whatever the frames: what is left
+// of the turn after t of T milliseconds is e^(-t*t / (2 T 33.3)), about 9 %
+// after 400 ms of 1000
+float turnTowards(float heading, float target, float timeBefore, float timeNow, float duration)
+{
+    const float frame = 1.0f / 0.030003f;  // the game's frame, in milliseconds
+    const float left = std::exp(-(timeNow * timeNow - timeBefore * timeBefore) / (2.0f * duration * frame));
+    return heading + std::remainder(target - heading, 2.0f * 3.14159265f) * (1.0f - left);
+}
+
 // A frame of the characters of the scenes (FUN_00429855, core/levelLogic.h
 // LevelMover): their animation by what they do, moving with it against the
 // walls; one going to a marked place faces it and has got there once past
@@ -2005,12 +2019,16 @@ void stepMovers(Viewer& v, float milliseconds)
             }
         }
         if (m.turning) {
+            // As the hero (FUN_0042a36a): a part of what is left, at the end
+            // straight at the place
+            const float before = m.turnTime;
             m.turnTime += milliseconds;
+            const float target = std::atan2(-(m.turnPoint[0] - body.x), m.turnPoint[1] - body.y);
             if (m.turnTime >= m.turnDuration) {
-                body.heading = m.turnTo;
+                body.heading = target;
                 m.turning = false;
             } else
-                body.heading = m.turnFrom + (m.turnTo - m.turnFrom) * m.turnTime / m.turnDuration;
+                body.heading = turnTowards(body.heading, target, before, m.turnTime, m.turnDuration);
         }
     }
 }
@@ -3546,7 +3564,6 @@ void turnHeroToMarker(Viewer& v, int marker, int milliseconds, bool away)
     if (away)
         target += 3.14159265f;
     const float by = std::remainder(target - v.mover.heading, 2.0f * 3.14159265f);
-    v.turnFrom = v.mover.heading;
     v.turnTo = v.mover.heading + by;
     v.turnTime = 0;
     v.turnDuration = float(milliseconds);
@@ -3912,14 +3929,12 @@ public:
         const LevelMarker* place = marker(at);
         if (!m || !place)
             return;
-        const float target = std::atan2(-(place->place[0] - m->body.x), place->place[1] - m->body.y);
-        m->turnFrom = m->body.heading;
-        m->turnTo = m->body.heading + std::remainder(target - m->body.heading, 2.0f * 3.14159265f);
+        std::memcpy(m->turnPoint, place->place, sizeof(m->turnPoint));
         m->turnTime = 0;
         m->turnDuration = float(milliseconds);
         m->turning = milliseconds > 0;
         if (!m->turning)
-            m->body.heading = m->turnTo;
+            m->body.heading = std::atan2(-(place->place[0] - m->body.x), place->place[1] - m->body.y);
     }
     bool moverTurning(int k) const override
     {
@@ -6101,12 +6116,13 @@ void stepLedHero(Viewer& v, float frameMilliseconds)
     } else
         v.walkMarker = -1;
     if (v.turning) {
+        const float before = v.turnTime;
         v.turnTime += frameMilliseconds;
         if (v.turnTime >= v.turnDuration) {
             v.mover.heading = turnEndHeading(v);
             v.turning = false;
         } else
-            v.mover.heading = v.turnFrom + (v.turnTo - v.turnFrom) * v.turnTime / v.turnDuration;
+            v.mover.heading = turnTowards(v.mover.heading, turnEndHeading(v), before, v.turnTime, v.turnDuration);
     }
 }
 
@@ -7562,6 +7578,19 @@ bool saveGameTo(Viewer& v, const std::string& name)
     for (const SavedMusicChannel& c : v.musicChannels)
         if (!c.sequence.empty())
             g.musicChannels.push_back(c);
+    // Ours: the scenes' characters (the game keeps none): one playing an
+    // animation once is kept standing
+    for (size_t k = 0; k < v.logic.movers.size(); k++) {
+        const LevelMover& m = v.logic.movers[k];
+        SavedMover s;
+        s.index = int(k);
+        s.state = m.state == 4 ? 0 : m.state;
+        s.place[0] = m.body.x;
+        s.place[1] = m.body.y;
+        s.place[2] = m.body.z;
+        s.heading = m.body.heading;
+        g.movers.push_back(s);
+    }
     return writeSaveGame(name, g);
 }
 
@@ -7726,6 +7755,19 @@ bool loadGame(Viewer& v, const std::string& name = kQuickSave)
         }
         playLog(v, "game loaded: the level's entry undone (ours)");
     }
+    // Ours: the scenes' characters as they were (Aline following the hero)
+    for (const SavedMover& s : g.movers)
+        if (s.index >= 0 && size_t(s.index) < v.logic.movers.size()) {
+            LevelMover& m = v.logic.movers[size_t(s.index)];
+            m.state = s.state;
+            m.body.x = s.place[0];
+            m.body.y = s.place[1];
+            m.body.z = s.place[2];
+            m.body.heading = s.heading;
+            m.going = m.arrived = m.turning = false;
+        }
+    if (!g.movers.empty())
+        playLog(v, "game loaded: " + std::to_string(g.movers.size()) + " characters of the scenes put back (ours)");
     markLevelVisited(v);
     showTitle(v);
     return true;
